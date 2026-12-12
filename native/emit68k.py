@@ -21,6 +21,32 @@ def decode(op, ext):
         return f"n68_tst(s,{op&7},{8<<size})"
     if op & 0xF038 == 0x5000 and size!=3:
         return f"n68_quick(s,{op&7},{8<<size},{(op>>9)&7 or 8},{(op>>8)&1})"
+    top,mode=op>>12,(op>>6)&7
+    dst,src=(op>>9)&7,op&7
+    if op&0x01F8==0 and 1<=top<=3:
+        return f"n68_move(s,{dst},{src},{ {1:8,2:32,3:16}[top] })"
+    unary={0x4200:0,0x4400:1,0x4600:2}
+    if op&0xFF38 in unary and size!=3:
+        return f"n68_unary(s,{src},{8<<size},{unary[op&0xFF38]})"
+    special={0x4840:(32,3),0x4880:(16,4),0x48C0:(32,5)}
+    if op&0xFFF8 in special:
+        width,kind=special[op&0xFFF8]
+        return f"n68_unary(s,{src},{width},{kind})"
+    alu={8:0,9:1,11:2,12:3,13:4}
+    if op&0x38==0 and top in alu and mode<=2:
+        return f"n68_alu(s,{dst},{src},{8<<mode},{alu[top]})"
+    if op&0x38==0 and top==11 and 4<=mode<=6:
+        return f"n68_alu(s,{src},{dst},{8<<(mode-4)},5)"
+    if top==14 and size!=3:
+        return f"n68_shift(s,{src},{8<<size},{(op>>3)&3},{(op>>8)&1},{(op>>5)&1},{dst})"
+    if top==6 and ((op>>8)&15)!=1 and not op&1 and op!=0x60FE:
+        word=(op&255)==0
+        d=ext if word else op&255
+        bound=65536 if word else 256
+        if d>=bound//2:d-=bound
+        if d&1 or (op==0x6000 and d==-2):
+            raise ValueError("unsafe branch")
+        return f"n68_branch(s,{(op>>8)&15},{d},{int(word)})"
     raise ValueError("unsupported instruction")
 
 def parse(path):
@@ -34,7 +60,7 @@ def parse(path):
         if pc&1 or not 0<=pc<=0xfffffa or not 0<=op<=65535 or not 0<=ext<=65535 or count<=0:
             raise ValueError("invalid site")
         decode(op,ext)
-        if op & 0xFFF8 != 0x51C8 and ext:
+        if op & 0xFFF8 != 0x51C8 and not (op>>12==6 and op&255==0) and ext:
             raise ValueError("unexpected extension")
         key=(pc,op,ext)
         sites[key]=sites.get(key,0)+count

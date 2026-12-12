@@ -97,3 +97,15 @@ $(BUILD)/native_baseline: native/hybrid_driver.c preview/preview_audio_test.c $(
 $(BUILD)/native_hybrid: native/hybrid_driver.c preview/preview_audio_test.c $(BUILD)/native_state_core.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS)
 	$(CC) $(CFLAGS) -Werror -DLOTUS_HYBRID $< $(BUILD)/native_state_core.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS) -o $@
 native-hybrid: $(BUILD)/native_baseline $(BUILD)/native_hybrid
+
+# Private, locally generated hybrid application; never distribute its binary.
+.PHONY: preview-hybrid-check preview-hybrid-app
+$(BUILD)/InteractivePreviewHybrid: preview/InteractivePreview.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS)
+	$(SWIFTC) -D LOTUS_HYBRID_PREVIEW -swift-version 5 -O -import-objc-header preview/PreviewBridge.h -framework Cocoa -framework Metal -framework MetalKit -framework GameController -framework AVFoundation -framework IOKit $< preview/CRTDisplay.swift preview/HostPCMOutput.swift $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS) -o $@
+preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
+	$(BUILD)/InteractivePreviewHybrid --input-test
+	$(BUILD)/InteractivePreviewHybrid --metal-test
+	$(BUILD)/InteractivePreviewHybrid --audio-test
+	$(BUILD)/InteractivePreviewHybrid --hid-test
+preview-hybrid-app: $(BUILD)/InteractivePreviewHybrid
+	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.4 Hybrid.app" preview/Info-Hybrid.plist

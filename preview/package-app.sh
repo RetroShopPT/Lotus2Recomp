@@ -5,7 +5,8 @@ app=$2
 src=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/InteractivePreview"
-cp "$src/Info.plist" "$app/Contents/Info.plist"
+plist=${3:-"$src/Info.plist"}
+cp "$plist" "$app/Contents/Info.plist"
 minos=$(vtool -show-build "$binary" | awk '/minos/{print $2;exit}')
 test -n "$minos"
 /usr/bin/plutil -replace LSMinimumSystemVersion -string "$minos" "$app/Contents/Info.plist"

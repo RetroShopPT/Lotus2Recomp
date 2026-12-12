@@ -7,7 +7,7 @@
 #include <string.h>
 /* Shadow only. Never changes the Musashi state or game memory. */
 static uint64_t n68_seen,n68_eligible,n68_checked,n68_mismatch,n68_irq_skip,n68_table_full;
-static uint64_t n68_counts[5],n68_checked_kind[5];
+static uint64_t n68_counts[N68_KIND_COUNT],n68_checked_kind[N68_KIND_COUNT];
 #ifndef LOTUS_NATIVE_SHADOW
 typedef struct { uint32_t pc;uint16_t op,ext;uint64_t count; } NativeSite;
 enum { N68_TABLE_SIZE=32768 };
@@ -37,7 +37,8 @@ static void n68_before(const uint8_t *mem,uint32_t pc,unsigned irq){
  if(pc>=0xfffffc||(pc&1))return;
  uint16_t op=n68_word(mem,pc);unsigned kind=n68_kind(op);
  if(!kind)return;
- uint16_t ext=kind==N68_DBRA?n68_word(mem,pc+2):0;
+ uint16_t ext=n68_has_ext(op,kind)?n68_word(mem,pc+2):0;
+ if(!n68_words_valid(op,kind,ext))return;
  uint16_t sr=(uint16_t)m68k_get_reg(NULL,M68K_REG_SR);
  if((sr&0xc000)||irq>((sr>>8)&7)){n68_irq_skip++;return;}
  n68_eligible++;n68_counts[kind]++;
@@ -69,7 +70,7 @@ static void n68_after(int cycles){
 }
 int lotus_native_report(void){
  printf("native seen=%" PRIu64 " eligible=%" PRIu64 " checked=%" PRIu64 " mismatch=%" PRIu64 " irq_skip=%" PRIu64 " table_full=%" PRIu64 "\n",n68_seen,n68_eligible,n68_checked,n68_mismatch,n68_irq_skip,n68_table_full);
- for(unsigned k=1;k<=4;k++)printf("native_kind %u eligible=%" PRIu64 " checked=%" PRIu64 "\n",k,n68_counts[k],n68_checked_kind[k]);
+ for(unsigned k=1;k<N68_KIND_COUNT;k++)printf("native_kind %u eligible=%" PRIu64 " checked=%" PRIu64 "\n",k,n68_counts[k],n68_checked_kind[k]);
 #ifndef LOTUS_NATIVE_SHADOW
  for(unsigned i=0;i<N68_TABLE_SIZE;i++){const NativeSite *s=&n68_sites[i];if(s->count)printf("native_site %06x %04x %04x %" PRIu64 "\n",s->pc,s->op,s->ext,s->count);}
 #endif

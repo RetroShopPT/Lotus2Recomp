@@ -46,6 +46,15 @@ final class GameView:MTKView {
         if Controls.key(event.keyCode) != 0 {pressed.remove(event.keyCode)} else {super.keyUp(with:event)}
     }
 }
+private enum PreviewBuild {
+    #if LOTUS_HYBRID_PREVIEW
+    static let version="0.4 Hybrid"
+    static let cpu="ARM64 híbrido"
+    #else
+    static let version="0.3"
+    static let cpu="Musashi"
+    #endif
+}
 struct FramePacket {
     var status=LotusPreviewStatus()
     var rgba:Data?
@@ -53,6 +62,8 @@ struct FramePacket {
     var audioStatus=LotusAudioStatus()
     var epoch:UInt64=0
     var inputFlags:UInt32=0
+    var nativeCount:UInt64=0
+    var fetchedCount:UInt64=0
     var error:String?
 }
 final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDelegate {
@@ -70,9 +81,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     func applicationDidFinishLaunching(_ notification:Notification) {
         let root=NSView()
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:960,height:680),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
-        window.title="Ultimate Lotus 2 — Interactive Preview 0.3"
+        window.title="Ultimate Lotus 2 — Interactive Preview \(PreviewBuild.version)"
         window.minSize=NSSize(width:840,height:440);window.center();window.delegate=self
-        let header=NSTextField(labelWithString:"ULTIMATE LOTUS 2   /   INTERACTIVE PREVIEW 0.3")
+        let header=NSTextField(labelWithString:"ULTIMATE LOTUS 2   /   INTERACTIVE PREVIEW \(PreviewBuild.version.uppercased())")
         header.font=NSFont.monospacedSystemFont(ofSize:14,weight:.semibold)
         statusLabel=NSTextField(labelWithString:"A carregar o motor de investigação…")
         statusLabel.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
@@ -239,6 +250,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 if !accelerated {packet.pcm.append(contentsOf:temp.prefix(n*2))}
             }
             lotus_preview_audio_status(&packet.audioStatus)
+            #if LOTUS_HYBRID_PREVIEW
+            packet.nativeCount=lotus_native_executions()
+            packet.fetchedCount=lotus_native_fetched()
+            #endif
             DispatchQueue.main.async {self?.accept(packet)}
         }
     }
@@ -260,7 +275,17 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
         let sound=audio.map{"Paula 48 kHz • fila \($0.budget.pending)"} ?? (audioError==nil ? "sem áudio":"áudio indisponível")
         let controllerStatus=classicMode ? (hidAvailable ? "HID \(classic_hid_count())" : "HID indisponível") : "GC \(GCController.controllers().count)"
-        statusLabel.stringValue="PAL experimental  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
+        #if LOTUS_HYBRID_PREVIEW
+        let ratio=packet.fetchedCount>0 ? Double(packet.nativeCount)*100/Double(packet.fetchedCount):0
+        let cpuStatus=String(format:"ARM64 %.1f%%",ratio)
+        let cpuDiagnostic=" native=\(packet.nativeCount) fetched=\(packet.fetchedCount)"
+        let nativeOK=packet.nativeCount>0 && packet.nativeCount<=packet.fetchedCount
+        #else
+        let cpuStatus="Musashi"
+        let cpuDiagnostic=""
+        let nativeOK=true
+        #endif
+        statusLabel.stringValue="\(cpuStatus)  •  PAL experimental  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
         if audioSmoke && status.frame>=800 && !smokePaused {
             smokePaused=true;togglePause()
             precondition(audio?.budget.pending==0)
@@ -270,20 +295,20 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if audioSmoke && status.frame>=1120 {
             guard let a=audio else{exit(5)}
             let q=a.budget
-            print("AUDIO_GUI_SMOKE frame=\(status.frame) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) coreDrops=\(packet.audioStatus.dropped_frames) scheduled=\(q.scheduled) completed=\(q.completed) peak=\(q.peak) rejected=\(q.rejected) flushed=\(q.flushed) pause=\(smokePaused)")
+            print("AUDIO_GUI_SMOKE frame=\(status.frame) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) coreDrops=\(packet.audioStatus.dropped_frames) scheduled=\(q.scheduled) completed=\(q.completed) peak=\(q.peak) rejected=\(q.rejected) flushed=\(q.flushed) pause=\(smokePaused)\(cpuDiagnostic)")
             fflush(stdout)
-            let ok=draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && q.completed>0 && q.rejected==0 && q.peak<=q.limit && smokePaused
+            let ok=draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && q.completed>0 && q.rejected==0 && q.peak<=q.limit && smokePaused && nativeOK
             a.shutdown();exit(ok ? 0:6)
         }
         if raceSmoke && status.frame>=3122 {
-            print("RACE_GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) inputs=\(raceInputs) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) drops=\(packet.audioStatus.dropped_frames)")
+            print("RACE_GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) inputs=\(raceInputs) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) drops=\(packet.audioStatus.dropped_frames)\(cpuDiagnostic)")
             fflush(stdout)
-            exit(status.valid_frames>1500 && draws>100 && renderErrors==0 && raceInputs==31 && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 ? 0:7)
+            exit(status.valid_frames>1500 && draws>100 && renderErrors==0 && raceInputs==31 && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && nativeOK ? 0:7)
         }
         if smoke && !raceSmoke && status.frame>=1120 {
-            print("GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt)")
+            print("GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt)\(cpuDiagnostic)")
             fflush(stdout)
-            exit(status.valid_frames>0 && draws>0 && renderErrors==0 && status.game_prompt != UInt64.max ? 0:4)
+            exit(status.valid_frames>0 && draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && nativeOK ? 0:4)
         }
     }
     func draw(in view:MTKView) {

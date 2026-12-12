@@ -23,7 +23,7 @@ int main(void){
  m68k_write_memory_32(0,0x8000);m68k_write_memory_32(4,0x1000);
  m68k_pulse_reset();m68k_set_irq(0);m68k_execute(1); /* Consume reset cycles. */
  unsigned checked=0;
- static const uint32_t edge[]={0,1,7,8,0x7f,0x80,0xff,0x7fff,0x8000,0xffff,0x7fffffff,0x80000000,0xffffffff};
+ static const uint32_t edge[]={0,1,7,8,15,16,31,32,63,64,0x7f,0x80,0xff,0x7fff,0x8000,0xffff,0x7fffffff,0x80000000,0xffffffff};
  for(unsigned i=0;i<sizeof fixtures/sizeof fixtures[0];i++){
   uint32_t pc=fixtures[i].pc;uint16_t op=fixtures[i].op,ext=fixtures[i].ext;
   Native68kFn fn=n68_lookup(pc,op,ext);
@@ -31,8 +31,8 @@ int main(void){
   m68k_write_memory_16(pc,op);m68k_write_memory_16(pc+2,ext);
   for(unsigned j=0;j<300;j++){
    Native68kState s={0};
-   s.pc=pc;s.sr=(uint16_t)(0x2000|(next()&31));
-   for(unsigned k=0;k<8;k++){s.d[k]=j<sizeof edge/sizeof edge[0]?edge[j]:next();m68k_set_reg((m68k_register_t)(M68K_REG_D0+k),s.d[k]);}
+   s.pc=pc;s.sr=(uint16_t)(0x2000|(j&31));
+   for(unsigned k=0;k<8;k++){s.d[k]=j<2*(sizeof edge/sizeof edge[0])?edge[(j+k*(j/19))%19]:next();m68k_set_reg((m68k_register_t)(M68K_REG_D0+k),s.d[k]);}
    m68k_set_reg(M68K_REG_SR,s.sr);m68k_set_reg(M68K_REG_PC,pc);
    unsigned expected=fn(&s);int actual=m68k_execute(1);
    if(actual!=(int)expected||m68k_get_reg(NULL,M68K_REG_PC)!=s.pc||m68k_get_reg(NULL,M68K_REG_SR)!=s.sr){

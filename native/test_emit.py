@@ -14,7 +14,29 @@ for r in range(8):
         for sub in range(2):
             for imm in (0,1,7):
                 ops.append((0x5000|(imm<<9)|(sub<<8)|(size<<6)|r,0))
-for invalid in (0x4afc,0x4a10,0x50c0,0x7100,0x4e75):
+for dst in range(8):
+    for src in range(8):
+        for size in range(3):
+            ops.append(((1,3,2)[size]<<12|dst<<9|src,0))
+            for top in (8,9,11,12,13):
+                ops.append((top<<12|dst<<9|size<<6|src,0))
+            ops.append((0xB100|dst<<9|size<<6|src,0))
+    for size in range(3):
+        for base in (0x4200,0x4400,0x4600):
+            ops.append((base|size<<6|dst,0))
+        for kind in range(4):
+            for left in range(2):
+                for arg in (0,1,7):
+                    for register in range(2):
+                        ops.append((0xE000|arg<<9|left<<8|size<<6|register<<5|kind<<3|dst,0))
+    for base in (0x4840,0x4880,0x48C0):
+        ops.append((base|dst,0))
+for cc in (0,*range(2,16)):
+    for disp in (2,0x7e,0xfc):
+        ops.append((0x6000|cc<<8|disp,0))
+    for ext in (0x100,0xfffc):
+        ops.append((0x6000|cc<<8,ext))
+for invalid in (0x4afc,0x4a10,0x50c0,0x7100,0x4e75,0x6102,0x60fe,0x6001,0xe0c0):
     try: decode(invalid,0)
     except ValueError: pass
     else: raise AssertionError("invalid opcode accepted")

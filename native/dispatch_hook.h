@@ -16,7 +16,7 @@
 #if M68K_EMULATE_PREFETCH || M68K_SEPARATE_READS || M68K_EMULATE_FC || M68K_EMULATE_TRACE || M68K_EMULATE_ADDRESS_ERROR || M68K_MONITOR_PC || M68K_INSTRUCTION_HOOK
 #error "Unsupported Musashi execution configuration for native dispatch"
 #endif
-static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_kinds[5];
+static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_kinds[N68_KIND_COUNT];
 static inline int n68d_plain_ram(uint32_t pc){
  /* Baseline machine: 512 KiB chip RAM and the observed expansion RAM window.
   * Leave four bytes in the region for a possible extension word. */
@@ -35,32 +35,34 @@ static int n68_dispatch_after_fetch(void){
  }
  /* The peek is permitted only in plain RAM, on the serialized CPU worker.
   * The real opcode has already been fetched by Musashi. */
- uint16_t ext=kind==N68_DBRA?(uint16_t)m68k_read_disassembler_16(pc+2):0;
+ uint16_t ext=n68_has_ext(op,kind)?(uint16_t)m68k_read_disassembler_16(pc+2):0;
+ if(!n68_words_valid(op,kind,ext)){n68d_guard++;return 0;}
  Native68kFn fn=n68_lookup(pc,op,ext);
  if(!fn){n68d_miss++;return 0;}
  Native68kState s={0};
  s.pc=pc;s.sr=(uint16_t)m68ki_get_sr();
  for(unsigned i=0;i<8;i++)s.d[i]=REG_D[i];
  unsigned cycles=fn(&s);
- if(kind==N68_DBRA&&cycles==10){
+ if(n68_has_ext(op,kind)&&cycles==10){
   /* Preserve the real extension-word fetch on the taken path. The
-   * non-taken DBRA path skips it, exactly as the pinned interpreter. */
+   * non-taken word branch/expired DBRA path skips it, exactly as the pinned interpreter. */
   uint16_t actual=(uint16_t)m68ki_read_imm_16();
   REG_PC-=2;
   if(actual!=ext){n68d_guard++;return 0;}
  }
  for(unsigned i=0;i<8;i++)REG_D[i]=s.d[i];
  REG_PC=s.pc;
- /* DBRA does not affect CCR. Other supported instructions do. */
- if(kind!=N68_DBRA)m68ki_set_ccr(s.sr);
+ /* DBRA and Bcc leave CCR unchanged. */
+ if(kind!=N68_DBRA&&kind!=N68_BRANCH)m68ki_set_ccr(s.sr);
  USE_CYCLES(cycles);
  n68d_native++;n68d_kinds[kind]++;
  return 1;
 }
 uint64_t lotus_native_executions(void){return n68d_native;}
+uint64_t lotus_native_fetched(void){return n68d_seen;}
 int lotus_dispatch_report(void){
  printf("dispatch seen=%" PRIu64 " native=%" PRIu64 " interpreted=%" PRIu64 " guard=%" PRIu64 " misses=%" PRIu64 "\n",n68d_seen,n68d_native,n68d_seen-n68d_native,n68d_guard,n68d_miss);
- for(unsigned i=1;i<=4;i++)printf("dispatch_kind %u native=%" PRIu64 "\n",i,n68d_kinds[i]);
+ for(unsigned i=1;i<N68_KIND_COUNT;i++)printf("dispatch_kind %u native=%" PRIu64 "\n",i,n68d_kinds[i]);
  return n68d_native?0:1;
 }
 #endif
