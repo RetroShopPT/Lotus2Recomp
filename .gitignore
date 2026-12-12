@@ -42,3 +42,7 @@ build/
 *.air
 *.core
 core
+
+# AOT game-derived source must be generated locally, never published.
+native_generated.h
+native_test_generated.h

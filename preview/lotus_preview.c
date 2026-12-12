@@ -15,6 +15,9 @@
 #include "joystick_model.h"
 #include "ocs_raster.h"
 #include "paula_dma.h"
+#ifdef LOTUS_NATIVE_RESEARCH
+#include "../native/native_research.h"
+#endif
 static unsigned char mem[1<<24];
 static unsigned char disk[901120];
 static BeamClock beam;
@@ -201,7 +204,13 @@ int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames){
    unsigned sp=m68k_get_reg(NULL,M68K_REG_A7);
    m68k_set_reg(M68K_REG_PC,m68k_read_memory_32(sp));m68k_set_reg(M68K_REG_A7,sp+4);continue;
   }
+#ifdef LOTUS_NATIVE_RESEARCH
+  n68_before(mem,pc,copper_irq(&copper));
+#endif
   int cycles=m68k_execute(1);
+#ifdef LOTUS_NATIVE_RESEARCH
+  n68_after(cycles);
+#endif
   if(cycles>0){beam_advance(&beam,(unsigned)cycles);advance_display();}
  }
  if(blit_failed)return fail("unsupported Blitter operation");

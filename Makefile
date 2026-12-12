@@ -51,3 +51,27 @@ $(BUILD)/preview_audio_test: preview/preview_audio_test.c preview/lotus_preview.
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
 .PHONY: preview-audio
 preview-audio: $(BUILD)/preview_audio_test
+
+# Opt-in AOT research. The normal preview never uses the generated code.
+PYTHON = python3
+NATIVE_FLAGS = -I native -I "$(BUILD)" -I "$(SRC)" -I "$(MUSASHI)" -I preview
+NATIVE_PROFILE ?= private/native-profile.log
+.PHONY: native-check native-profile native-shadow
+$(BUILD)/native_test_generated.h: native/test_emit.py native/emit68k.py | $(BUILD)
+	$(PYTHON) native/test_emit.py $@
+$(BUILD)/native68k_test: native/native68k_test.c native/native68k.h $(BUILD)/native_test_generated.h $(OBJECTS)
+	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) $< $(OBJECTS) -o $@
+native-check: $(BUILD)/native68k_test
+	$(BUILD)/native68k_test
+$(BUILD)/native_profile_core.o: preview/lotus_preview.c preview/lotus_preview.h native/native_research.h native/native68k.h $(HEADERS) $(OBJECTS) | $(BUILD)
+	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) -DLOTUS_NATIVE_RESEARCH -c $< -o $@
+$(BUILD)/native_profile: native/profile_driver.c preview/preview_audio_test.c $(BUILD)/native_profile_core.o $(OBJECTS)
+	$(CC) $(CFLAGS) -Werror $< $(BUILD)/native_profile_core.o $(OBJECTS) -o $@
+native-profile: $(BUILD)/native_profile
+$(BUILD)/native_generated.h: native/emit68k.py $(NATIVE_PROFILE) | $(BUILD)
+	$(PYTHON) native/emit68k.py "$(NATIVE_PROFILE)" $@ --limit 4096
+$(BUILD)/native_shadow_core.o: preview/lotus_preview.c preview/lotus_preview.h native/native_research.h native/native68k.h $(BUILD)/native_generated.h $(HEADERS) $(OBJECTS)
+	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) -DLOTUS_NATIVE_RESEARCH -DLOTUS_NATIVE_SHADOW -c $< -o $@
+$(BUILD)/native_shadow: native/profile_driver.c preview/preview_audio_test.c $(BUILD)/native_shadow_core.o $(OBJECTS)
+	$(CC) $(CFLAGS) -Werror $< $(BUILD)/native_shadow_core.o $(OBJECTS) -o $@
+native-shadow: $(BUILD)/native_shadow

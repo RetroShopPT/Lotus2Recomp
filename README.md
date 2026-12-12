@@ -2,7 +2,7 @@
 
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 
-**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. No translated original game code, cycle-accurate emulator, real-time Metal window, complete audio implementation or native game release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
+**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. The experimental Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The initial local AOT translation is validated in shadow mode only; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
 ## Current milestone — 12 December 2026
 
@@ -14,7 +14,8 @@ An independent Apple Silicon/macOS project exploring a game-specific native port
 | OCS graphics | Original title, credits and Elan SE information reconstructed as static memory snapshots, 320×200 |
 | ARM64 NEON and Metal | CPU scalar, NEON, independent Python and Metal compute agree on two real 64,000-pixel snapshots; no measured FPS gain |
 | Blitter | 256 Boolean minterms tested; 320,585 operations in a bounded race-start trace; synchronous area-mode model only |
-| Audio and native translation | Pending |
+| Audio | Experimental four-channel Paula PCM and bounded AVAudioEngine playback; accuracy not verified |
+| AOT 68000 translation | 667 guarded instruction sites, 7,155,262 shadow comparisons with zero differences; interpreter remains authoritative |
 
 The generalized area Blitter resolved the black post-intro transition. A 60M-step attract-mode trace produced the original race demonstration and high-score screens (72,751 Blitter operations, 125 disk requests). A separate 85M-step trace reached the original player configuration menu via scripted Fire. A 100M-step trace selected GAME via a third Fire, reached the starting grid and GO, and continued into the race with neutral controls (320,585 Blitter operations, 122 disk requests). A subsequent 100M-step drive trace tests directional input through JOY1DAT and Fire through CIA-A: 323,733 blits, 35 mph with Fire versus 9 mph neutral. A matched Fire-only trace establishes steering differences and stronger deceleration with down input. A scanline-sampled renderer follows Copper palette changes and advancing bitplane pointers: 41 complete 320x200 captures, blue sky and road markings restored, while all 43 legacy captures and the final diagnostic memory dump match the previous trace exactly. It is not cycle-accurate; unsupported lines, mid-line changes, sprites and DMA timing remain limitations. The research trace returning exit 3 is incomplete, not successful interactive gameplay.
 
@@ -24,6 +25,7 @@ See [continuity notes](docs/CONTINUITY.md) for milestones, limitations and the n
 
 - `research/`: original research probes, hardware models, synthetic tests, diagnostic inspectors, NEON decoder and Swift/Metal compute test. Version-suffixed sources and headers are archived intermediate snapshots; the Makefile builds current versions only. Early trace sources are for historical inspection, not recommended for execution.
 - `launcher/`: preserved Swift FS-UAE launcher, original icon generator and MOD-to-WAV helper. This is separate from the research runtime. External emulator, libxmp, resources and game data are not included. No packaged release is provided.
+- `native/`: restricted AOT emitter, optional profiler/shadow observer and differential tests. Generated game-specific output is local and ignored.
 - `docs/`: sanitized engineering continuity and historical loader notes.
 - `inspect_adf.py`: read-only inventory of user-supplied ADFs.
 
@@ -69,10 +71,10 @@ These create private, game-derived dumps and images. Exit 3 is the expected boun
 
 ## Next steps
 
-1. Add a live controller/keyboard input and presentation frontend; compare to the validated scripted controls.
+1. Manually validate the existing 0.3 frontend, physical controllers and audible playback.
 2. Validate scanline sampling, Blitter latches and raster/DMA timing against reference hardware/emulation; refine mid-line and unsupported graphics modes.
-3. Model Paula and remaining CIA behavior; establish reference audio/video and input tests.
-4. Implement and validate game-specific 68000-to-native translation and a real-time macOS renderer. Preserve the original gameplay before optimizing.
+3. Refine Paula and remaining CIA behavior against reference.
+4. Expand the validated AOT subset and establish a safe opt-in native dispatcher with exact CPU/IRQ and AV regression checks. Preserve the original gameplay before optimizing.
 
 ## Credits and licensing
 
@@ -133,3 +135,7 @@ build/InteractivePreview --audio-smoke-test /path/to/reference.adf
 The accelerated race smoke exercised all five input bits, reached modeled frame 3128, presented 392 frames and generated 2,998,058 stereo PCM frames without a core drop or Metal error. The muted audio-output test reached frame 1120, presented 1120 frames and scheduled 1,073,473 PCM frames without queue rejection or core drop. These do not establish a completed manual race, physical controller validation, sound fidelity, or a native 68000 recompilation. The CPU still uses Musashi.
 
 Reusable CRT, HID and audio components: AmigaRecompKit commit ccdbb34493645751ff82e05606bc97123d4f753b. No game data is included.
+
+## Initial 68000 → ARM64 AOT validation
+
+See [native research workflow](native/README.md). The optional experimental build executes generated native instruction functions on copied state and compares them against the interpreter; it never replaces the live instruction. Normal 0.3 build remains unchanged. Game-specific generated source and profile logs are excluded from GitHub.
