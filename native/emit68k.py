@@ -27,6 +27,14 @@ def extended(op):
     if op&0xF1C0==0x41C0:
         if sm in (2,5,6) or (sm==7 and sr in (0,2,3)):return ("n68_address",int(sm!=2))
     if top in (9,11,13) and dm in (3,7) and sm<=1:return ("n68_address",0)
+    if sm>=2:
+        if op&0xff00==0x4a00 and dm<=2 and (sm<7 or sr==0):
+            return ("n68_ea_alu",int(sm>=5))
+        if top in (8,9,11,12,13):
+            if dm<=2 and (sm<7 or sr in (0,2,3) or (sr==4 and dm!=2)):
+                return ("n68_ea_alu",int(sm>=5))
+            if 4<=dm<=6 and (sm<7 or sr==0):
+                return ("n68_ea_alu",int(sm>=5))
     return None
 
 def decode(op, ext):

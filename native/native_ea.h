@@ -68,6 +68,42 @@ static inline unsigned n68_dst_cost(unsigned m,unsigned w){
  if(m==6)return w==32?14:10;
  return w==32?12:8;
 }
+/* One-extension 68000 ALU memory operands. Only ordinary RAM is accessed.
+ * TST and EA->Dn are read-only; Dn->EA stages exactly one write.
+ * Other encodings (including ADDX/SUBX/ABCD/SBCD/CMPM) fall back. */
+static inline int n68_ea_alu_valid(uint16_t op){
+ unsigned top=op>>12,mode=(op>>6)&7,m=(op>>3)&7,r=op&7;
+ if(m<2)return 0;
+ if((op&0xff00)==0x4a00&&mode<=2)return m<7||r==0;
+ if(top!=8&&top!=9&&top!=11&&top!=12&&top!=13)return 0;
+ if(mode<=2)return m<7||r==0||r==2||r==3||(r==4&&mode!=2);
+ if(mode>=4&&mode<=6)return m<7||r==0;
+ return 0;
+}
+static inline unsigned n68_ea_alu(Native68kState *s,uint16_t op,uint16_t ext){
+ if(!n68_ea_alu_valid(op))return 0;
+ unsigned top=op>>12,mode=(op>>6)&7,m=(op>>3)&7,r=op&7,d=(op>>9)&7;
+ unsigned tst=(op&0xff00)==0x4a00,to_mem=!tst&&mode>=4;
+ unsigned w=8u<<(mode&3),ew=m>=5;
+ N68EA e=n68_plan_ea(s,m,r,w,ext);
+ if(!n68_allowed(s,e,w))return 0;
+ if(ew&&!n68_fetch(s,ext))return 0;
+ uint32_t v=e.memory?s->read(s->ctx,e.addr,w/8):ext&n68_mask(w);
+ unsigned cost=n68_src_cost(m,r,w);
+ if(tst){
+  s->sr=(uint16_t)((s->sr&~15u)|n68_nz(v,w));
+  s->pc+=2+2*ew;return 4+cost;
+ }
+ unsigned kind=top==8?N68_OR:top==9?N68_SUB:top==11?(to_mem?N68_EOR:N68_CMP):top==12?N68_AND:N68_ADD;
+ uint32_t out=n68_alu_value(s,to_mem?v:s->d[d],to_mem?s->d[d]:v,w,kind);
+ if(to_mem){
+  s->store_size=w/8;s->store_addr=e.addr;s->store_value=out;
+ }else if(kind!=N68_CMP)s->d[d]=(s->d[d]&~n68_mask(w))|out;
+ s->pc+=2+2*ew;
+ if(to_mem)return (w==32?12:8)+cost;
+ if(m==7&&r==4)return kind==N68_CMP?8:10;
+ return (w==32?6:4)+cost;
+}
 static inline unsigned n68_transfer(Native68kState *s,uint16_t op,uint16_t ext){
  unsigned top=op>>12,w=top==1?8:top==2?32:16;
  unsigned sm=(op>>3)&7,sr=op&7,dm=(op>>6)&7,dr=(op>>9)&7;

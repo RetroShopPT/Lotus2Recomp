@@ -2,7 +2,7 @@
 
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 
-**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.5 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
+**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.6 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
 ## Current milestone — 12 December 2026
 
@@ -164,3 +164,7 @@ open -a "build/Ultimate Lotus 2 — Interactive Preview 0.5 Hybrid.app"
 ```
 
 Local 0.5 app passed accelerated race and muted audio smoke tests. Previous installed apps remain unchanged. No fused basic blocks or full native CPU, no verified manual race or audio fidelity, and no sustained performance claim. Keep game-derived AOT output and hybrid binary private.
+
+## Interactive Preview 0.6 Hybrid (local build only)
+
+The guarded one-extension ALU subset adds memory TST and OR/AND/ADD/SUB/CMP from effective addresses, plus staged RAM-destination OR/AND/ADD/SUB/EOR. Register flags, byte/word/long widths, address updates and pinned Musashi cycle accounting are checked. Memory-mapped I/O, unaligned accesses, multi-extension encodings and unsupported operations still fall back. The synthetic suite passed 1,618,200 comparisons and live dispatches in each mode; two explicit rejected RMW destinations fall back exactly once. The real-game profile identified 36,388,116 eligible executions; shadow validated 35,507,811 with zero mismatches, including 4,301,917 additional ALU executions. Live native dispatch was 35,507,811 / 48,274,780 (73.55%), with the previous six raster comparisons, PCM hash, 3,122-checkpoint digest and final RAM SHA-256 identical. This is bounded-trajectory evidence, not static program coverage, a complete native port, or a performance claim.

@@ -62,9 +62,24 @@ for r in (0,3,7):
                     ops.append((top<<12|d<<9|dm<<6|sm<<3|sr,ext))
             for sm in (0,2,3,4):
                 ops.append((top<<12|0<<9|7<<6|sm<<3|r,0x200))
+# ALU memory operands: all legal source/destination directions in the subset,
+# A7 byte increment, address aliasing, indexed D7 and PC-relative loads.
+for r in (0,3,7):
+    for sz in range(3):
+        for m,sr,ext in [(2,r,0),(3,r,0),(4,r,0),(5,r,4),(6,r,0x7004),(7,0,0x200)]:
+            ops.append((0x4a00|sz<<6|m<<3|sr,ext))
+            for top in (8,9,11,12,13):
+                for d in (0,7):
+                    ops.append((top<<12|d<<9|sz<<6|m<<3|sr,ext))
+                    ops.append((top<<12|d<<9|(sz+4)<<6|m<<3|sr,ext))
+        for top in (8,9,11,12,13):
+            for d in (0,7):
+                for sr,ext in ((2,0x20),(3,0x7004),(4,0x80a5)):
+                    if sr==4 and sz==2:continue
+                    ops.append((top<<12|d<<9|sz<<6|7<<3|sr,ext))
 # Remove duplicates while preserving the original fixture ordering.
 ops=list(dict.fromkeys(ops))
-for invalid in (0x4afc,0x4a10,0x50c0,0x7100,0x4e75,0x6102,0x60fe,0x6001,0xe0c0):
+for invalid in (0x4afc,0x4a3a,0x50c0,0x7100,0x4e75,0x6102,0x60fe,0x6001,0xe0c0):
     try: decode(invalid,0)
     except ValueError: pass
     else: raise AssertionError("invalid opcode accepted")

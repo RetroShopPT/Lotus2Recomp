@@ -10,8 +10,8 @@ static uint32_t fixture_read(void *ctx,uint32_t a,unsigned n){
 static void fixture_init(Native68kState *s,uint16_t op,unsigned j){
  s->allow=fixture_allow;s->read=fixture_read;
  unsigned kind=n68_kind(op);
- if(kind!=N68_TRANSFER)return;
- unsigned sm=(op>>3)&7,dm=(op>>6)&7;
+ if(kind!=N68_TRANSFER&&kind!=N68_EA_ALU)return;
+ unsigned sm=(op>>3)&7,dm=kind==N68_TRANSFER?(op>>6)&7:0;
  if(sm>=2||dm>=2){
   for(unsigned k=0;k<8;k++)s->a[k]=0x40000+32*k+(j&3)*4;
   if(sm==6||dm==6||(sm==7&&(op&7)==3))s->d[7]=8+(j&7)*2;

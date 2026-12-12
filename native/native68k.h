@@ -17,11 +17,12 @@ typedef struct {
 } Native68kState;
 typedef unsigned (*Native68kFn)(Native68kState *);
 enum { N68_NONE,N68_MOVEQ,N68_DBRA,N68_TST,N68_QUICK,
- N68_MOVE,N68_UNARY,N68_ALU,N68_SHIFT,N68_BRANCH,N68_TRANSFER,N68_ADDRESS,N68_KIND_COUNT };
+ N68_MOVE,N68_UNARY,N68_ALU,N68_SHIFT,N68_BRANCH,N68_TRANSFER,N68_ADDRESS,N68_EA_ALU,N68_KIND_COUNT };
 enum { N68_CLR,N68_NEG,N68_NOT,N68_SWAP,N68_EXTW,N68_EXTL };
 enum { N68_OR,N68_SUB,N68_CMP,N68_AND,N68_ADD,N68_EOR };
 static inline int n68_move_valid(uint16_t op);
 static inline int n68_addr_valid(uint16_t op);
+static inline int n68_ea_alu_valid(uint16_t op);
 static inline unsigned n68_kind(uint16_t op) {
  if((op&0xf100)==0x7000)return N68_MOVEQ;
  if((op&0xfff8)==0x51c8)return N68_DBRA;
@@ -36,9 +37,11 @@ static inline unsigned n68_kind(uint16_t op) {
  if(top==6&&((op>>8)&15)!=1&&!(op&1)&&((op&0xffff)!=0x60fe))return N68_BRANCH;
  if(n68_move_valid(op))return N68_TRANSFER;
  if(n68_addr_valid(op))return N68_ADDRESS;
+ if(n68_ea_alu_valid(op))return N68_EA_ALU;
  return N68_NONE;
 }
 static inline int n68_has_ext(uint16_t op,unsigned kind){
+ if(kind==N68_EA_ALU)return ((op>>3)&7)>=5;
  if(kind==N68_TRANSFER)return ((op>>3)&7)>=5||((op>>6)&7)>=5;
  if(kind==N68_ADDRESS)return (op&0xf1c0)==0x41c0&&((op>>3)&7)!=2;
  return kind==N68_DBRA||(kind==N68_BRANCH&&(op&255)==0);
@@ -95,8 +98,9 @@ static inline unsigned n68_unary(Native68kState *s,unsigned reg,unsigned width,u
  s->sr=(uint16_t)((s->sr&~clear)|flags|n68_nz(out,width));s->pc+=2;
  return width==32&&operation<=N68_NOT?6:4;
 }
-static inline unsigned n68_alu(Native68kState *s,unsigned dst,unsigned src,unsigned width,unsigned operation){
- uint32_t mask=n68_mask(width),sign=UINT32_C(1)<<(width-1),a=s->d[dst]&mask,b=s->d[src]&mask,out=0;
+static inline uint32_t n68_alu_value(Native68kState *s,uint32_t a,uint32_t b,unsigned width,unsigned operation){
+ uint32_t mask=n68_mask(width),sign=UINT32_C(1)<<(width-1),out=0;
+ a&=mask;b&=mask;
  unsigned flags=0,clear=15;
  switch(operation){
  case N68_OR:out=a|b;break;
@@ -112,9 +116,13 @@ static inline unsigned n68_alu(Native68kState *s,unsigned dst,unsigned src,unsig
   flags=(((uint64_t)a+b)>mask?17u:0u)|((~(a^b)&(a^out)&sign)?2u:0u);
   break;
  }
+ s->sr=(uint16_t)((s->sr&~clear)|flags|n68_nz(out,width));
+ return out;
+}
+static inline unsigned n68_alu(Native68kState *s,unsigned dst,unsigned src,unsigned width,unsigned operation){
+ uint32_t mask=n68_mask(width),out=n68_alu_value(s,s->d[dst],s->d[src],width,operation);
  if(operation!=N68_CMP)s->d[dst]=(s->d[dst]&~mask)|out;
- s->sr=(uint16_t)((s->sr&~clear)|flags|n68_nz(out,width));s->pc+=2;
- return width==32?(operation==N68_EOR?8:6):4;
+ s->pc+=2;return width==32?(operation==N68_EOR?8:6):4;
 }
 /* AS/LS/ROX/RO register shifts, with no C undefined oversized shifts. */
 static inline unsigned n68_shift(Native68kState *s,unsigned dst,unsigned width,unsigned type,unsigned left,unsigned reg_count,unsigned arg){

@@ -75,6 +75,31 @@ int main(void){
   assert(m68k_execute(1)==10&&m68k_get_reg(NULL,M68K_REG_PC)==pc+8);
   assert(lotus_native_executions()==before);break;
  }
+ /* A staged RMW whose address is odd or outside the plain RAM windows
+    must use the pinned interpreter exactly once, including postincrement.
+    Address-error emulation is disabled in this pinned configuration. */
+ unsigned rmw_guard_cases=0;
+ for(unsigned i=0;i<sizeof fixtures/sizeof fixtures[0];i++){
+  if(fixtures[i].op!=0xb158)continue; /* EOR.W D0,(A0)+ */
+  pc=fixtures[i].pc;m68k_write_memory_16(pc,fixtures[i].op);
+  static const uint32_t rejected[]={0x90000,0x40001};
+  for(unsigned k=0;k<2;k++){
+   uint32_t addr=rejected[k];
+   m68k_write_memory_16(addr,0xa5a5);
+   m68k_set_reg(M68K_REG_D0,0x5a5a);
+   m68k_set_reg(M68K_REG_A0,addr);
+   m68k_set_reg(M68K_REG_SR,0x201f);
+   m68k_set_reg(M68K_REG_PC,pc);
+   assert(m68k_execute(1)==12);
+   assert(m68k_get_reg(NULL,M68K_REG_PC)==pc+2);
+   assert(m68k_get_reg(NULL,M68K_REG_A0)==addr+2);
+   assert(m68k_get_reg(NULL,M68K_REG_SR)==0x2018);
+   assert(m68k_read_memory_16(addr)==0xffff);
+   assert(lotus_native_executions()==before);rmw_guard_cases++;
+  }
+  break;
+ }
+ assert(rmw_guard_cases==2);
  /* A stopped CPU must not dispatch the next instruction. An interrupt
     wakes it and executes its normal vector handler instead. */
  pc=fixtures[0].pc;
