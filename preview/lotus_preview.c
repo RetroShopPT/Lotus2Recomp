@@ -163,6 +163,9 @@ int lotus_preview_open(const char *adf){
  memcpy(mem+0x104,disk+0x46,0x4c);
  memcpy(mem+0x60000,disk+0xd3200,0x7600);
  m68k_init();m68k_set_cpu_type(M68K_CPU_TYPE_68000);m68k_pulse_reset();
+#ifdef LOTUS_NATIVE_RESEARCH
+ n68_note_reset();
+#endif
  m68k_set_reg(M68K_REG_SR,0x2000); /* same experimental boot assumption as previous probes */
  m68k_set_reg(M68K_REG_A7,0x40000);m68k_set_reg(M68K_REG_PC,0x60008);
  copper_enabled=beam_enabled=blitter_enabled=cia_input_enabled=drive_script=1;

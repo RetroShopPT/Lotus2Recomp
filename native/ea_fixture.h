@@ -15,7 +15,7 @@ static void fixture_init(Native68kState *s,uint16_t op,unsigned j){
  if(sm>=2||dm>=2){
   for(unsigned k=0;k<8;k++)s->a[k]=0x40000+32*k+(j&3)*4;
   if(sm==6||dm==6||(sm==7&&(op&7)==3))s->d[7]=8+(j&7)*2;
-  for(unsigned k=0;k<320;k++)ram[0x3fff0+k]=(uint8_t)(k*17+j*31);
+  for(unsigned k=0;k<512;k++)ram[0x3fff0+k]=(uint8_t)(k*17+j*31);
   for(unsigned k=0;k<8;k++)ram[0x200+k]=(uint8_t)(k*13+j);
  }
 }

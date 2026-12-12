@@ -2,7 +2,7 @@
 """Build a synthetic, data-independent instruction fixture for AOT testing."""
 from pathlib import Path
 import sys
-from emit68k import emit, decode
+from emit68k import emit, decode, extension_count
 ops=[]
 for r in range(8):
     for imm in (0,1,127,128,255):
@@ -77,16 +77,43 @@ for r in (0,3,7):
                 for sr,ext in ((2,0x20),(3,0x7004),(4,0x80a5)):
                     if sr==4 and sz==2:continue
                     ops.append((top<<12|d<<9|sz<<6|7<<3|sr,ext))
+# Long/multi-extension MOVE, MOVEA, LEA and ALU. Distinct extension
+# words and different addresses test big-endian packing and operand order.
+for r in (0,3,7):
+    for d in (0,3,7):
+        for top in (1,2,3):
+            src=[(5,r,[4]),(6,r,[0x7004]),(7,0,[0x200]),(7,1,[4,0x100]),(7,2,[0x20]),(7,3,[0x7004]),(7,4,[0x89ab,0xcdef] if top==2 else [0x80a5])]
+            dst=[(0,d,[]),(2,d,[]),(4,d,[]),(5,d,[8]),(6,d,[0x7008]),(7,0,[0x204]),(7,1,[4,0x110])]
+            if top!=1:dst.append((1,d,[]))
+            for sm,sr,se in src:
+                for dm,dr,de in dst:
+                    if len(se+de)<2:continue
+                    ext=0
+                    for word in se+de:ext=(ext<<16)|word
+                    ops.append((top<<12|dr<<9|dm<<6|sm<<3|sr,ext))
+            # Absolute long destination from a plain register or indirect source.
+            for sm in (0,2,3,4):
+                ops.append((top<<12|1<<9|7<<6|sm<<3|r,0x40110))
+        ops.append((0x41f9|d<<9,0x12345678))
+for sz in range(3):
+    ops.append((0x4a39|sz<<6,0x40100))
+    for top in (8,9,11,12,13):
+        for d in (0,7):
+            ops.append((top<<12|d<<9|sz<<6|0x39,0x40100))
+            ops.append((top<<12|d<<9|(sz+4)<<6|0x39,0x40100))
+            if sz==2:
+                for value in (0,1,0x80000000,0x89abcdef,0xffffffff):
+                    ops.append((top<<12|d<<9|sz<<6|0x3c,value))
 # Remove duplicates while preserving the original fixture ordering.
 ops=list(dict.fromkeys(ops))
 for invalid in (0x4afc,0x4a3a,0x50c0,0x7100,0x4e75,0x6102,0x60fe,0x6001,0xe0c0):
     try: decode(invalid,0)
     except ValueError: pass
     else: raise AssertionError("invalid opcode accepted")
-sites=[(1,0x1000+i*8,op,ext) for i,(op,ext) in enumerate(ops)]
+sites=[(1,0x1000+i*16,op,ext) for i,(op,ext) in enumerate(ops)]
 header=emit(sites)
-header+="\nstatic const struct {uint32_t pc;uint16_t op,ext;} fixtures[]={\n"
-header+="\n".join(f"{{0x{pc:04x},0x{op:04x},0x{ext:04x}}}," for _,pc,op,ext in sites)
+header+="\nstatic const struct {uint32_t pc;uint16_t op;uint64_t ext;} fixtures[]={\n"
+header+="\n".join(f"{{0x{pc:04x},0x{op:04x},UINT64_C(0x{ext:016x})}}," for _,pc,op,ext in sites)
 header+="\n};\n"
 Path(sys.argv[1]).write_text(header)
 print("Synthetic generated sites",len(sites))

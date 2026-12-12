@@ -13,7 +13,7 @@ typedef struct {
  void *ctx;
  int (*allow)(void *,uint32_t,unsigned);
  uint32_t (*read)(void *,uint32_t,unsigned);
- int (*fetch)(void *,uint16_t);
+ int (*fetch)(void *,uint32_t,unsigned);
 } Native68kState;
 typedef unsigned (*Native68kFn)(Native68kState *);
 enum { N68_NONE,N68_MOVEQ,N68_DBRA,N68_TST,N68_QUICK,
@@ -23,6 +23,7 @@ enum { N68_OR,N68_SUB,N68_CMP,N68_AND,N68_ADD,N68_EOR };
 static inline int n68_move_valid(uint16_t op);
 static inline int n68_addr_valid(uint16_t op);
 static inline int n68_ea_alu_valid(uint16_t op);
+static inline unsigned n68_extension_count(uint16_t op,unsigned kind);
 static inline unsigned n68_kind(uint16_t op) {
  if((op&0xf100)==0x7000)return N68_MOVEQ;
  if((op&0xfff8)==0x51c8)return N68_DBRA;
@@ -40,14 +41,11 @@ static inline unsigned n68_kind(uint16_t op) {
  if(n68_ea_alu_valid(op))return N68_EA_ALU;
  return N68_NONE;
 }
-static inline int n68_has_ext(uint16_t op,unsigned kind){
- if(kind==N68_EA_ALU)return ((op>>3)&7)>=5;
- if(kind==N68_TRANSFER)return ((op>>3)&7)>=5||((op>>6)&7)>=5;
- if(kind==N68_ADDRESS)return (op&0xf1c0)==0x41c0&&((op>>3)&7)!=2;
- return kind==N68_DBRA||(kind==N68_BRANCH&&(op&255)==0);
-}
-static inline int n68_words_valid(uint16_t op,unsigned kind,uint16_t ext){
- return (kind!=N68_DBRA&&kind!=N68_BRANCH)||!n68_has_ext(op,kind)||(!(ext&1)&&!(op==0x6000&&ext==0xfffe));
+static inline int n68_has_ext(uint16_t op,unsigned kind){return n68_extension_count(op,kind)!=0;}
+static inline int n68_words_valid(uint16_t op,unsigned kind,uint64_t ext){
+ unsigned words=n68_extension_count(op,kind);
+ if(words>4||(words<4&&(ext>>(16*words))))return 0;
+ return (kind!=N68_DBRA&&kind!=N68_BRANCH)||!words||(!(ext&1)&&!(op==0x6000&&ext==0xfffe));
 }
 static inline uint32_t n68_mask(unsigned width){return width==32?UINT32_MAX:((UINT32_C(1)<<width)-1);}
 static inline unsigned n68_nz(uint32_t x,unsigned width){

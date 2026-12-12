@@ -4,26 +4,28 @@
  * No host memory is directly addressed by generated functions. The caller
  * supplies a side-effect-free RAM eligibility check and read callback.
  * Writes are staged and committed only after all guards succeed.
- * One extension word maximum, 68000 brief index (no 020 scaling).
+ * Up to four extension words, 68000 brief index (no 020 scaling).
  */
 static inline unsigned n68_ea_words(unsigned m,unsigned r,unsigned width,int source){
  if(m<=4)return 0;
  if(m<=6)return 1;
  if(r==0)return 1; /* absolute short */
- if(source&&(r==2||r==3||(r==4&&width!=32)))return 1;
- return 2; /* unsupported here (including absolute/immediate long) */
+ if(r==1)return 2; /* absolute long */
+ if(source&&(r==2||r==3))return 1;
+ if(source&&r==4)return width==32?2:1;
+ return 5; /* illegal effective address */
 }
 static inline int n68_move_valid(uint16_t op){
  unsigned top=op>>12,sm=(op>>3)&7,sr=op&7,dm=(op>>6)&7,dr=(op>>9)&7;
  if(top<1||top>3)return 0;
  unsigned w=top==1?8:top==2?32:16;
  if(w==8&&(sm==1||dm==1))return 0;
- return n68_ea_words(sm,sr,w,1)+n68_ea_words(dm,dr,w,0)<=1;
+ return n68_ea_words(sm,sr,w,1)+n68_ea_words(dm,dr,w,0)<=4;
 }
 static inline int n68_addr_valid(uint16_t op){
  unsigned m=(op>>3)&7,r=op&7,top=op>>12,mode=(op>>6)&7;
  if((op&0xf038)==0x5008&&(mode&3)>=1&&(mode&3)<=2)return 1;
- if((op&0xf1c0)==0x41c0)return m==2||m==5||m==6||(m==7&&(r==0||r==2||r==3));
+ if((op&0xf1c0)==0x41c0)return m==2||m==5||m==6||(m==7&&(r<=3));
  return (top==9||top==11||top==13)&&(mode==3||mode==7)&&m<=1;
 }
 static inline uint32_t n68_sign16(uint32_t v){return (v&0x8000)?((v&0xffff)|0xffff0000u):(v&0xffff);}
@@ -34,7 +36,7 @@ static inline uint32_t n68_index(const Native68kState *s,uint16_t ext){
  return (ext&0x0800?v:n68_sign16(v))+n68_sign8(ext);
 }
 typedef struct {uint32_t addr;unsigned memory;} N68EA;
-static inline N68EA n68_plan_ea(Native68kState *s,unsigned m,unsigned r,unsigned w,uint16_t ext){
+static inline N68EA n68_plan_ea(Native68kState *s,unsigned m,unsigned r,unsigned w,uint32_t ext){
  N68EA e={0,0};unsigned inc=(w==8&&r==7)?2:w/8;
  if(m<2||(m==7&&r==4))return e;
  e.memory=1;
@@ -45,49 +47,55 @@ static inline N68EA n68_plan_ea(Native68kState *s,unsigned m,unsigned r,unsigned
  case 5:e.addr=s->a[r]+n68_sign16(ext);break;
  case 6:e.addr=s->a[r]+n68_index(s,ext);break;
  case 7:
-  e.addr=r==0?n68_sign16(ext):s->pc+2+(r==2?n68_sign16(ext):n68_index(s,ext));break;
+  e.addr=r==0?n68_sign16(ext):r==1?ext:s->pc+2+(r==2?n68_sign16(ext):n68_index(s,ext));break;
  }
  return e;
 }
 static inline int n68_allowed(const Native68kState *s,N68EA ea,unsigned w){
  return !ea.memory||(s->allow&&s->read&&(w==8||!(ea.addr&1))&&s->allow(s->ctx,ea.addr,w/8));
 }
-static inline int n68_fetch(Native68kState *s,uint16_t ext){
- return !s->fetch||s->fetch(s->ctx,ext);
+static inline int n68_fetch(Native68kState *s,uint32_t ext,unsigned words){
+ return !words||!s->fetch||s->fetch(s->ctx,ext,words);
+}
+static inline uint32_t n68_ext_part(uint64_t ext,unsigned words,unsigned trailing){
+ if(!words)return 0;
+ return (uint32_t)(ext>>(16*trailing))&(words==1?0xffffu:UINT32_MAX);
 }
 static inline unsigned n68_src_cost(unsigned m,unsigned r,unsigned w){
  if(m<=1)return 0;
  if(m==2||m==3||(m==7&&r==4))return w==32?8:4;
  if(m==4)return w==32?10:6;
+ if(m==7&&r==1)return w==32?16:12;
  if(m==6||(m==7&&r==3))return w==32?14:10;
  return w==32?12:8;
 }
-static inline unsigned n68_dst_cost(unsigned m,unsigned w){
+static inline unsigned n68_dst_cost(unsigned m,unsigned r,unsigned w){
  if(m<=1)return 0;
  if(m<=4)return w==32?8:4;
+ if(m==7&&r==1)return w==32?16:12;
  if(m==6)return w==32?14:10;
  return w==32?12:8;
 }
-/* One-extension 68000 ALU memory operands. Only ordinary RAM is accessed.
+/* Guarded 68000 ALU memory operands. Only ordinary RAM is accessed.
  * TST and EA->Dn are read-only; Dn->EA stages exactly one write.
  * Other encodings (including ADDX/SUBX/ABCD/SBCD/CMPM) fall back. */
 static inline int n68_ea_alu_valid(uint16_t op){
  unsigned top=op>>12,mode=(op>>6)&7,m=(op>>3)&7,r=op&7;
  if(m<2)return 0;
- if((op&0xff00)==0x4a00&&mode<=2)return m<7||r==0;
+ if((op&0xff00)==0x4a00&&mode<=2)return m<7||r<=1;
  if(top!=8&&top!=9&&top!=11&&top!=12&&top!=13)return 0;
- if(mode<=2)return m<7||r==0||r==2||r==3||(r==4&&mode!=2);
- if(mode>=4&&mode<=6)return m<7||r==0;
+ if(mode<=2)return m<7||r<=4;
+ if(mode>=4&&mode<=6)return m<7||r<=1;
  return 0;
 }
-static inline unsigned n68_ea_alu(Native68kState *s,uint16_t op,uint16_t ext){
+static inline unsigned n68_ea_alu(Native68kState *s,uint16_t op,uint32_t ext){
  if(!n68_ea_alu_valid(op))return 0;
  unsigned top=op>>12,mode=(op>>6)&7,m=(op>>3)&7,r=op&7,d=(op>>9)&7;
  unsigned tst=(op&0xff00)==0x4a00,to_mem=!tst&&mode>=4;
- unsigned w=8u<<(mode&3),ew=m>=5;
+ unsigned w=8u<<(mode&3),ew=n68_ea_words(m,r,w,!to_mem&&!tst);
  N68EA e=n68_plan_ea(s,m,r,w,ext);
  if(!n68_allowed(s,e,w))return 0;
- if(ew&&!n68_fetch(s,ext))return 0;
+ if(!n68_fetch(s,ext,ew))return 0;
  uint32_t v=e.memory?s->read(s->ctx,e.addr,w/8):ext&n68_mask(w);
  unsigned cost=n68_src_cost(m,r,w);
  if(tst){
@@ -101,21 +109,22 @@ static inline unsigned n68_ea_alu(Native68kState *s,uint16_t op,uint16_t ext){
  }else if(kind!=N68_CMP)s->d[d]=(s->d[d]&~n68_mask(w))|out;
  s->pc+=2+2*ew;
  if(to_mem)return (w==32?12:8)+cost;
- if(m==7&&r==4)return kind==N68_CMP?8:10;
+ if(m==7&&r==4)return (kind==N68_CMP?8:10)+(w==32?6:0);
  return (w==32?6:4)+cost;
 }
-static inline unsigned n68_transfer(Native68kState *s,uint16_t op,uint16_t ext){
+static inline unsigned n68_transfer(Native68kState *s,uint16_t op,uint64_t ext){
  unsigned top=op>>12,w=top==1?8:top==2?32:16;
  unsigned sm=(op>>3)&7,sr=op&7,dm=(op>>6)&7,dr=(op>>9)&7;
  if(!n68_move_valid(op))return 0;
  unsigned sw=n68_ea_words(sm,sr,w,1),dw=n68_ea_words(dm,dr,w,0);
- N68EA src=n68_plan_ea(s,sm,sr,w,ext);
- uint32_t value=sm==0?s->d[sr]:sm==1?s->a[sr]:ext;
- N68EA dst=n68_plan_ea(s,dm,dr,w,ext);
+ uint32_t se=n68_ext_part(ext,sw,dw),de=n68_ext_part(ext,dw,0);
+ N68EA src=n68_plan_ea(s,sm,sr,w,se);
+ uint32_t value=sm==0?s->d[sr]:sm==1?s->a[sr]:se;
+ N68EA dst=n68_plan_ea(s,dm,dr,w,de);
  if(!n68_allowed(s,src,w)||!n68_allowed(s,dst,w))return 0;
- if(sw&&!n68_fetch(s,ext))return 0;
+ if(!n68_fetch(s,se,sw))return 0;
  if(src.memory)value=s->read(s->ctx,src.addr,w/8);
- if(dw&&!n68_fetch(s,ext))return 0;
+ if(!n68_fetch(s,de,dw))return 0;
  uint32_t mask=n68_mask(w);value&=mask;
  if(dm==1)s->a[dr]=w==16?n68_sign16(value):value;
  else{
@@ -124,9 +133,9 @@ static inline unsigned n68_transfer(Native68kState *s,uint16_t op,uint16_t ext){
   s->sr=(uint16_t)((s->sr&~15u)|n68_nz(value,w));
  }
  s->pc+=2+2*(sw+dw);
- return 4+n68_src_cost(sm,sr,w)+n68_dst_cost(dm,w);
+ return 4+n68_src_cost(sm,sr,w)+n68_dst_cost(dm,dr,w);
 }
-static inline unsigned n68_address(Native68kState *s,uint16_t op,uint16_t ext){
+static inline unsigned n68_address(Native68kState *s,uint16_t op,uint32_t ext){
  unsigned m=(op>>3)&7,r=op&7,dr=(op>>9)&7,mode=(op>>6)&7,top=op>>12;
  if((op&0xf038)==0x5008){
   unsigned v=dr?dr:8,sub=(op>>8)&1;
@@ -134,11 +143,11 @@ static inline unsigned n68_address(Native68kState *s,uint16_t op,uint16_t ext){
   return (sub||((mode&3)==2))?8:4;
  }
  if((op&0xf1c0)==0x41c0){
-  unsigned ew=m!=2;
+  unsigned ew=n68_ea_words(m,r,32,1);
   N68EA e=n68_plan_ea(s,m,r,32,ext);
-  if(ew&&!n68_fetch(s,ext))return 0;
+  if(!n68_fetch(s,ext,ew))return 0;
   s->a[dr]=e.addr;s->pc+=2+2*ew;
-  return m==2?4:(m==6||(m==7&&r==3))?12:8;
+  return m==2?4:(m==6||(m==7&&(r==1||r==3)))?12:8;
  }
  unsigned w=mode==3?16:32;
  uint32_t v=m?s->a[r]:s->d[r];
@@ -150,5 +159,15 @@ static inline unsigned n68_address(Native68kState *s,uint16_t op,uint16_t ext){
  }else s->a[dr]=out;
  s->pc+=2;
  return top==11||w==32?6:8;
+}
+static inline unsigned n68_extension_count(uint16_t op,unsigned kind){
+ unsigned m=(op>>3)&7,r=op&7,mode=(op>>6)&7,top=op>>12;
+ if(kind==N68_TRANSFER){
+  unsigned w=top==1?8:top==2?32:16;
+  return n68_ea_words(m,r,w,1)+n68_ea_words(mode,(op>>9)&7,w,0);
+ }
+ if(kind==N68_EA_ALU)return n68_ea_words(m,r,8u<<(mode&3),mode<=2&&(op&0xff00)!=0x4a00);
+ if(kind==N68_ADDRESS)return (op&0xf1c0)==0x41c0?n68_ea_words(m,r,32,1):0;
+ return kind==N68_DBRA||(kind==N68_BRANCH&&(op&255)==0);
 }
 #endif

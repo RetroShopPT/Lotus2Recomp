@@ -26,10 +26,12 @@ int main(void){
  unsigned checked=0;
  static const uint32_t edge[]={0,1,7,8,15,16,31,32,63,64,0x7f,0x80,0xff,0x7fff,0x8000,0xffff,0x7fffffff,0x80000000,0xffffffff};
  for(unsigned i=0;i<sizeof fixtures/sizeof fixtures[0];i++){
-  uint32_t pc=fixtures[i].pc;uint16_t op=fixtures[i].op,ext=fixtures[i].ext;
+  uint32_t pc=fixtures[i].pc;uint16_t op=fixtures[i].op;uint64_t ext=fixtures[i].ext;
+  unsigned words=n68_extension_count(op,n68_kind(op));
   Native68kFn fn=n68_lookup(pc,op,ext);
   assert(fn&&!n68_lookup(pc,op^0x8000,ext));
-  m68k_write_memory_16(pc,op);m68k_write_memory_16(pc+2,ext);
+  m68k_write_memory_16(pc,op);
+  for(unsigned k=0;k<words;k++)m68k_write_memory_16(pc+2+2*k,(uint16_t)(ext>>(16*(words-1-k))));
   for(unsigned j=0;j<300;j++){
    Native68kState s={0};
    s.pc=pc;s.sr=(uint16_t)(0x2000|(j&31));
@@ -37,7 +39,8 @@ int main(void){
    for(unsigned k=0;k<8;k++)s.a[k]=j<38?edge[(j+k*(j/19))%19]:next();
    fixture_init(&s,op,j);
    /* Write code after fixture initialization, then set the exact CPU state. */
-   m68k_write_memory_16(pc,op);m68k_write_memory_16(pc+2,ext);
+   m68k_write_memory_16(pc,op);
+  for(unsigned k=0;k<words;k++)m68k_write_memory_16(pc+2+2*k,(uint16_t)(ext>>(16*(words-1-k))));
    for(unsigned k=0;k<8;k++){
     m68k_set_reg((m68k_register_t)(M68K_REG_D0+k),s.d[k]);
     m68k_set_reg((m68k_register_t)(M68K_REG_A0+k),s.a[k]);

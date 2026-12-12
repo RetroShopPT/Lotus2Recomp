@@ -11,8 +11,10 @@ from pathlib import Path
 def ea_words(mode,reg,width,source):
     if mode<=4:return 0
     if mode<=6 or reg==0:return 1
-    if source and (reg in (2,3) or (reg==4 and width!=32)):return 1
-    return 2
+    if reg==1:return 2
+    if source and reg in (2,3):return 1
+    if source and reg==4:return 2 if width==32 else 1
+    return 5
 
 def extended(op):
     top=op>>12
@@ -22,22 +24,29 @@ def extended(op):
         width={1:8,2:32,3:16}[top]
         if width==8 and (sm==1 or dm==1):return None
         words=ea_words(sm,sr,width,True)+ea_words(dm,dr,width,False)
-        if words<=1:return ("n68_transfer",words)
+        if words<=4:return ("n68_transfer",words)
     if op&0xF038==0x5008 and dm&3 in (1,2):return ("n68_address",0)
     if op&0xF1C0==0x41C0:
-        if sm in (2,5,6) or (sm==7 and sr in (0,2,3)):return ("n68_address",int(sm!=2))
+        if sm in (2,5,6) or (sm==7 and sr<=3):return ("n68_address",ea_words(sm,sr,32,True))
     if top in (9,11,13) and dm in (3,7) and sm<=1:return ("n68_address",0)
     if sm>=2:
-        if op&0xff00==0x4a00 and dm<=2 and (sm<7 or sr==0):
-            return ("n68_ea_alu",int(sm>=5))
+        if op&0xff00==0x4a00 and dm<=2 and (sm<7 or sr<=1):
+            return ("n68_ea_alu",ea_words(sm,sr,8<<dm,False))
         if top in (8,9,11,12,13):
-            if dm<=2 and (sm<7 or sr in (0,2,3) or (sr==4 and dm!=2)):
-                return ("n68_ea_alu",int(sm>=5))
-            if 4<=dm<=6 and (sm<7 or sr==0):
-                return ("n68_ea_alu",int(sm>=5))
+            if dm<=2 and (sm<7 or sr<=4):
+                return ("n68_ea_alu",ea_words(sm,sr,8<<dm,True))
+            if 4<=dm<=6 and (sm<7 or sr<=1):
+                return ("n68_ea_alu",ea_words(sm,sr,8<<(dm-4),False))
     return None
 
+def extension_count(op):
+    if op&0xfff8==0x51c8 or (op>>12==6 and op&255==0):return 1
+    e=extended(op)
+    return e[1] if e else 0
+
 def decode(op, ext):
+    words=extension_count(op)
+    if not 0<=ext<(1<<(16*words)):raise ValueError("invalid extension width")
     if op & 0xF100 == 0x7000:
         return f"n68_moveq(s,{(op>>9)&7},{op&255})"
     if op & 0xFFF8 == 0x51C8:
@@ -80,7 +89,7 @@ def decode(op, ext):
     if e:
         name,words=e
         if not words and ext:raise ValueError("unexpected extension")
-        return f"{name}(s,0x{op:04x},0x{ext:04x})"
+        return f"{name}(s,0x{op:04x},UINT64_C(0x{ext:016x}))"
     raise ValueError("unsupported instruction")
 
 def parse(path):
@@ -91,7 +100,7 @@ def parse(path):
         _,pc,op,ext,count=line.split()
         pc,op,ext=int(pc,16),int(op,16),int(ext,16)
         count=int(count)
-        if pc&1 or not 0<=pc<=0xfffffa or not 0<=op<=65535 or not 0<=ext<=65535 or count<=0:
+        if pc&1 or not 0<=pc<=0xfffffa or not 0<=op<=65535 or not 0<=ext<=0xffffffffffffffff or count<=0:
             raise ValueError("invalid site")
         decode(op,ext)
         if op & 0xFFF8 != 0x51C8 and not (op>>12==6 and op&255==0) and not (extended(op) and extended(op)[1]) and ext:
@@ -109,11 +118,11 @@ def emit(sites):
         name=f"n68_site_{i}"
         out.append(f"static unsigned {name}(Native68kState *s){{return {decode(op,ext)};}}")
         groups[pc].append((op,ext,name))
-    out.append("static Native68kFn n68_lookup(uint32_t pc,uint16_t op,uint16_t ext){switch(pc){")
+    out.append("static Native68kFn n68_lookup(uint32_t pc,uint16_t op,uint64_t ext){switch(pc){")
     for pc,items in sorted(groups.items()):
         out.append(f"case 0x{pc:06x}:")
         for op,ext,name in items:
-            out.append(f" if(op==0x{op:04x}&&ext==0x{ext:04x})return {name};")
+            out.append(f" if(op==0x{op:04x}&&ext==UINT64_C(0x{ext:016x}))return {name};")
         out.append(" break;")
     out+=["default:break;}return (Native68kFn)0;}","#endif"]
     return "\n".join(out)+"\n"

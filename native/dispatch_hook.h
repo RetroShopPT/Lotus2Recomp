@@ -17,10 +17,10 @@
 #error "Unsupported Musashi execution configuration for native dispatch"
 #endif
 static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_kinds[N68_KIND_COUNT];
-static inline int n68d_plain_ram(uint32_t pc){
- /* Baseline machine: 512 KiB chip RAM and the observed expansion RAM window.
-  * Leave four bytes in the region for a possible extension word. */
- return !(pc&1)&&((pc<=0x7fffc)||(pc>=0x200000&&pc<=0x27fffc));
+static inline int n68d_plain_ram(uint32_t pc,unsigned words){
+ /* Entire opcode and its extensions must remain in one plain-RAM window. */
+ unsigned n=2+2*words;
+ return words<=4&&!(pc&1)&&(pc<=0x80000u-n||(pc>=0x200000u&&pc<=0x280000u-n));
 }
 static int n68d_data_allow(void *ctx,uint32_t a,unsigned n){
  (void)ctx;
@@ -30,8 +30,8 @@ static uint32_t n68d_data_read(void *ctx,uint32_t a,unsigned n){
  (void)ctx;
  return n==1?m68ki_read_8(a):n==2?m68ki_read_16(a):m68ki_read_32(a);
 }
-static int n68d_fetch(void *ctx,uint16_t ext){
- (void)ctx;return (uint16_t)m68ki_read_imm_16()==ext;
+static int n68d_fetch(void *ctx,uint32_t ext,unsigned words){
+ (void)ctx;return words==1?(uint16_t)m68ki_read_imm_16()==ext:words==2&&m68ki_read_imm_32()==ext;
 }
 static int n68_dispatch_after_fetch(void){
  n68d_seen++;
@@ -39,14 +39,16 @@ static int n68_dispatch_after_fetch(void){
  uint16_t op=(uint16_t)REG_IR;
  unsigned kind=n68_kind(op);
  if(!kind)return 0;
+ unsigned words=n68_extension_count(op,kind);
  if(CPU_TYPE!=CPU_TYPE_000||CPU_STOPPED||RESET_CYCLES||FLAG_T1||FLAG_T0||
     m68ki_cpu.nmi_pending||CPU_INT_LEVEL>FLAG_INT_MASK||
-    !n68d_plain_ram(pc)||REG_PC!=pc+2){
+    !n68d_plain_ram(pc,words)||REG_PC!=pc+2){
   n68d_guard++;return 0;
  }
  /* The peek is permitted only in plain RAM, on the serialized CPU worker.
   * The real opcode has already been fetched by Musashi. */
- uint16_t ext=n68_has_ext(op,kind)?(uint16_t)m68k_read_disassembler_16(pc+2):0;
+ uint64_t ext=0;
+ for(unsigned i=0;i<words;i++)ext=(ext<<16)|(uint16_t)m68k_read_disassembler_16(pc+2+2*i);
  if(!n68_words_valid(op,kind,ext)){n68d_guard++;return 0;}
  Native68kFn fn=n68_lookup(pc,op,ext);
  if(!fn){n68d_miss++;return 0;}

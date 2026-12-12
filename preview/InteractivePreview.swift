@@ -48,7 +48,7 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.6 Hybrid"
+    static let version="0.7 Hybrid"
     static let cpu="ARM64 híbrido"
     #else
     static let version="0.3"
