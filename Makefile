@@ -34,15 +34,18 @@ $(BUILD)/lotus_preview.o: preview/lotus_preview.c preview/lotus_preview.h $(HEAD
 	$(CC) $(CFLAGS) -Werror -I "$(SRC)" -I "$(MUSASHI)" -I preview -c $< -o $@
 $(BUILD)/preview_core_test: preview/preview_core_test.c preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
-$(BUILD)/InteractivePreview: preview/InteractivePreview.swift preview/HostPCMOutput.swift preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
-	$(SWIFTC) -swift-version 5 -O -import-objc-header preview/lotus_preview.h -framework Cocoa -framework Metal -framework MetalKit -framework GameController -framework AVFoundation $< preview/HostPCMOutput.swift $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
+$(BUILD)/classic_hid.o: preview/classic_hid.c preview/classic_hid.h | $(BUILD)
+	$(CC) $(CFLAGS) -Werror -c $< -o $@
+$(BUILD)/InteractivePreview: preview/InteractivePreview.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(OBJECTS)
+	$(SWIFTC) -swift-version 5 -O -import-objc-header preview/PreviewBridge.h -framework Cocoa -framework Metal -framework MetalKit -framework GameController -framework AVFoundation -framework IOKit $< preview/CRTDisplay.swift preview/HostPCMOutput.swift $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
 preview: $(BUILD)/InteractivePreview $(BUILD)/preview_core_test
 preview-check: preview
 	$(BUILD)/InteractivePreview --input-test
 	$(BUILD)/InteractivePreview --metal-test
 	$(BUILD)/InteractivePreview --audio-test
+	$(BUILD)/InteractivePreview --hid-test
 preview-app: preview
-	preview/package-app.sh "$(BUILD)/InteractivePreview" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.2.app"
+	preview/package-app.sh "$(BUILD)/InteractivePreview" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.3.app"
 
 $(BUILD)/preview_audio_test: preview/preview_audio_test.c preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@

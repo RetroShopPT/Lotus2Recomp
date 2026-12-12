@@ -4,92 +4,6 @@ import MetalKit
 import GameController
 
 private let w=320, h=200, rgbaBytes=320*200*4
-private let shader="""
-#include <metal_stdlib>
-using namespace metal;
-struct VOut { float4 position [[position]]; float2 uv; };
-vertex VOut lotus_vertex(uint id [[vertex_id]]) {
-    constexpr float2 pos[]={{-1,1},{-1,-1},{1,1},{1,-1}};
-    constexpr float2 uv[]={{0,0},{0,1},{1,0},{1,1}};
-    return {float4(pos[id],0,1),uv[id]};
-}
-fragment float4 lotus_fragment(VOut in [[stage_in]],texture2d<float> tex [[texture(0)]]) {
-    constexpr sampler nearest(coord::normalized,address::clamp_to_edge,filter::nearest);
-    return tex.sample(nearest,in.uv);
-}
-"""
-enum PreviewError: Error { case metal, pipeline, texture, command, mismatch }
-final class Presenter {
-    let device:MTLDevice, queue:MTLCommandQueue, pipeline:MTLRenderPipelineState, image:MTLTexture
-    init() throws {
-        guard let d=MTLCreateSystemDefaultDevice(),let q=d.makeCommandQueue() else {throw PreviewError.metal}
-        device=d;queue=q
-        let lib=try d.makeLibrary(source:shader,options:nil)
-        let desc=MTLRenderPipelineDescriptor()
-        desc.vertexFunction=lib.makeFunction(name:"lotus_vertex")
-        desc.fragmentFunction=lib.makeFunction(name:"lotus_fragment")
-        desc.colorAttachments[0].pixelFormat = .bgra8Unorm
-        pipeline=try d.makeRenderPipelineState(descriptor:desc)
-        let td=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
-        td.storageMode = .shared;td.usage = .shaderRead
-        guard let t=d.makeTexture(descriptor:td) else {throw PreviewError.texture}
-        image=t
-        upload(Data(repeating:0,count:rgbaBytes))
-    }
-    func upload(_ data:Data) {
-        guard data.count==rgbaBytes else{return}
-        data.withUnsafeBytes { b in
-            if let p=b.baseAddress {
-                image.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:p,bytesPerRow:w*4)
-            }
-        }
-    }
-    func encode(_ pass:MTLRenderPassDescriptor,width:Int,height:Int,present:MTLDrawable?=nil) throws {
-        guard width>0,height>0,let cmd=queue.makeCommandBuffer(),let e=cmd.makeRenderCommandEncoder(descriptor:pass) else {throw PreviewError.command}
-        let scale=min(Double(width)/Double(w),Double(height)/Double(h))
-        let vw=Double(w)*scale,vh=Double(h)*scale
-        e.setViewport(MTLViewport(originX:(Double(width)-vw)/2,originY:(Double(height)-vh)/2,width:vw,height:vh,znear:0,zfar:1))
-        e.setRenderPipelineState(pipeline)
-        e.setFragmentTexture(image,index:0)
-        e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
-        e.endEncoding()
-        if let drawable=present {cmd.present(drawable)}
-        cmd.commit();cmd.waitUntilCompleted() // serialize texture reuse; no GPU/CPU race
-        guard cmd.status == .completed else {throw PreviewError.command}
-    }
-    func selfTest() throws {
-        var input=Data(count:rgbaBytes)
-        input.withUnsafeMutableBytes { raw in
-            let p=raw.bindMemory(to:UInt8.self)
-            for y in 0..<h {for x in 0..<w {
-                let i=(y*w+x)*4
-                p[i]=x<160 ? 255:0;p[i+1]=y<100 ? 255:0;p[i+2]=UInt8((x+y)&255);p[i+3]=255
-            }}
-        }
-        upload(input)
-        let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:640,height:480,mipmapped:false)
-        desc.storageMode = .shared;desc.usage = .renderTarget
-        guard let output=device.makeTexture(descriptor:desc) else {throw PreviewError.texture}
-        let pass=MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture=output
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,1)
-        try encode(pass,width:640,height:480)
-        var bytes=[UInt8](repeating:0,count:640*480*4)
-        output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
-        for y in 0..<480 {for x in 0..<640 {
-            let i=(y*640+x)*4
-            if y<40||y>=440 {
-                guard bytes[i]==0,bytes[i+1]==0,bytes[i+2]==0,bytes[i+3]==255 else {throw PreviewError.mismatch}
-            } else {
-                let sx=x/2,sy=(y-40)/2,j=(sy*320+sx)*4
-                guard bytes[i]==input[j+2],bytes[i+1]==input[j+1],bytes[i+2]==input[j],bytes[i+3]==255 else {throw PreviewError.mismatch}
-            }
-        }}
-        print("PASS: Metal presentation on \(device.name), 307200 BGRA pixels, nearest sampling and letterbox")
-    }
-}
 enum Controls {
     static func key(_ code:UInt16)->UInt32 {
         switch code {case 123,0:return 1;case 124,2:return 2;case 126,13:return 4;case 125,1:return 8;case 49,36:return 16;default:return 0}
@@ -138,24 +52,27 @@ struct FramePacket {
     var pcm:[Int16]=[]
     var audioStatus=LotusAudioStatus()
     var epoch:UInt64=0
+    var inputFlags:UInt32=0
     var error:String?
 }
 final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDelegate {
     private let worker=DispatchQueue(label:"lotus.preview.engine",qos:.userInitiated)
-    private let presenter:Presenter,smoke:Bool,audioSmoke:Bool,initialPath:String?
+    private let presenter:Presenter,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,initialPath:String?
+    private var classicMode=false,hidAvailable=false,swapPorts=false,fireUsage:UInt32=0
+    private var raceInputs:UInt32=0
     private var audio:HostPCMOutput?,audioError:String?
     private var epoch:UInt64=0,lastStepTime:Double=0,smokePaused=false
     private var window:NSWindow!, game:GameView!, statusLabel:NSTextField!, timer:Timer?
     private var busy=false,paused=false,ready=false,closing=false
     private var status=LotusPreviewStatus()
     private var draws=0,renderErrors=0
-    init(presenter:Presenter,path:String?,smoke:Bool,audioSmoke:Bool){self.presenter=presenter;initialPath=path;self.smoke=smoke;self.audioSmoke=audioSmoke}
+    init(presenter:Presenter,path:String?,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool){self.presenter=presenter;initialPath=path;self.smoke=smoke;self.audioSmoke=audioSmoke;self.raceSmoke=raceSmoke}
     func applicationDidFinishLaunching(_ notification:Notification) {
         let root=NSView()
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:960,height:680),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
-        window.title="Ultimate Lotus 2 — Interactive Preview 0.2"
-        window.minSize=NSSize(width:640,height:440);window.center();window.delegate=self
-        let header=NSTextField(labelWithString:"ULTIMATE LOTUS 2   /   INTERACTIVE PREVIEW 0.2")
+        window.title="Ultimate Lotus 2 — Interactive Preview 0.3"
+        window.minSize=NSSize(width:840,height:440);window.center();window.delegate=self
+        let header=NSTextField(labelWithString:"ULTIMATE LOTUS 2   /   INTERACTIVE PREVIEW 0.3")
         header.font=NSFont.monospacedSystemFont(ofSize:14,weight:.semibold)
         statusLabel=NSTextField(labelWithString:"A carregar o motor de investigação…")
         statusLabel.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
@@ -166,10 +83,26 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.colorPixelFormat = .bgra8Unorm;game.clearColor=MTLClearColorMake(0,0,0,1)
         game.isPaused=true;game.enableSetNeedsDisplay=true;game.delegate=self
         game.pauseAction={[weak self] in self?.togglePause()}
-        for v in [header,game,statusLabel!,help] as [NSView] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
+        let modes=NSPopUpButton(frame:.zero,pullsDown:false)
+        modes.addItems(withTitles:CRTMode.allCases.map{$0.name})
+        modes.selectItem(at:presenter.mode.rawValue);modes.target=self;modes.action=#selector(crtChanged(_:))
+        let intensity=NSSlider(value:Double(presenter.intensity),minValue:0,maxValue:1,target:self,action:#selector(intensityChanged(_:)))
+        intensity.controlSize = .small;intensity.widthAnchor.constraint(equalToConstant:94).isActive=true
+        intensity.toolTip="Intensidade das scanlines, máscara e brilho CRT"
+        let aspect=NSButton(checkboxWithTitle:"4:3",target:self,action:#selector(aspectChanged(_:)))
+        let backend=NSPopUpButton(frame:.zero,pullsDown:false)
+        backend.addItems(withTitles:["GameController","USB HID clássico"]);backend.target=self;backend.action=#selector(backendChanged(_:))
+        let swap=NSButton(checkboxWithTitle:"Trocar portas",target:self,action:#selector(swapChanged(_:)))
+        let fire=NSPopUpButton(frame:.zero,pullsDown:false)
+        fire.addItems(withTitles:["Fire: qualquer","Fire: 1","Fire: 2","Fire: 3","Fire: 4"]);fire.target=self;fire.action=#selector(fireChanged(_:))
+        let toolbar=NSStackView(views:[modes,intensity,aspect,backend,swap,fire])
+        toolbar.orientation = .horizontal;toolbar.alignment = .centerY;toolbar.spacing=8
+        toolbar.distribution = .fill
+        for v in [header,toolbar,game,statusLabel!,help] as [NSView] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
         NSLayoutConstraint.activate([
             header.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:20),header.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-20),header.topAnchor.constraint(equalTo:root.topAnchor,constant:16),
-            game.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:16),game.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-16),game.topAnchor.constraint(equalTo:header.bottomAnchor,constant:12),
+            toolbar.leadingAnchor.constraint(equalTo:header.leadingAnchor),toolbar.trailingAnchor.constraint(lessThanOrEqualTo:header.trailingAnchor),toolbar.topAnchor.constraint(equalTo:header.bottomAnchor,constant:10),
+            game.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:16),game.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-16),game.topAnchor.constraint(equalTo:toolbar.bottomAnchor,constant:10),
             statusLabel.leadingAnchor.constraint(equalTo:header.leadingAnchor),statusLabel.trailingAnchor.constraint(equalTo:header.trailingAnchor),statusLabel.topAnchor.constraint(equalTo:game.bottomAnchor,constant:12),
             help.leadingAnchor.constraint(equalTo:header.leadingAnchor),help.trailingAnchor.constraint(equalTo:header.trailingAnchor),help.topAnchor.constraint(equalTo:statusLabel.bottomAnchor,constant:8),help.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-14)
         ])
@@ -184,6 +117,29 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 else {NSApp.terminate(nil)}
             }
         }
+    }
+    @objc private func crtChanged(_ sender:NSPopUpButton) {
+        presenter.mode=CRTMode(rawValue:sender.indexOfSelectedItem) ?? .pixel;game.draw();window.makeFirstResponder(game)
+    }
+    @objc private func intensityChanged(_ sender:NSSlider) {
+        presenter.intensity=sender.floatValue;game.draw()
+    }
+    @objc private func aspectChanged(_ sender:NSButton) {
+        presenter.aspect43=sender.state == .on;game.draw();window.makeFirstResponder(game)
+    }
+    @objc private func backendChanged(_ sender:NSPopUpButton) {
+        game.pressed.removeAll();classicMode=sender.indexOfSelectedItem==1
+        if classicMode {
+            hidAvailable=classic_hid_open() != 0
+            if !hidAvailable {statusLabel.stringValue="USB HID indisponível — verificar permissões e adaptador"}
+        } else {classic_hid_close();hidAvailable=false}
+        window.makeFirstResponder(game)
+    }
+    @objc private func swapChanged(_ sender:NSButton) {
+        swapPorts=sender.state == .on;game.pressed.removeAll();window.makeFirstResponder(game)
+    }
+    @objc private func fireChanged(_ sender:NSPopUpButton) {
+        fireUsage=UInt32(max(0,sender.indexOfSelectedItem));window.makeFirstResponder(game)
     }
     private func open(_ path:String) {
         worker.async { [weak self] in
@@ -228,10 +184,24 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         busy=true
         let packetEpoch=epoch
         let pads=GCController.controllers()
-        let p2=Controls.combine(game.keyboard,pads.first.map(Controls.controller) ?? 0)
-        let p1=pads.count>1 ? Controls.controller(pads[1]):0
+        var primary:UInt32=0,secondary:UInt32=0
+        if window.isKeyWindow {
+            if classicMode {
+                if hidAvailable {
+                    classic_hid_fire_button(0,fireUsage);classic_hid_fire_button(1,fireUsage)
+                    primary=classic_hid_read(0);secondary=classic_hid_read(1)
+                }
+            } else {
+                primary=pads.first.map(Controls.controller) ?? 0
+                secondary=pads.count>1 ? Controls.controller(pads[1]):0
+            }
+        }
+        let player1=Controls.combine(window.isKeyWindow ? game.keyboard:0,primary)
+        let p1=swapPorts ? player1:secondary
+        let p2=swapPorts ? secondary:player1
         let automated=smoke||audioSmoke
         let accelerated=smoke
+        let racing=raceSmoke
         worker.async { [weak self] in
             var packet=FramePacket()
             packet.epoch=packetEpoch
@@ -244,7 +214,16 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     in2=0
                     if s.first_prompt != UInt64.max && f>=s.first_prompt+2 && f<s.first_prompt+5 {in2|=16}
                     if s.menu_prompt != UInt64.max && f>=s.menu_prompt+2 && f<s.menu_prompt+5 {in2|=16}
+                    if racing {
+                        if s.game_prompt != UInt64.max && f>=s.game_prompt+150 && f<s.game_prompt+153 {in2|=16}
+                        if f>=2260 && f<2720 {in2|=16}
+                        if f>=2370 && f<2400 {in2|=1}
+                        if f>=2490 && f<2520 {in2|=2}
+                        if f>=2720 && f<2820 {in2|=8}
+                        if f>=2920 && f<3020 {in2|=4}
+                    }
                 }
+                packet.inputFlags |= in2
                 let rc=lotus_preview_step(automated ? 0:p1,in2,1)
                 lotus_preview_status(&packet.status)
                 if rc<0 {packet.error=String(cString:lotus_preview_fault());break}
@@ -267,6 +246,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         busy=false
         guard !closing else{return}
         status=packet.status
+        raceInputs |= packet.inputFlags
         if let err=packet.error {
             paused=true;audio?.suspend();statusLabel.stringValue="Motor interrompido: \(err)"
             if smoke || audioSmoke {print("GUI fault: \(err)");exit(3)}
@@ -279,7 +259,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             catch {a.shutdown();audio=nil;audioError=String(describing:error);if audioSmoke {exit(5)}}
         }
         let sound=audio.map{"Paula 48 kHz • fila \($0.budget.pending)"} ?? (audioError==nil ? "sem áudio":"áudio indisponível")
-        statusLabel.stringValue="PAL experimental  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  comandos \(GCController.controllers().count)  •  \(sound)"
+        let controllerStatus=classicMode ? (hidAvailable ? "HID \(classic_hid_count())" : "HID indisponível") : "GC \(GCController.controllers().count)"
+        statusLabel.stringValue="PAL experimental  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
         if audioSmoke && status.frame>=800 && !smokePaused {
             smokePaused=true;togglePause()
             precondition(audio?.budget.pending==0)
@@ -294,7 +275,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let ok=draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && q.completed>0 && q.rejected==0 && q.peak<=q.limit && smokePaused
             a.shutdown();exit(ok ? 0:6)
         }
-        if smoke && status.frame>=1120 {
+        if raceSmoke && status.frame>=3122 {
+            print("RACE_GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) inputs=\(raceInputs) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) drops=\(packet.audioStatus.dropped_frames)")
+            fflush(stdout)
+            exit(status.valid_frames>1500 && draws>100 && renderErrors==0 && raceInputs==31 && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 ? 0:7)
+        }
+        if smoke && !raceSmoke && status.frame>=1120 {
             print("GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt)")
             fflush(stdout)
             exit(status.valid_frames>0 && draws>0 && renderErrors==0 && status.game_prompt != UInt64.max ? 0:4)
@@ -307,7 +293,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll()}
-    func windowWillClose(_ notification:Notification) {closing=true;timer?.invalidate();audio?.shutdown();NSApp.terminate(nil)}
+    func windowWillClose(_ notification:Notification) {closing=true;timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }
 @main struct PreviewMain {
@@ -316,13 +302,16 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         do {
             if args.contains("--input-test"){Controls.selfTest();exit(0)}
             if args.contains("--audio-test"){try HostPCMOutput.selfTest();exit(0)}
+            if args.contains("--hid-test"){exit(classic_hid_self_test() != 0 ? 0:1)}
             let presenter=try Presenter()
             if args.contains("--metal-test"){try presenter.selfTest();exit(0)}
-            let smoke=args.contains("--smoke-test")
+            let raceSmoke=args.contains("--race-smoke-test")
+            let smoke=args.contains("--smoke-test")||raceSmoke
             let audioSmoke=args.contains("--audio-smoke-test")
+            if raceSmoke {presenter.mode = .arcade;presenter.intensity=0.85}
             let path=args.dropFirst().first{!$0.hasPrefix("--")}
             let app=NSApplication.shared;app.setActivationPolicy(.regular)
-            let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke)
+            let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke)
             app.delegate=delegate
             app.run()
         } catch {fputs("Preview failed: \(error)\n",stderr);exit(1)}

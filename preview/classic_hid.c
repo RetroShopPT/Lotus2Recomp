@@ -1,0 +1,129 @@
+#include "classic_hid.h"
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/hid/IOHIDManager.h>
+#include <IOKit/hid/IOHIDKeys.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <assert.h>
+enum {LEFT=1,RIGHT=2,UP=4,DOWN=8,FIRE=16,MAX_DEVICES=16};
+typedef struct {
+ IOHIDDeviceRef ref;
+ uint32_t x,y,hat,dpad;
+ uint64_t buttons;
+ unsigned fire;
+ char name[192];
+} ClassicDevice;
+static ClassicDevice devices[MAX_DEVICES];
+static unsigned count;
+static IOHIDManagerRef manager;
+uint32_t classic_hid_axis(int64_t value,int64_t minimum,int64_t maximum,int vertical){
+ if(maximum<=minimum)return 0;
+ double v=2.0*((double)value-(double)minimum)/((double)maximum-(double)minimum)-1.0;
+ return v< -0.40?(vertical?UP:LEFT):v>0.40?(vertical?DOWN:RIGHT):0;
+}
+uint32_t classic_hid_hat(int64_t value,int64_t minimum,int64_t maximum){
+ static const uint32_t eight[8]={UP,UP|RIGHT,RIGHT,DOWN|RIGHT,DOWN,DOWN|LEFT,LEFT,UP|LEFT};
+ static const uint32_t four[4]={UP,RIGHT,DOWN,LEFT};
+ if(value<minimum||value>maximum)return 0;
+ if(maximum-minimum==7)return eight[value-minimum];
+ if(maximum-minimum==3)return four[value-minimum];
+ return 0;
+}
+static uint32_t normalized(uint32_t v){
+ if((v&3)==3)v&=~3u;
+ if((v&12)==12)v&=~12u;
+ return v;
+}
+static int index_of(IOHIDDeviceRef ref){
+ for(unsigned i=0;i<count;i++)if(devices[i].ref==ref)return (int)i;
+ return -1;
+}
+static void attached(void *ctx,IOReturn result,void *sender,IOHIDDeviceRef ref){
+ (void)ctx;(void)sender;
+ if(result!=kIOReturnSuccess||count>=MAX_DEVICES||index_of(ref)>=0)return;
+ ClassicDevice *d=&devices[count++];memset(d,0,sizeof *d);
+ d->ref=(IOHIDDeviceRef)CFRetain(ref);d->fire=0;
+ CFTypeRef product=IOHIDDeviceGetProperty(ref,CFSTR(kIOHIDProductKey));
+ if(product&&CFGetTypeID(product)==CFStringGetTypeID()&&CFStringGetCString((CFStringRef)product,d->name,sizeof d->name,kCFStringEncodingUTF8))return;
+ snprintf(d->name,sizeof d->name,"USB HID joystick %u",count);
+}
+static void detached(void *ctx,IOReturn result,void *sender,IOHIDDeviceRef ref){
+ (void)ctx;(void)result;(void)sender;
+ int n=index_of(ref);if(n<0)return;
+ CFRelease(devices[n].ref);
+ if((unsigned)n+1<count)memmove(devices+n,devices+n+1,(count-(unsigned)n-1)*sizeof devices[0]);
+ memset(&devices[--count],0,sizeof devices[0]);
+}
+static void changed(void *ctx,IOReturn result,void *sender,IOHIDValueRef value){
+ (void)ctx;(void)sender;if(result!=kIOReturnSuccess)return;
+ IOHIDElementRef e=IOHIDValueGetElement(value);
+ int n=index_of(IOHIDElementGetDevice(e));if(n<0)return;
+ ClassicDevice *d=&devices[n];
+ uint32_t page=IOHIDElementGetUsagePage(e),use=IOHIDElementGetUsage(e);
+ int64_t v=IOHIDValueGetIntegerValue(value);
+ int64_t lo=IOHIDElementGetLogicalMin(e),hi=IOHIDElementGetLogicalMax(e);
+ if(page==1){
+  if(use==0x30)d->x=classic_hid_axis(v,lo,hi,0);
+  else if(use==0x31)d->y=classic_hid_axis(v,lo,hi,1);
+  else if(use==0x39)d->hat=classic_hid_hat(v,lo,hi);
+  else if(use>=0x90&&use<=0x93){
+   static const uint32_t dir[]={UP,DOWN,RIGHT,LEFT};
+   if(v)d->dpad|=dir[use-0x90];else d->dpad&=~dir[use-0x90];
+  }
+ }else if(page==9&&use>=1&&use<=64){
+  uint64_t bit=UINT64_C(1)<<(use-1);if(v)d->buttons|=bit;else d->buttons&=~bit;
+ }
+}
+int classic_hid_open(void){
+ if(manager)return 1;
+ manager=IOHIDManagerCreate(kCFAllocatorDefault,kIOHIDOptionsTypeNone);
+ if(!manager)return 0;
+ CFMutableArrayRef match=CFArrayCreateMutable(kCFAllocatorDefault,0,&kCFTypeArrayCallBacks);
+ for(int usage=4;usage<=5;usage++){
+  int page=1;
+  CFNumberRef p=CFNumberCreate(NULL,kCFNumberIntType,&page),u=CFNumberCreate(NULL,kCFNumberIntType,&usage);
+  const void *keys[]={CFSTR(kIOHIDDeviceUsagePageKey),CFSTR(kIOHIDDeviceUsageKey)};
+  const void *values[]={p,u};
+  CFDictionaryRef dict=CFDictionaryCreate(NULL,keys,values,2,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+  CFArrayAppendValue(match,dict);CFRelease(dict);CFRelease(p);CFRelease(u);
+ }
+ IOHIDManagerSetDeviceMatchingMultiple(manager,match);CFRelease(match);
+ IOHIDManagerRegisterDeviceMatchingCallback(manager,attached,NULL);
+ IOHIDManagerRegisterDeviceRemovalCallback(manager,detached,NULL);
+ IOHIDManagerRegisterInputValueCallback(manager,changed,NULL);
+ IOHIDManagerScheduleWithRunLoop(manager,CFRunLoopGetMain(),kCFRunLoopCommonModes);
+ if(IOHIDManagerOpen(manager,kIOHIDOptionsTypeNone)!=kIOReturnSuccess){classic_hid_close();return 0;}
+ return 1;
+}
+void classic_hid_close(void){
+ if(manager){IOHIDManagerUnscheduleFromRunLoop(manager,CFRunLoopGetMain(),kCFRunLoopCommonModes);IOHIDManagerClose(manager,kIOHIDOptionsTypeNone);CFRelease(manager);manager=NULL;}
+ for(unsigned i=0;i<count;i++)CFRelease(devices[i].ref);
+ count=0;memset(devices,0,sizeof devices);
+}
+unsigned classic_hid_count(void){return count;}
+const char *classic_hid_name(unsigned index){return index<count?devices[index].name:"";}
+void classic_hid_fire_button(unsigned index,unsigned usage){if(index<count)devices[index].fire=usage<=64?usage:0;}
+uint32_t classic_hid_read(unsigned index){
+ if(index>=count)return 0;
+ ClassicDevice *d=&devices[index];
+ bool fire=d->fire?((d->buttons>>(d->fire-1))&1u)!=0:d->buttons!=0;
+ return normalized(d->x|d->y|d->hat|d->dpad)|(fire?FIRE:0);
+}
+int classic_hid_self_test(void){
+ assert(classic_hid_axis(0,0,255,0)==LEFT);
+ assert(classic_hid_axis(255,0,255,0)==RIGHT);
+ assert(classic_hid_axis(127,0,255,0)==0);
+ assert(classic_hid_axis(-32768,-32768,32767,1)==UP);
+ assert(classic_hid_axis(32767,-32768,32767,1)==DOWN);
+ assert(classic_hid_axis(0,-32768,32767,1)==0);
+ assert(classic_hid_axis(0,0,0,1)==0);
+ assert(classic_hid_hat(0,0,7)==UP&&classic_hid_hat(1,0,7)==(UP|RIGHT));
+ assert(classic_hid_hat(7,0,7)==(UP|LEFT)&&classic_hid_hat(8,0,7)==0);
+ assert(classic_hid_hat(1,1,8)==UP&&classic_hid_hat(8,1,8)==(UP|LEFT));
+ assert(classic_hid_hat(3,0,3)==LEFT&&classic_hid_hat(4,0,3)==0);
+ assert(normalized(LEFT|RIGHT|UP)==UP&&normalized(UP|DOWN)==0);
+ assert(classic_hid_read(999)==0);
+ puts("PASS: classic HID signed/unsigned axes, hats (4/8 positions), diagonals, neutral and opposite-direction handling");
+ return 1;
+}

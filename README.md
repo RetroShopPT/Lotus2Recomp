@@ -92,16 +92,16 @@ The separate Swift/MetalKit application uses an ARM64 frontend and the current i
 ```sh
 make preview-check MUSASHI=../musashi
 make preview-app MUSASHI=../musashi
-open -a "build/Ultimate Lotus 2 — Interactive Preview.app"
+open -a "build/Ultimate Lotus 2 — Interactive Preview 0.3.app"
 ```
 
-Select the exact supported CPY reference ADF (880 KiB, SHA-256 `82dc1faf56823653cd3b0b299e179932c1fae117b03cae220e121d96ae8b3a06`). Other images are rejected. Normal operation uses keyboard arrows/WASD, Space/Enter for Fire and Escape to pause. GameController extended gamepads map D-pad/stick and A/X/right trigger; physical devices have not been tested yet. The preview has no audio, incomplete raster modes, and approximate timing. Builds target the local Xcode toolchain; the package records the actual minimum OS version.
+Select the exact supported CPY reference ADF (880 KiB, SHA-256 `82dc1faf56823653cd3b0b299e179932c1fae117b03cae220e121d96ae8b3a06`). Other images are rejected. Normal operation uses keyboard arrows/WASD, Space/Enter for Fire and Escape to pause. GameController extended gamepads map D-pad/stick and A/X/right trigger; physical devices have not been tested yet. Version 0.1 had no audio; later versions add experimental playback below. Raster modes and timing remain incomplete. Builds target the local Xcode toolchain; the package records the actual minimum OS version.
 
 Regression tests: six sampled images match the earlier raster trace exactly; synthetic input map and all 307,200 output pixels in the Metal offscreen test passed. An accelerated GUI smoke test reached the menu and presented 141 frames with zero Metal errors. For a local test with your private ADF, run `build/InteractivePreview --smoke-test /path/to/reference.adf`. It exits automatically; ordinary launch is manual. Prior applications and diagnostic probes remain independent.
 
 ### Experimental Paula PCM foundation
 
-The optional C audio API models four OCS DMA voices and produces signed stereo PCM at 48 kHz, without audio IRQ injection. It is not yet connected to the Swift audio output. Nine synthetic groups pass. A private game trace produced 2,992,307 stereo frames, with all four channels active, no ring drops or out-of-bounds reads; six raster comparisons and CPU steps matched the previous silent reference. This is diagnostic evidence, not proof of accurate or audible music. The installed Interactive Preview 0.1 remains unchanged.
+The optional C audio API models four OCS DMA voices and produces signed stereo PCM at 48 kHz, without audio IRQ injection. This diagnostic foundation is connected to Swift playback in version 0.2 and later. Nine synthetic groups pass. A private game trace produced 2,992,307 stereo frames, with all four channels active, no ring drops or out-of-bounds reads; six raster comparisons and CPU steps matched the previous silent reference. This is diagnostic evidence, not proof of accurate or audible music. The installed Interactive Preview 0.1 remains unchanged.
 
 ```sh
 make check preview-audio MUSASHI=../musashi
@@ -112,12 +112,24 @@ The generic OCS, input, Paula and Metal components are also maintained as a sepa
 
 ### Interactive Preview 0.2
 
-The new separately packaged preview enables experimental Paula PCM playback via AVAudioEngine. Bounded queue, prefill and pause/flush prevent unbounded buffering; the producer follows audio queue demand. Tests: 4,096 synthetic offline stereo frames, queue tests and muted real-output GUI smoke (1,120 presentations, no Metal errors, no PCM ring drops or queue rejections). Audio quality and exact synchronization are not verified; CPU still interpreted. The prior 0.1 app is preserved. Build with build/InteractivePreview --input-test
-PASS: keyboard map, joystick thresholds, diagonal, Fire and opposite-direction neutralization
-build/InteractivePreview --metal-test
-PASS: Metal presentation on Apple M1 Pro, 307200 BGRA pixels, nearest sampling and letterbox
-build/InteractivePreview --audio-test
-PASS: bounded PCM queue, backpressure, flush and stale callback epochs
-PASS: AVAudioEngine offline 4096 stereo frames, 4096 nonzero, channel ratio preserved, max error 0.0
-preview/package-app.sh "build/InteractivePreview" "build/Ultimate Lotus 2 — Interactive Preview 0.2.app"
-build/Ultimate Lotus 2 — Interactive Preview 0.2.app/Contents/Info.plist: OK. Normal app launch uses the existing reference ADF picker. Muted test: . Shared audio source checkpoint: AmigaRecompKit .
+AVAudioEngine connects the observational Paula PCM model to macOS output, with bounded queueing, initial prefill and generation-safe pause/flush. Synthetic AVAudioEngine and muted real-output GUI tests passed. Audio fidelity and exact synchronization remain unverified. The previously installed 0.1 and 0.2 apps are preserved.
+
+### Interactive Preview 0.3
+
+Four GPU display modes: Pixel Perfect, Scanlines, CRT Monitor, CRT Arcade. Adjustable intensity, optional 4:3 aspect, nearest pixel sampling, RGB aperture grille and mild horizontal spread. The separate USB HID classic mode matches joystick/gamepad devices, supports axes, hats and button usages; use Fire selection and port swap where needed. A legacy DE-9 controller must use a compatible USB HID adapter. Physical controller compatibility is not yet verified.
+
+```sh
+make preview-check preview-app MUSASHI=../musashi
+open -a "build/Ultimate Lotus 2 — Interactive Preview 0.3.app"
+```
+
+Select the exact supported reference ADF. Keyboard arrows/WASD, Space/Enter and modern GameController support remain. Automated diagnostic tests (private ADF required):
+
+```sh
+build/InteractivePreview --race-smoke-test /path/to/reference.adf
+build/InteractivePreview --audio-smoke-test /path/to/reference.adf
+```
+
+The accelerated race smoke exercised all five input bits, reached modeled frame 3128, presented 392 frames and generated 2,998,058 stereo PCM frames without a core drop or Metal error. The muted audio-output test reached frame 1120, presented 1120 frames and scheduled 1,073,473 PCM frames without queue rejection or core drop. These do not establish a completed manual race, physical controller validation, sound fidelity, or a native 68000 recompilation. The CPU still uses Musashi.
+
+Reusable CRT, HID and audio components: AmigaRecompKit commit ccdbb34493645751ff82e05606bc97123d4f753b. No game data is included.
