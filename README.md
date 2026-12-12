@@ -13,10 +13,10 @@ An independent Apple Silicon/macOS project exploring a game-specific native port
 | CIA-A | Scripted active-low Fire progressed through an original input wait; no complete CIA or controller runtime |
 | OCS graphics | Original title, credits and Elan SE information reconstructed as static memory snapshots, 320×200 |
 | ARM64 NEON and Metal | CPU scalar, NEON, independent Python and Metal compute agree on two real 64,000-pixel snapshots; no measured FPS gain |
-| Blitter | 98 completed experimental operations, 16,800 words; 19/19 earlier snapshots byte-identical to baseline; synchronous subset only |
+| Blitter | 256 Boolean minterms tested; 320,585 operations in a bounded race-start trace; synchronous area-mode model only |
 | Audio and native translation | Pending |
 
-The frame-capture baseline reached 60 million research steps and 123 disk requests; later frames were black. With actual Blitter operations enabled, the current bounded run stopped at 36,870,300 steps, 123 disk requests and the first unsupported minterm (BLTCON0=09FC, PC 0x2175F4). The research trace returning exit 3 is incomplete, not successful gameplay.
+The generalized area Blitter resolved the black post-intro transition. A 60M-step attract-mode trace produced the original race demonstration and high-score screens (72,751 Blitter operations, 125 disk requests). A separate 85M-step trace reached the original player configuration menu via scripted Fire. A 100M-step trace selected GAME via a third Fire, reached the starting grid and GO, and continued into the race with neutral controls (320,585 Blitter operations, 122 disk requests). Static captures remain imperfect and some lack road/background composition. The research trace returning exit 3 is incomplete, not successful interactive gameplay.
 
 See [continuity notes](docs/CONTINUITY.md) for milestones, limitations and the next investigation, and [October loader research](docs/RESEARCH-20261031.md) for the initial handoffs.
 
@@ -56,6 +56,9 @@ build/probe_beam /path/to/your/reference.adf private/beam.bin --trace-beam
 build/probe_input /path/to/your/reference.adf private/fire.bin --trace-input-fire
 build/probe_frames /path/to/your/reference.adf private/frames.bin --trace-frames
 build/probe_blitter /path/to/your/reference.adf private/blitter.bin --trace-blitter
+build/probe_blitter_area /path/to/your/reference.adf private/area.bin --trace-blitter
+build/probe_blitter_area /path/to/your/reference.adf private/menu.bin --trace-menu
+build/probe_blitter_area /path/to/your/reference.adf private/race.bin --trace-game
 build/snapshot_from_dump private/fire.bin private/snapshot.ppm
 ```
 
@@ -63,8 +66,8 @@ These create private, game-derived dumps and images. Exit 3 is the expected boun
 
 ## Next steps
 
-1. Investigate the 09FC Blitter minterm, disabled-channel data latches and timing; validate against reference hardware/emulation.
-2. Resolve the dark post-intro transition and capture the menu accurately.
+1. Implement joystick directions and test acceleration/steering against a neutral-input baseline.
+2. Validate Blitter latches, timing and raster composition against reference hardware/emulation; correct incomplete road/background snapshots.
 3. Model Paula and remaining CIA behavior; establish reference audio/video and input tests.
 4. Implement and validate game-specific 68000-to-native translation and a real-time macOS renderer. Preserve the original gameplay before optimizing.
 
