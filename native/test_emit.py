@@ -36,6 +36,34 @@ for cc in (0,*range(2,16)):
         ops.append((0x6000|cc<<8|disp,0))
     for ext in (0x100,0xfffc):
         ops.append((0x6000|cc<<8,ext))
+# Address-register and RAM transfers. Test same An, A7 and different regs.
+for r in (0,3,7):
+    for d in (0,3,7):
+        for size in (1,2):
+            for sub in (0,1):
+                ops.append((0x5008|d<<9|sub<<8|size<<6|r,0))
+            for top in (9,11,13):
+                for sm in (0,1):
+                    ops.append((top<<12|d<<9|((3 if size==1 else 7)<<6)|sm<<3|r,0))
+        for sm,sr,ext in ((2,r,0),(5,r,4),(6,r,0x7004),(7,0,0x200),(7,2,0x20),(7,3,0x7004)):
+            ops.append((0x41c0|d<<9|sm<<3|sr,ext))
+        for top in (1,2,3):
+            for sm in range(7):
+                for dm in (0,1,2,3,4,5,6):
+                    if top==1 and (sm==1 or dm==1):continue
+                    if sm==0 and dm==0:continue
+                    if sm>=5 and dm>=5:continue
+                    ext=0x7004 if sm==6 or dm==6 else 4 if sm==5 or dm==5 else 0
+                    ops.append((top<<12|d<<9|dm<<6|sm<<3|r,ext))
+            for sm,sr,ext in ((7,0,0x200),(7,2,0x20),(7,3,0x7004),(7,4,0x80a5)):
+                if top==2 and sr==4:continue
+                for dm in (0,1,2,4):
+                    if top==1 and dm==1:continue
+                    ops.append((top<<12|d<<9|dm<<6|sm<<3|sr,ext))
+            for sm in (0,2,3,4):
+                ops.append((top<<12|0<<9|7<<6|sm<<3|r,0x200))
+# Remove duplicates while preserving the original fixture ordering.
+ops=list(dict.fromkeys(ops))
 for invalid in (0x4afc,0x4a10,0x50c0,0x7100,0x4e75,0x6102,0x60fe,0x6001,0xe0c0):
     try: decode(invalid,0)
     except ValueError: pass

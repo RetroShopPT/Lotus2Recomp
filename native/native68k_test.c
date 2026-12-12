@@ -5,17 +5,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static uint8_t ram[65536];
-unsigned m68k_read_memory_8(unsigned a){return ram[a&65535];}
+static uint8_t ram[1<<20];
+unsigned m68k_read_memory_8(unsigned a){return ram[a&((1<<20)-1)];}
 unsigned m68k_read_memory_16(unsigned a){return m68k_read_memory_8(a)*256u+m68k_read_memory_8(a+1);}
 unsigned m68k_read_memory_32(unsigned a){return m68k_read_memory_16(a)*65536u+m68k_read_memory_16(a+2);}
-void m68k_write_memory_8(unsigned a,unsigned v){ram[a&65535]=(uint8_t)v;}
+void m68k_write_memory_8(unsigned a,unsigned v){ram[a&((1<<20)-1)]=(uint8_t)v;}
 void m68k_write_memory_16(unsigned a,unsigned v){m68k_write_memory_8(a,v>>8);m68k_write_memory_8(a+1,v);}
 void m68k_write_memory_32(unsigned a,unsigned v){m68k_write_memory_16(a,v>>16);m68k_write_memory_16(a+2,v);}
 unsigned m68k_read_disassembler_8(unsigned a){return m68k_read_memory_8(a);}
 unsigned m68k_read_disassembler_16(unsigned a){return m68k_read_memory_16(a);}
 unsigned m68k_read_disassembler_32(unsigned a){return m68k_read_memory_32(a);}
 #include "native_test_generated.h"
+#include "ea_fixture.h"
 static uint32_t rng=0x5d739a51;
 static uint32_t next(void){rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return rng;}
 int main(void){
@@ -33,12 +34,22 @@ int main(void){
    Native68kState s={0};
    s.pc=pc;s.sr=(uint16_t)(0x2000|(j&31));
    for(unsigned k=0;k<8;k++){s.d[k]=j<2*(sizeof edge/sizeof edge[0])?edge[(j+k*(j/19))%19]:next();m68k_set_reg((m68k_register_t)(M68K_REG_D0+k),s.d[k]);}
+   for(unsigned k=0;k<8;k++)s.a[k]=j<38?edge[(j+k*(j/19))%19]:next();
+   fixture_init(&s,op,j);
+   /* Write code after fixture initialization, then set the exact CPU state. */
+   m68k_write_memory_16(pc,op);m68k_write_memory_16(pc+2,ext);
+   for(unsigned k=0;k<8;k++){
+    m68k_set_reg((m68k_register_t)(M68K_REG_D0+k),s.d[k]);
+    m68k_set_reg((m68k_register_t)(M68K_REG_A0+k),s.a[k]);
+   }
    m68k_set_reg(M68K_REG_SR,s.sr);m68k_set_reg(M68K_REG_PC,pc);
-   unsigned expected=fn(&s);int actual=m68k_execute(1);
+   unsigned expected=fn(&s);assert(expected);int actual=m68k_execute(1);
    if(actual!=(int)expected||m68k_get_reg(NULL,M68K_REG_PC)!=s.pc||m68k_get_reg(NULL,M68K_REG_SR)!=s.sr){
     fprintf(stderr,"mismatch op=%04x pc=%08x/%08x sr=%04x/%04x cycles=%d/%u\n",op,m68k_get_reg(NULL,M68K_REG_PC),s.pc,m68k_get_reg(NULL,M68K_REG_SR),s.sr,actual,expected);return 1;
    }
    for(unsigned k=0;k<8;k++)assert(m68k_get_reg(NULL,(m68k_register_t)(M68K_REG_D0+k))==s.d[k]);
+   for(unsigned k=0;k<8;k++)assert(m68k_get_reg(NULL,(m68k_register_t)(M68K_REG_A0+k))==s.a[k]);
+   if(s.store_size)assert(fixture_read(NULL,s.store_addr,s.store_size)==s.store_value);
    checked++;
   }
  }

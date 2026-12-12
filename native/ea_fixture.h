@@ -1,0 +1,22 @@
+#ifndef LOTUS_NATIVE_EA_FIXTURE_H
+#define LOTUS_NATIVE_EA_FIXTURE_H
+/* Included by synthetic test programs after their local RAM declaration. */
+static int fixture_allow(void *ctx,uint32_t a,unsigned n){
+ (void)ctx;return n&&a<=sizeof ram-n;
+}
+static uint32_t fixture_read(void *ctx,uint32_t a,unsigned n){
+ (void)ctx;uint32_t v=0;for(unsigned i=0;i<n;i++)v=(v<<8)|ram[a+i];return v;
+}
+static void fixture_init(Native68kState *s,uint16_t op,unsigned j){
+ s->allow=fixture_allow;s->read=fixture_read;
+ unsigned kind=n68_kind(op);
+ if(kind!=N68_TRANSFER)return;
+ unsigned sm=(op>>3)&7,dm=(op>>6)&7;
+ if(sm>=2||dm>=2){
+  for(unsigned k=0;k<8;k++)s->a[k]=0x40000+32*k+(j&3)*4;
+  if(sm==6||dm==6||(sm==7&&(op&7)==3))s->d[7]=8+(j&7)*2;
+  for(unsigned k=0;k<320;k++)ram[0x3fff0+k]=(uint8_t)(k*17+j*31);
+  for(unsigned k=0;k<8;k++)ram[0x200+k]=(uint8_t)(k*13+j);
+ }
+}
+#endif

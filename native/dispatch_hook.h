@@ -3,7 +3,7 @@
 /* Included ONLY inside the pinned, locally generated Musashi CPU file.
  * Normal m68k_execute still consumes reset cycles, handles STOP/HALT,
  * IRQs, exception setup, opcode fetch, saved registers and cycle budget.
- * The native hook replaces one known pure-register opcode handler.
+ * The native hook replaces one guarded register or plain-RAM opcode handler.
  */
 #include "native68k.h"
 #include <inttypes.h>
@@ -21,6 +21,17 @@ static inline int n68d_plain_ram(uint32_t pc){
  /* Baseline machine: 512 KiB chip RAM and the observed expansion RAM window.
   * Leave four bytes in the region for a possible extension word. */
  return !(pc&1)&&((pc<=0x7fffc)||(pc>=0x200000&&pc<=0x27fffc));
+}
+static int n68d_data_allow(void *ctx,uint32_t a,unsigned n){
+ (void)ctx;
+ return n&&n<=4&&((a<=0x80000u-n)||(a>=0x200000u&&a<=0x280000u-n));
+}
+static uint32_t n68d_data_read(void *ctx,uint32_t a,unsigned n){
+ (void)ctx;
+ return n==1?m68ki_read_8(a):n==2?m68ki_read_16(a):m68ki_read_32(a);
+}
+static int n68d_fetch(void *ctx,uint16_t ext){
+ (void)ctx;return (uint16_t)m68ki_read_imm_16()==ext;
 }
 static int n68_dispatch_after_fetch(void){
  n68d_seen++;
@@ -42,8 +53,13 @@ static int n68_dispatch_after_fetch(void){
  Native68kState s={0};
  s.pc=pc;s.sr=(uint16_t)m68ki_get_sr();
  for(unsigned i=0;i<8;i++)s.d[i]=REG_D[i];
+ if(kind==N68_TRANSFER||kind==N68_ADDRESS){
+  for(unsigned i=0;i<8;i++)s.a[i]=REG_A[i];
+  s.allow=n68d_data_allow;s.read=n68d_data_read;s.fetch=n68d_fetch;
+ }
  unsigned cycles=fn(&s);
- if(n68_has_ext(op,kind)&&cycles==10){
+ if(!cycles){REG_PC=pc+2;n68d_guard++;return 0;}
+ if((kind==N68_DBRA||kind==N68_BRANCH)&&n68_has_ext(op,kind)&&cycles==10){
   /* Preserve the real extension-word fetch on the taken path. The
    * non-taken word branch/expired DBRA path skips it, exactly as the pinned interpreter. */
   uint16_t actual=(uint16_t)m68ki_read_imm_16();
@@ -51,6 +67,15 @@ static int n68_dispatch_after_fetch(void){
   if(actual!=ext){n68d_guard++;return 0;}
  }
  for(unsigned i=0;i<8;i++)REG_D[i]=s.d[i];
+ if(kind==N68_TRANSFER||kind==N68_ADDRESS){
+  for(unsigned i=0;i<8;i++)REG_A[i]=s.a[i];
+  if(s.store_size==1)m68ki_write_8(s.store_addr,s.store_value);
+  else if(s.store_size==2)m68ki_write_16(s.store_addr,s.store_value);
+  else if(s.store_size==4){
+   if(s.store_pd){m68ki_write_16(s.store_addr+2,s.store_value&0xffff);m68ki_write_16(s.store_addr,s.store_value>>16);}
+   else m68ki_write_32(s.store_addr,s.store_value);
+  }
+ }
  REG_PC=s.pc;
  /* DBRA and Bcc leave CCR unchanged. */
  if(kind!=N68_DBRA&&kind!=N68_BRANCH)m68ki_set_ccr(s.sr);

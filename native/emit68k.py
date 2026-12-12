@@ -8,6 +8,27 @@ import argparse
 from collections import defaultdict
 from pathlib import Path
 
+def ea_words(mode,reg,width,source):
+    if mode<=4:return 0
+    if mode<=6 or reg==0:return 1
+    if source and (reg in (2,3) or (reg==4 and width!=32)):return 1
+    return 2
+
+def extended(op):
+    top=op>>12
+    sm,sr=(op>>3)&7,op&7
+    dm,dr=(op>>6)&7,(op>>9)&7
+    if 1<=top<=3:
+        width={1:8,2:32,3:16}[top]
+        if width==8 and (sm==1 or dm==1):return None
+        words=ea_words(sm,sr,width,True)+ea_words(dm,dr,width,False)
+        if words<=1:return ("n68_transfer",words)
+    if op&0xF038==0x5008 and dm&3 in (1,2):return ("n68_address",0)
+    if op&0xF1C0==0x41C0:
+        if sm in (2,5,6) or (sm==7 and sr in (0,2,3)):return ("n68_address",int(sm!=2))
+    if top in (9,11,13) and dm in (3,7) and sm<=1:return ("n68_address",0)
+    return None
+
 def decode(op, ext):
     if op & 0xF100 == 0x7000:
         return f"n68_moveq(s,{(op>>9)&7},{op&255})"
@@ -47,6 +68,11 @@ def decode(op, ext):
         if d&1 or (op==0x6000 and d==-2):
             raise ValueError("unsafe branch")
         return f"n68_branch(s,{(op>>8)&15},{d},{int(word)})"
+    e=extended(op)
+    if e:
+        name,words=e
+        if not words and ext:raise ValueError("unexpected extension")
+        return f"{name}(s,0x{op:04x},0x{ext:04x})"
     raise ValueError("unsupported instruction")
 
 def parse(path):
@@ -60,7 +86,7 @@ def parse(path):
         if pc&1 or not 0<=pc<=0xfffffa or not 0<=op<=65535 or not 0<=ext<=65535 or count<=0:
             raise ValueError("invalid site")
         decode(op,ext)
-        if op & 0xFFF8 != 0x51C8 and not (op>>12==6 and op&255==0) and ext:
+        if op & 0xFFF8 != 0x51C8 and not (op>>12==6 and op&255==0) and not (extended(op) and extended(op)[1]) and ext:
             raise ValueError("unexpected extension")
         key=(pc,op,ext)
         sites[key]=sites.get(key,0)+count
@@ -89,7 +115,7 @@ def main():
     p.add_argument("profile",type=Path);p.add_argument("output",type=Path)
     p.add_argument("--limit",type=int,default=128)
     a=p.parse_args()
-    if not 1<=a.limit<=4096:raise SystemExit("limit must be 1..4096")
+    if not 1<=a.limit<=16384:raise SystemExit("limit must be 1..16384")
     sites=parse(a.profile)
     chosen=sites[:a.limit]
     if not chosen:raise SystemExit("no candidate sites")

@@ -6,12 +6,22 @@
  * CPU scheduling here. Each generated site is guarded by PC and words.
  * SR bits X,N,Z,V,C = 4,3,2,1,0. All arithmetic is unsigned, width masked.
  */
-typedef struct { uint32_t d[8],pc; uint16_t sr; } Native68kState;
+typedef struct {
+ uint32_t d[8],pc; uint16_t sr;
+ uint32_t a[8],store_addr,store_value;
+ unsigned store_size,store_pd;
+ void *ctx;
+ int (*allow)(void *,uint32_t,unsigned);
+ uint32_t (*read)(void *,uint32_t,unsigned);
+ int (*fetch)(void *,uint16_t);
+} Native68kState;
 typedef unsigned (*Native68kFn)(Native68kState *);
 enum { N68_NONE,N68_MOVEQ,N68_DBRA,N68_TST,N68_QUICK,
- N68_MOVE,N68_UNARY,N68_ALU,N68_SHIFT,N68_BRANCH,N68_KIND_COUNT };
+ N68_MOVE,N68_UNARY,N68_ALU,N68_SHIFT,N68_BRANCH,N68_TRANSFER,N68_ADDRESS,N68_KIND_COUNT };
 enum { N68_CLR,N68_NEG,N68_NOT,N68_SWAP,N68_EXTW,N68_EXTL };
 enum { N68_OR,N68_SUB,N68_CMP,N68_AND,N68_ADD,N68_EOR };
+static inline int n68_move_valid(uint16_t op);
+static inline int n68_addr_valid(uint16_t op);
 static inline unsigned n68_kind(uint16_t op) {
  if((op&0xf100)==0x7000)return N68_MOVEQ;
  if((op&0xfff8)==0x51c8)return N68_DBRA;
@@ -24,13 +34,17 @@ static inline unsigned n68_kind(uint16_t op) {
  if((op&0x38)==0&&((mode<=2&&(top==8||top==9||top==11||top==12||top==13))||(top==11&&mode>=4&&mode<=6)))return N68_ALU;
  if(top==14&&((op>>6)&3)!=3)return N68_SHIFT;
  if(top==6&&((op>>8)&15)!=1&&!(op&1)&&((op&0xffff)!=0x60fe))return N68_BRANCH;
+ if(n68_move_valid(op))return N68_TRANSFER;
+ if(n68_addr_valid(op))return N68_ADDRESS;
  return N68_NONE;
 }
 static inline int n68_has_ext(uint16_t op,unsigned kind){
+ if(kind==N68_TRANSFER)return ((op>>3)&7)>=5||((op>>6)&7)>=5;
+ if(kind==N68_ADDRESS)return (op&0xf1c0)==0x41c0&&((op>>3)&7)!=2;
  return kind==N68_DBRA||(kind==N68_BRANCH&&(op&255)==0);
 }
 static inline int n68_words_valid(uint16_t op,unsigned kind,uint16_t ext){
- return !n68_has_ext(op,kind)||(!(ext&1)&&!(op==0x6000&&ext==0xfffe));
+ return (kind!=N68_DBRA&&kind!=N68_BRANCH)||!n68_has_ext(op,kind)||(!(ext&1)&&!(op==0x6000&&ext==0xfffe));
 }
 static inline uint32_t n68_mask(unsigned width){return width==32?UINT32_MAX:((UINT32_C(1)<<width)-1);}
 static inline unsigned n68_nz(uint32_t x,unsigned width){
@@ -139,4 +153,5 @@ static inline unsigned n68_branch(Native68kState *s,unsigned cc,int32_t displace
  if(n68_condition(s->sr,cc)){s->pc+=2u+(uint32_t)displacement;return 10;}
  s->pc+=word?4:2;return word?12:8;
 }
+#include "native_ea.h"
 #endif
