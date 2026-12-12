@@ -6,7 +6,7 @@ MUSASHI ?= ../musashi
 SRC = research
 HEADERS = $(wildcard $(SRC)/*.h)
 OBJECTS = $(MUSASHI)/m68kcpu.o $(MUSASHI)/m68kops.o $(MUSASHI)/m68kdasm.o $(MUSASHI)/softfloat/softfloat.o
-UNIT_NAMES = beam_clock_test copper_model_test cia_input_test ocs_snapshot_test blitter_subset_test blitter_area_test joystick_model_test ocs_raster_test
+UNIT_NAMES = beam_clock_test copper_model_test cia_input_test ocs_snapshot_test blitter_subset_test blitter_area_test joystick_model_test ocs_raster_test paula_dma_test
 PROBE_NAMES = probe_loader_baseline probe_beam probe_beam_test probe_copper probe_input probe_frames probe_blit_trace probe_blitter probe_blitter_area probe_drive probe_raster
 INSPECT_NAMES = inspect_boot inspect_disk_service inspect_input inspect_motor inspect_nextwait inspect_render_stage inspect_services inspect_sr inspect_transition inspect_wait inspect_menu_wait inspect_menu_input inspect_menu_start inspect_game_start
 
@@ -42,3 +42,8 @@ preview-check: preview
 	$(BUILD)/InteractivePreview --metal-test
 preview-app: preview
 	preview/package-app.sh "$(BUILD)/InteractivePreview" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview.app"
+
+$(BUILD)/preview_audio_test: preview/preview_audio_test.c preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
+	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
+.PHONY: preview-audio
+preview-audio: $(BUILD)/preview_audio_test

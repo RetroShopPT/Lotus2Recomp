@@ -14,6 +14,7 @@
 #include "blitter_area.h"
 #include "joystick_model.h"
 #include "ocs_raster.h"
+#include "paula_dma.h"
 static unsigned char mem[1<<24];
 static unsigned char disk[901120];
 static BeamClock beam;
@@ -90,10 +91,28 @@ static OcsRaster display_dma;
 static uint64_t next_line=128,display_frame=UINT64_MAX;
 static uint8_t working_rgb[RASTER_BYTES],latest_rgb[RASTER_BYTES];
 static unsigned rows,opened,has_image;
+enum { AUDIO_RING_FRAMES=16384 };
+static PaulaDMA paula;
+static unsigned audio_enabled,audio_read,audio_count;
+static uint64_t audio_dropped;
+static int16_t audio_ring[AUDIO_RING_FRAMES*2];
+static uint64_t audio_write_cycle;
+static void audio_sink(void *ctx,int16_t l,int16_t r){
+ (void)ctx;
+ if(audio_count==AUDIO_RING_FRAMES){
+  audio_read=(audio_read+1)%AUDIO_RING_FRAMES;audio_count--;audio_dropped++;
+ }
+ unsigned i=(audio_read+audio_count)%AUDIO_RING_FRAMES;
+ audio_ring[i*2]=l;audio_ring[i*2+1]=r;audio_count++;
+}
+
 static LotusPreviewStatus status;
 static const char *fault_text="none";
 static void observe_display(void *opaque,unsigned reg,uint16_t value){
  (void)opaque;raster_register_write(&display_dma,reg,value);
+ if(audio_enabled&&(reg==0x096||reg==0x09e||(reg>=0x0a0&&reg<=0x0da)))
+  paula_write(&paula,audio_write_cycle,reg,value,mem,CHIP_RAM_LIMIT);
+
 }
 static void finish_frame(void){
  if(display_frame==UINT64_MAX)return;
@@ -116,10 +135,13 @@ static void sample_display(uint64_t cycles){
 static void advance_display(void){
  while(copper.next_tick<=beam.cpu_cycles){
   BeamClock at={copper.next_tick};
+  audio_write_cycle=at.cpu_cycles;
   copper_tick(&copper,&at,copper_rd,NULL);
   sample_display(at.cpu_cycles);
   copper.next_tick+=COPPER_TICK_CYCLES;
  }
+ audio_write_cycle=beam.cpu_cycles;
+ if(audio_enabled)paula_advance(&paula,beam.cpu_cycles,mem,CHIP_RAM_LIMIT);
 }
 static int fail(const char *reason){
  status.fault=1;fault_text=reason;return -1;
@@ -198,3 +220,27 @@ int lotus_preview_copy_rgba(uint8_t *out,size_t bytes){
  return 1;
 }
 const char *lotus_preview_fault(void){return fault_text;}
+
+int lotus_preview_audio_enable(void){
+ if(!opened||status.steps||audio_enabled)return 0;
+ paula_init(&paula,audio_sink,NULL);audio_enabled=1;return 1;
+}
+size_t lotus_preview_audio_drain(int16_t *out,size_t cap){
+ if(!audio_enabled||!out)return 0;
+ size_t n=cap<audio_count?cap:audio_count;
+ for(size_t i=0;i<n;i++){
+  unsigned k=(audio_read+(unsigned)i)%AUDIO_RING_FRAMES;
+  out[i*2]=audio_ring[k*2];out[i*2+1]=audio_ring[k*2+1];
+ }
+ audio_read=(audio_read+(unsigned)n)%AUDIO_RING_FRAMES;audio_count-=(unsigned)n;
+ return n;
+}
+void lotus_preview_audio_status(LotusAudioStatus *out){
+ memset(out,0,sizeof *out);if(!audio_enabled)return;
+ out->frames=paula.output_frames;out->nonzero_frames=paula.nonzero_frames;out->dropped_frames=audio_dropped;
+ out->direct_data_writes=paula.dat_writes;out->modulation_writes=paula.modulation_writes;
+ for(unsigned i=0;i<4;i++){
+  out->starts[i]=paula.ch[i].starts;out->bytes[i]=paula.ch[i].bytes;out->blocks[i]=paula.ch[i].blocks;
+  out->nonzero_bytes[i]=paula.ch[i].nonzero;out->out_of_bounds[i]=paula.ch[i].oob;
+ }
+}

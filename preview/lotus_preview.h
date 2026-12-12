@@ -22,6 +22,17 @@ int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames);
 void lotus_preview_status(LotusPreviewStatus *status);
 /* RGBA8888; false until an image has been generated. */
 int lotus_preview_copy_rgba(uint8_t *out,size_t bytes);
+/* Optional observational Paula PCM model. Call after open, before step.
+   Does not inject audio IRQs or alter CPU state. Stereo signed 16-bit, 48 kHz.
+   Drain on the same serialized worker as step. */
+typedef struct {
+ uint64_t frames,nonzero_frames,dropped_frames;
+ uint64_t starts[4],bytes[4],blocks[4],nonzero_bytes[4],out_of_bounds[4];
+ uint64_t direct_data_writes,modulation_writes;
+} LotusAudioStatus;
+int lotus_preview_audio_enable(void);
+size_t lotus_preview_audio_drain(int16_t *interleaved,size_t frame_capacity);
+void lotus_preview_audio_status(LotusAudioStatus *out);
 const char *lotus_preview_fault(void);
 #ifdef __cplusplus
 }

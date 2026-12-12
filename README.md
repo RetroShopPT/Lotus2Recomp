@@ -98,3 +98,14 @@ open -a "build/Ultimate Lotus 2 — Interactive Preview.app"
 Select the exact supported CPY reference ADF (880 KiB, SHA-256 `82dc1faf56823653cd3b0b299e179932c1fae117b03cae220e121d96ae8b3a06`). Other images are rejected. Normal operation uses keyboard arrows/WASD, Space/Enter for Fire and Escape to pause. GameController extended gamepads map D-pad/stick and A/X/right trigger; physical devices have not been tested yet. The preview has no audio, incomplete raster modes, and approximate timing. Builds target the local Xcode toolchain; the package records the actual minimum OS version.
 
 Regression tests: six sampled images match the earlier raster trace exactly; synthetic input map and all 307,200 output pixels in the Metal offscreen test passed. An accelerated GUI smoke test reached the menu and presented 141 frames with zero Metal errors. For a local test with your private ADF, run `build/InteractivePreview --smoke-test /path/to/reference.adf`. It exits automatically; ordinary launch is manual. Prior applications and diagnostic probes remain independent.
+
+### Experimental Paula PCM foundation
+
+The optional C audio API models four OCS DMA voices and produces signed stereo PCM at 48 kHz, without audio IRQ injection. It is not yet connected to the Swift audio output. Nine synthetic groups pass. A private game trace produced 2,992,307 stereo frames, with all four channels active, no ring drops or out-of-bounds reads; six raster comparisons and CPU steps matched the previous silent reference. This is diagnostic evidence, not proof of accurate or audible music. The installed Interactive Preview 0.1 remains unchanged.
+
+```sh
+make check preview-audio MUSASHI=../musashi
+build/preview_audio_test /path/to/private/reference.adf /path/to/private/raster-prefix
+```
+
+The generic OCS, input, Paula and Metal components are also maintained as a separate reusable kit. Game-specific loaders, scripts and original data remain separate.
