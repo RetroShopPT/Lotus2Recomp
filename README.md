@@ -16,7 +16,7 @@ An independent Apple Silicon/macOS project exploring a game-specific native port
 | Blitter | 256 Boolean minterms tested; 320,585 operations in a bounded race-start trace; synchronous area-mode model only |
 | Audio and native translation | Pending |
 
-The generalized area Blitter resolved the black post-intro transition. A 60M-step attract-mode trace produced the original race demonstration and high-score screens (72,751 Blitter operations, 125 disk requests). A separate 85M-step trace reached the original player configuration menu via scripted Fire. A 100M-step trace selected GAME via a third Fire, reached the starting grid and GO, and continued into the race with neutral controls (320,585 Blitter operations, 122 disk requests). A subsequent 100M-step drive trace tests directional input through JOY1DAT and Fire through CIA-A: 323,733 blits, 35 mph with Fire versus 9 mph neutral. A matched Fire-only trace establishes steering differences and stronger deceleration with down input. A scanline-sampled renderer now follows Copper palette changes and advancing bitplane pointers: 41 complete 320x200 captures, blue sky and road markings restored, while all 43 legacy captures and the final diagnostic memory dump match the previous trace exactly. It is not cycle-accurate; unsupported lines, mid-line changes, sprites and DMA timing remain limitations. The research trace returning exit 3 is incomplete, not successful interactive gameplay.
+The generalized area Blitter resolved the black post-intro transition. A 60M-step attract-mode trace produced the original race demonstration and high-score screens (72,751 Blitter operations, 125 disk requests). A separate 85M-step trace reached the original player configuration menu via scripted Fire. A 100M-step trace selected GAME via a third Fire, reached the starting grid and GO, and continued into the race with neutral controls (320,585 Blitter operations, 122 disk requests). A subsequent 100M-step drive trace tests directional input through JOY1DAT and Fire through CIA-A: 323,733 blits, 35 mph with Fire versus 9 mph neutral. A matched Fire-only trace establishes steering differences and stronger deceleration with down input. A scanline-sampled renderer follows Copper palette changes and advancing bitplane pointers: 41 complete 320x200 captures, blue sky and road markings restored, while all 43 legacy captures and the final diagnostic memory dump match the previous trace exactly. It is not cycle-accurate; unsupported lines, mid-line changes, sprites and DMA timing remain limitations. The research trace returning exit 3 is incomplete, not successful interactive gameplay.
 
 See [continuity notes](docs/CONTINUITY.md) for milestones, limitations and the next investigation, and [October loader research](docs/RESEARCH-20261031.md) for the initial handoffs.
 
@@ -84,3 +84,17 @@ Original game: Magnetic Fields / Gremlin. Independent research, not affiliated w
 - [FS-UAE](https://fs-uae.net/) and [libxmp](https://github.com/libxmp/libxmp), separately obtained historical launcher dependencies.
 
 Original project source and documentation are covered by the repository's [MIT license](LICENSE); that license does not apply to the original game or external dependencies. **No ADFs, Kickstart ROMs, extracted game code, assets, music, screenshots, memory dumps, third-party binaries or proprietary data are included.** Keep generated material under `private/` or outside the repository. Do not publish it.
+
+## Interactive Preview 0.1 (experimental)
+
+The separate Swift/MetalKit application uses an ARM64 frontend and the current interpreted Musashi research engine through a serialized C frame/input API. It does not contain game code or assets. It is not a native recompilation.
+
+```sh
+make preview-check MUSASHI=../musashi
+make preview-app MUSASHI=../musashi
+open -a "build/Ultimate Lotus 2 — Interactive Preview.app"
+```
+
+Select the exact supported CPY reference ADF (880 KiB, SHA-256 `82dc1faf56823653cd3b0b299e179932c1fae117b03cae220e121d96ae8b3a06`). Other images are rejected. Normal operation uses keyboard arrows/WASD, Space/Enter for Fire and Escape to pause. GameController extended gamepads map D-pad/stick and A/X/right trigger; physical devices have not been tested yet. The preview has no audio, incomplete raster modes, and approximate timing. Builds target the local Xcode toolchain; the package records the actual minimum OS version.
+
+Regression tests: six sampled images match the earlier raster trace exactly; synthetic input map and all 307,200 output pixels in the Metal offscreen test passed. An accelerated GUI smoke test reached the menu and presented 141 frames with zero Metal errors. For a local test with your private ADF, run `build/InteractivePreview --smoke-test /path/to/reference.adf`. It exits automatically; ordinary launch is manual. Prior applications and diagnostic probes remain independent.

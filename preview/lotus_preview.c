@@ -1,0 +1,200 @@
+/* Interactive preview CPU/MMIO: interpreted Musashi research model. */
+#include "lotus_preview.h"
+#include <CommonCrypto/CommonDigest.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+#include <sys/stat.h>
+#include "m68k.h"
+#include "beam_clock.h"
+#include "copper_model.h"
+#include "cia_input.h"
+#include "ocs_snapshot.h"
+#include "blitter_area.h"
+#include "joystick_model.h"
+#include "ocs_raster.h"
+static unsigned char mem[1<<24];
+static unsigned char disk[901120];
+static BeamClock beam;
+static unsigned beam_enabled,copper_enabled;
+static CopperModel copper;
+static unsigned blitter_enabled,blit_failed;
+static BlitArea blit_area;
+#define blit_stats blit_area.stats
+static FireInput fire_input;
+static unsigned cia_input_enabled,drive_script;
+static unsigned joy_port[2];
+static uint64_t fire_reads,joy_reads[2][16];
+static uint16_t copper_rd(void *ctx,uint32_t a){(void)ctx;return (mem[a]<<8)|mem[a+1];}
+static uint64_t reads[256], writes[256];
+static unsigned in_custom(unsigned a) { return a >= 0xdff000 && a < 0xdff200; }
+static unsigned raw8(unsigned a) { return mem[a & 0xffffff]; }
+unsigned int m68k_read_memory_8(unsigned int a){
+ a &= 0xffffff;
+ if(cia_input_enabled && a==0xbfe001){
+  fire_reads++;
+  return ciaa_fire_read(&fire_input,raw8(a),raw8(0xbfe201));
+ }
+ if(beam_enabled && in_custom(a)){
+  reads[(a-0xdff000)/2]++;
+  if(drive_script && a>=0xdff00a && a<=0xdff00d){
+   unsigned port=(a-0xdff00a)/2,flags=joy_port[port]&15;
+   if(!(a&1))joy_reads[port][flags]++;
+   uint16_t value=joydat_encode(flags);
+   return (a&1)?value&255:value>>8;
+  }
+  if(copper_enabled){
+   uint16_t value;
+   if(copper_reg_read(&copper,(a-0xdff000)&0x1fe,&value)){
+    if(blitter_enabled&&((a-0xdff000)&0x1fe)==2&&blit_stats.completed&&blit_stats.zero)value|=0x2000;
+    return (a&1)?value&255:value>>8;
+   }
+  }
+  if(a>=0xdff004 && a<=0xdff007){
+   unsigned v=(a<0xdff006)?beam_vposr(&beam):beam_vhposr(&beam);
+   return (a&1)?v&255:v>>8;
+  }
+ }
+ return raw8(a);
+}
+unsigned int m68k_read_memory_16(unsigned int a){
+ if(copper_enabled && (a==0xdff088||a==0xdff08a))copper_jump(&copper,(a-0xdff088)/2);
+ return (m68k_read_memory_8(a)<<8)|m68k_read_memory_8(a+1);}
+unsigned int m68k_read_memory_32(unsigned int a){return(m68k_read_memory_16(a)<<16)|m68k_read_memory_16(a+2);}
+void m68k_write_memory_8(unsigned int a,unsigned int v){
+ a &= 0xffffff;
+ if(beam_enabled && in_custom(a)) writes[(a-0xdff000)/2]++;
+ mem[a]=v;
+}
+void m68k_write_memory_16(unsigned int a,unsigned int v){
+ m68k_write_memory_8(a,v>>8);m68k_write_memory_8(a+1,v);
+ if(copper_enabled && in_custom(a) && !(a&1)){
+  if(blitter_enabled&&a==0xdff072)blit_area_bwrite(&blit_area,copper.regs,copper.regs[0x72/2],(uint16_t)v);
+  copper_reg_write(&copper,a-0xdff000,(uint16_t)v);
+  if(blitter_enabled&&a==0xdff058){
+   unsigned con0=copper.regs[0x40/2],con1=copper.regs[0x42/2];
+   BlitResult rc=blit_area_execute(copper.regs,copper.dmacon,mem,CHIP_RAM_LIMIT,&blit_area);
+   if(rc==BLIT_OK)copper.intreq|=0x0040; /* Immediate completion in this diagnostic subset. */
+   else {blit_failed=rc;printf("unsupported_blit reason=%u con0=%04x con1=%04x size=%04x\n",rc,con0,con1,v&0xffff);}
+  }
+ }
+}
+void m68k_write_memory_32(unsigned int a,unsigned int v){m68k_write_memory_16(a,v>>16);m68k_write_memory_16(a+2,v);}
+unsigned int m68k_read_disassembler_8(unsigned int a){return raw8(a);}
+unsigned int m68k_read_disassembler_16(unsigned int a){return (raw8(a)<<8)|raw8(a+1);}
+unsigned int m68k_read_disassembler_32(unsigned int a){return (raw8(a)<<24)|(raw8(a+1)<<16)|(raw8(a+2)<<8)|raw8(a+3);}
+
+/* Continuous line sampling is observational: does not modify CPU memory. */
+static OcsRaster display_dma;
+static uint64_t next_line=128,display_frame=UINT64_MAX;
+static uint8_t working_rgb[RASTER_BYTES],latest_rgb[RASTER_BYTES];
+static unsigned rows,opened,has_image;
+static LotusPreviewStatus status;
+static const char *fault_text="none";
+static void observe_display(void *opaque,unsigned reg,uint16_t value){
+ (void)opaque;raster_register_write(&display_dma,reg,value);
+}
+static void finish_frame(void){
+ if(display_frame==UINT64_MAX)return;
+ if(rows==200){memcpy(latest_rgb,working_rgb,sizeof latest_rgb);status.valid_frames++;status.valid_image=1;}
+ else{memset(latest_rgb,0,sizeof latest_rgb);status.invalid_frames++;status.valid_image=0;}
+ has_image=1;
+}
+static void sample_display(uint64_t cycles){
+ if(cycles<next_line)return;
+ uint64_t line=next_line/(2*BEAM_HCLOCKS);next_line+=2*BEAM_HCLOCKS;
+ unsigned v=line%BEAM_LINES;
+ uint64_t frame=line/BEAM_LINES;
+ if(frame!=display_frame){finish_frame();display_frame=frame;rows=0;}
+ uint8_t *row=NULL;
+ if(v>=44&&v<244&&copper.regs[0x8e/2]==0x2c81&&copper.regs[0x90/2]==0xf4c1&&copper.regs[0x92/2]==0x38&&copper.regs[0x94/2]==0xd0)
+  row=working_rgb+(v-44)*960;
+ RasterResult rc=raster_fetch_line(&display_dma,copper.regs,copper.dmacon,mem,CHIP_RAM_LIMIT,v,row,row?960:0);
+ if(rc==RASTER_RENDERED)rows++;
+}
+static void advance_display(void){
+ while(copper.next_tick<=beam.cpu_cycles){
+  BeamClock at={copper.next_tick};
+  copper_tick(&copper,&at,copper_rd,NULL);
+  sample_display(at.cpu_cycles);
+  copper.next_tick+=COPPER_TICK_CYCLES;
+ }
+}
+static int fail(const char *reason){
+ status.fault=1;fault_text=reason;return -1;
+}
+int lotus_preview_open(const char *adf){
+ if(opened)return 3;
+ FILE *f=fopen(adf,"rb");if(!f)return 1;
+ size_t count=fread(disk,1,sizeof disk,f);int extra=fgetc(f);fclose(f);
+ if(count!=sizeof disk||extra!=EOF)return 1;
+ uint8_t digest[CC_SHA256_DIGEST_LENGTH];
+ static const uint8_t expected[32]={
+  0x82,0xdc,0x1f,0xaf,0x56,0x82,0x36,0x53,0xcd,0x3b,0x0b,0x29,0x9e,0x17,0x99,0x32,
+  0xc1,0xfa,0xe1,0x17,0xb0,0x3c,0xae,0x22,0x0e,0x12,0x1d,0x96,0xae,0x8b,0x3a,0x06};
+ CC_SHA256(disk,(CC_LONG)sizeof disk,digest);
+ if(memcmp(digest,expected,32))return 2;
+ memcpy(mem+0x104,disk+0x46,0x4c);
+ memcpy(mem+0x60000,disk+0xd3200,0x7600);
+ m68k_init();m68k_set_cpu_type(M68K_CPU_TYPE_68000);m68k_pulse_reset();
+ m68k_set_reg(M68K_REG_SR,0x2000); /* same experimental boot assumption as previous probes */
+ m68k_set_reg(M68K_REG_A7,0x40000);m68k_set_reg(M68K_REG_PC,0x60008);
+ copper_enabled=beam_enabled=blitter_enabled=cia_input_enabled=drive_script=1;
+ copper.write_observer=observe_display;
+ status.first_prompt=status.menu_prompt=status.game_prompt=UINT64_MAX;
+ opened=1;return 0;
+}
+int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames){
+ if(!opened||status.fault)return -1;
+ if(frames<1||frames>8)return fail("invalid frame step");
+ joy_port[0]=port1&15;joy_port[1]=port2&15;
+ fire_input.fire[0]=(port1&16)!=0;fire_input.fire[1]=(port2&16)!=0;
+ uint64_t target=copper.frame+frames;
+ const unsigned budget=250000;
+ for(unsigned i=0;i<budget&&copper.frame<target;i++){
+  unsigned pc=m68k_get_reg(NULL,M68K_REG_PC);status.pc=pc;status.steps++;
+  if(blit_failed)return fail("unsupported Blitter operation");
+  if(pc==0)return fail("null CPU program counter");
+  /* These are read-only diagnostic observations, not control patches. */
+  if(pc==0x20df54&&status.first_prompt==UINT64_MAX)status.first_prompt=copper.frame;
+  if(pc==0x20dfcc&&status.menu_prompt==UINT64_MAX)status.menu_prompt=copper.frame;
+  if(pc==0x20e302&&status.game_prompt==UINT64_MAX){
+   unsigned a3=m68k_get_reg(NULL,M68K_REG_A3);
+   if(m68k_read_disassembler_16(a3+0x2daa)==7)status.game_prompt=copper.frame;
+  }
+  m68k_set_irq(copper_irq(&copper));
+  if(pc==0xbb6){
+   unsigned logical=m68k_get_reg(NULL,M68K_REG_D0),length=m68k_get_reg(NULL,M68K_REG_D1);
+   unsigned dest=m68k_get_reg(NULL,M68K_REG_A0),base=m68k_read_memory_32(0x100),offset=logical-base;
+   unsigned sp=m68k_get_reg(NULL,M68K_REG_A7);
+   if(logical<base||length>sizeof disk||offset>sizeof disk-length||dest>sizeof mem-length)
+    return fail("invalid disk read");
+   memcpy(mem+dest,disk+offset,length);
+   m68k_set_reg(M68K_REG_A0,dest+length);m68k_set_reg(M68K_REG_D7,length);m68k_set_reg(M68K_REG_D0,0);
+   m68k_set_reg(M68K_REG_PC,m68k_read_memory_32(sp));m68k_set_reg(M68K_REG_A7,sp+4);
+   status.disk_reads++;continue;
+  }
+  if(pc==0xafe||pc==0xad6||pc==0xb2e){
+   unsigned sp=m68k_get_reg(NULL,M68K_REG_A7);
+   m68k_set_reg(M68K_REG_PC,m68k_read_memory_32(sp));m68k_set_reg(M68K_REG_A7,sp+4);continue;
+  }
+  int cycles=m68k_execute(1);
+  if(cycles>0){beam_advance(&beam,(unsigned)cycles);advance_display();}
+ }
+ if(blit_failed)return fail("unsupported Blitter operation");
+ return copper.frame>=target?0:1;
+}
+void lotus_preview_status(LotusPreviewStatus *out){
+ status.frame=copper.frame;status.cycles=beam.cpu_cycles;status.blits=blit_stats.completed;
+ status.pc=m68k_get_reg(NULL,M68K_REG_PC);
+ *out=status;
+}
+int lotus_preview_copy_rgba(uint8_t *out,size_t bytes){
+ if(!has_image||!out||bytes<LOTUS_RGBA_BYTES)return 0;
+ for(unsigned i=0;i<LOTUS_WIDTH*LOTUS_HEIGHT;i++){
+  out[i*4]=latest_rgb[i*3];out[i*4+1]=latest_rgb[i*3+1];out[i*4+2]=latest_rgb[i*3+2];out[i*4+3]=255;
+ }
+ return 1;
+}
+const char *lotus_preview_fault(void){return fault_text;}

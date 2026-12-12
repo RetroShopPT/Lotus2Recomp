@@ -27,3 +27,18 @@ check-probe: $(BUILD)/probe_beam_test
 metal: $(BUILD)/ocs_metal_probe
 $(BUILD)/ocs_metal_probe: $(SRC)/ocs_metal_probe.swift | $(BUILD)
 	$(SWIFTC) -O -framework Metal $< -o $@
+
+# Experimental interactive macOS frontend (Apple Silicon).
+.PHONY: preview preview-app preview-check
+$(BUILD)/lotus_preview.o: preview/lotus_preview.c preview/lotus_preview.h $(HEADERS) $(OBJECTS) | $(BUILD)
+	$(CC) $(CFLAGS) -Werror -I "$(SRC)" -I "$(MUSASHI)" -I preview -c $< -o $@
+$(BUILD)/preview_core_test: preview/preview_core_test.c preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
+	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
+$(BUILD)/InteractivePreview: preview/InteractivePreview.swift preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
+	$(SWIFTC) -swift-version 5 -O -import-objc-header preview/lotus_preview.h -framework Cocoa -framework Metal -framework MetalKit -framework GameController $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
+preview: $(BUILD)/InteractivePreview $(BUILD)/preview_core_test
+preview-check: preview
+	$(BUILD)/InteractivePreview --input-test
+	$(BUILD)/InteractivePreview --metal-test
+preview-app: preview
+	preview/package-app.sh "$(BUILD)/InteractivePreview" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview.app"
