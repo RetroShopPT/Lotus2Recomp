@@ -16,7 +16,7 @@ An independent Apple Silicon/macOS project exploring a game-specific native port
 | Blitter | 256 Boolean minterms tested; 320,585 operations in a bounded race-start trace; synchronous area-mode model only |
 | Audio and native translation | Pending |
 
-The generalized area Blitter resolved the black post-intro transition. A 60M-step attract-mode trace produced the original race demonstration and high-score screens (72,751 Blitter operations, 125 disk requests). A separate 85M-step trace reached the original player configuration menu via scripted Fire. A 100M-step trace selected GAME via a third Fire, reached the starting grid and GO, and continued into the race with neutral controls (320,585 Blitter operations, 122 disk requests). A subsequent 100M-step drive trace tests directional input through JOY1DAT and Fire through CIA-A: 323,733 blits, 35 mph with Fire versus 9 mph neutral. A matched Fire-only trace establishes steering differences and stronger deceleration with down input. Static captures remain imperfect and some lack road/background composition. The research trace returning exit 3 is incomplete, not successful interactive gameplay.
+The generalized area Blitter resolved the black post-intro transition. A 60M-step attract-mode trace produced the original race demonstration and high-score screens (72,751 Blitter operations, 125 disk requests). A separate 85M-step trace reached the original player configuration menu via scripted Fire. A 100M-step trace selected GAME via a third Fire, reached the starting grid and GO, and continued into the race with neutral controls (320,585 Blitter operations, 122 disk requests). A subsequent 100M-step drive trace tests directional input through JOY1DAT and Fire through CIA-A: 323,733 blits, 35 mph with Fire versus 9 mph neutral. A matched Fire-only trace establishes steering differences and stronger deceleration with down input. A scanline-sampled renderer now follows Copper palette changes and advancing bitplane pointers: 41 complete 320x200 captures, blue sky and road markings restored, while all 43 legacy captures and the final diagnostic memory dump match the previous trace exactly. It is not cycle-accurate; unsupported lines, mid-line changes, sprites and DMA timing remain limitations. The research trace returning exit 3 is incomplete, not successful interactive gameplay.
 
 See [continuity notes](docs/CONTINUITY.md) for milestones, limitations and the next investigation, and [October loader research](docs/RESEARCH-20261031.md) for the initial handoffs.
 
@@ -61,6 +61,7 @@ build/probe_blitter_area /path/to/your/reference.adf private/menu.bin --trace-me
 build/probe_blitter_area /path/to/your/reference.adf private/race.bin --trace-game
 build/probe_drive /path/to/your/reference.adf private/drive.bin --trace-drive
 build/probe_drive /path/to/your/reference.adf private/fire-only.bin --trace-drive-fire
+build/probe_raster /path/to/your/reference.adf private/raster.bin --trace-raster
 build/snapshot_from_dump private/fire.bin private/snapshot.ppm
 ```
 
@@ -69,7 +70,7 @@ These create private, game-derived dumps and images. Exit 3 is the expected boun
 ## Next steps
 
 1. Add a live controller/keyboard input and presentation frontend; compare to the validated scripted controls.
-2. Validate Blitter latches, timing and raster composition against reference hardware/emulation; correct incomplete road/background snapshots.
+2. Validate scanline sampling, Blitter latches and raster/DMA timing against reference hardware/emulation; refine mid-line and unsupported graphics modes.
 3. Model Paula and remaining CIA behavior; establish reference audio/video and input tests.
 4. Implement and validate game-specific 68000-to-native translation and a real-time macOS renderer. Preserve the original gameplay before optimizing.
 

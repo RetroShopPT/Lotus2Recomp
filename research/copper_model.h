@@ -10,6 +10,8 @@ typedef struct {
  uint32_t coplc[2],pc;
  uint64_t next_tick,frame,moves,waits,skips,restarts,copper_requests,blocked;
  bool active,waiting,blitter_busy;
+ void (*write_observer)(void *,unsigned,uint16_t);
+ void *observer_ctx;
 } CopperModel;
 typedef uint16_t (*CopperRead)(void *,uint32_t);
 static inline uint16_t setclr(uint16_t prev,uint16_t v,uint16_t mask) {
@@ -47,6 +49,7 @@ static inline void copper_reg_write(CopperModel *c,unsigned reg,uint16_t v){
  case 0x09a:c->intena=setclr(c->intena,v,0x7fff);break;
  case 0x09c:c->intreq=setclr(c->intreq,v,0x3fff);break;
  }
+ if(c->write_observer)c->write_observer(c->observer_ctx,reg,v);
 }
 static inline bool copper_reg_read(const CopperModel *c,unsigned reg,uint16_t *v){
  switch(reg){
