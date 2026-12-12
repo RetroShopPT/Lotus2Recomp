@@ -75,3 +75,25 @@ $(BUILD)/native_shadow_core.o: preview/lotus_preview.c preview/lotus_preview.h n
 $(BUILD)/native_shadow: native/profile_driver.c preview/preview_audio_test.c $(BUILD)/native_shadow_core.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/native_shadow_core.o $(OBJECTS) -o $@
 native-shadow: $(BUILD)/native_shadow
+
+# Separate opt-in hybrid CPU. The normal preview links unmodified Musashi.
+NATIVE_CPU_SOURCE = $(BUILD)/m68kcpu_dispatch.c
+NATIVE_OTHER_OBJECTS = $(filter-out $(MUSASHI)/m68kcpu.o,$(OBJECTS))
+.PHONY: native-dispatch-check native-hybrid
+$(NATIVE_CPU_SOURCE): native/patch_musashi.py $(MUSASHI)/m68kcpu.c $(MUSASHI)/m68kconf.h | $(BUILD)
+	$(PYTHON) native/patch_musashi.py "$(MUSASHI)" $@
+$(BUILD)/m68kcpu_dispatch_test.o: $(NATIVE_CPU_SOURCE) native/dispatch_hook.h native/native68k.h $(BUILD)/native_test_generated.h
+	$(CC) $(CFLAGS) -w $(NATIVE_FLAGS) -DLOTUS_NATIVE_SYNTHETIC -c $< -o $@
+$(BUILD)/native_dispatch_test: native/native_dispatch_test.c $(BUILD)/m68kcpu_dispatch_test.o $(NATIVE_OTHER_OBJECTS) $(BUILD)/native_test_generated.h native/native68k.h
+	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) $< $(BUILD)/m68kcpu_dispatch_test.o $(NATIVE_OTHER_OBJECTS) -o $@
+native-dispatch-check: $(BUILD)/native_dispatch_test
+	$(BUILD)/native_dispatch_test
+$(BUILD)/m68kcpu_dispatch.o: $(NATIVE_CPU_SOURCE) native/dispatch_hook.h native/native68k.h $(BUILD)/native_generated.h
+	$(CC) $(CFLAGS) -w $(NATIVE_FLAGS) -c $< -o $@
+$(BUILD)/native_state_core.o: preview/lotus_preview.c preview/lotus_preview.h $(HEADERS) $(OBJECTS) | $(BUILD)
+	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) -DLOTUS_NATIVE_STATE_CHECK -c $< -o $@
+$(BUILD)/native_baseline: native/hybrid_driver.c preview/preview_audio_test.c $(BUILD)/native_state_core.o $(OBJECTS)
+	$(CC) $(CFLAGS) -Werror $< $(BUILD)/native_state_core.o $(OBJECTS) -o $@
+$(BUILD)/native_hybrid: native/hybrid_driver.c preview/preview_audio_test.c $(BUILD)/native_state_core.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS)
+	$(CC) $(CFLAGS) -Werror -DLOTUS_HYBRID $< $(BUILD)/native_state_core.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS) -o $@
+native-hybrid: $(BUILD)/native_baseline $(BUILD)/native_hybrid

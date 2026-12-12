@@ -170,6 +170,35 @@ int lotus_preview_open(const char *adf){
  status.first_prompt=status.menu_prompt=status.game_prompt=UINT64_MAX;
  opened=1;return 0;
 }
+#ifdef LOTUS_NATIVE_STATE_CHECK
+/* Independent reference/hybrid comparison: public CPU state and hardware
+ * fields at each API frame boundary, plus final full RAM digest. */
+static uint64_t native_state_hash=UINT64_C(1469598103934665603),native_state_count;
+static void native_mix(uint64_t x){
+ for(unsigned i=0;i<8;i++){native_state_hash=(native_state_hash^(x&255))*UINT64_C(1099511628211);x>>=8;}
+}
+static void native_checkpoint(void){
+ native_state_count++;
+ for(unsigned i=0;i<16;i++)native_mix(m68k_get_reg(NULL,(m68k_register_t)(M68K_REG_D0+i)));
+ native_mix(m68k_get_reg(NULL,M68K_REG_PC));native_mix(m68k_get_reg(NULL,M68K_REG_SR));
+ native_mix(m68k_get_reg(NULL,M68K_REG_PPC));native_mix(m68k_get_reg(NULL,M68K_REG_IR));
+ native_mix(m68k_get_reg(NULL,M68K_REG_USP));native_mix(m68k_get_reg(NULL,M68K_REG_ISP));
+ native_mix(beam.cpu_cycles);native_mix(copper.frame);native_mix(copper.pc);
+ native_mix(copper.intena);native_mix(copper.intreq);native_mix(copper.dmacon);
+ native_mix(copper.moves);native_mix(copper.waits);native_mix(copper.restarts);
+ for(unsigned i=0;i<256;i++)native_mix(copper.regs[i]);
+ for(unsigned i=0;i<6;i++)native_mix(display_dma.ptr[i]);
+ native_mix(status.steps);native_mix(status.disk_reads);native_mix(blit_stats.completed);
+ native_mix(status.valid_frames);native_mix(status.invalid_frames);
+ native_mix(paula.output_frames);native_mix(paula.nonzero_frames);
+}
+void lotus_native_state_report(void){
+ uint8_t digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256(mem,(CC_LONG)sizeof mem,digest);
+ printf("state_checkpoints=%llu hash=%016llx RAM_SHA256=",(unsigned long long)native_state_count,(unsigned long long)native_state_hash);
+ for(unsigned i=0;i<sizeof digest;i++)printf("%02x",digest[i]);
+ putchar('\n');
+}
+#endif
 int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames){
  if(!opened||status.fault)return -1;
  if(frames<1||frames>8)return fail("invalid frame step");
@@ -214,6 +243,9 @@ int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames){
   if(cycles>0){beam_advance(&beam,(unsigned)cycles);advance_display();}
  }
  if(blit_failed)return fail("unsupported Blitter operation");
+#ifdef LOTUS_NATIVE_STATE_CHECK
+ native_checkpoint();
+#endif
  return copper.frame>=target?0:1;
 }
 void lotus_preview_status(LotusPreviewStatus *out){

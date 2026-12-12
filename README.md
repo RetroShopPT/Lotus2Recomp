@@ -2,7 +2,7 @@
 
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 
-**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. The experimental Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The initial local AOT translation is validated in shadow mode only; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
+**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. The experimental Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The initial local AOT translation is validated in shadow mode and a separate experimental hybrid CPU build; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
 ## Current milestone — 12 December 2026
 
@@ -15,7 +15,7 @@ An independent Apple Silicon/macOS project exploring a game-specific native port
 | ARM64 NEON and Metal | CPU scalar, NEON, independent Python and Metal compute agree on two real 64,000-pixel snapshots; no measured FPS gain |
 | Blitter | 256 Boolean minterms tested; 320,585 operations in a bounded race-start trace; synchronous area-mode model only |
 | Audio | Experimental four-channel Paula PCM and bounded AVAudioEngine playback; accuracy not verified |
-| AOT 68000 translation | 667 guarded instruction sites, 7,155,262 shadow comparisons with zero differences; interpreter remains authoritative |
+| AOT 68000 translation | 667 guarded instruction sites; 7,155,262 native dispatches in a bounded hybrid run, matching reference CPU/MMIO checkpoint digest, RAM SHA-256, images and PCM |
 
 The generalized area Blitter resolved the black post-intro transition. A 60M-step attract-mode trace produced the original race demonstration and high-score screens (72,751 Blitter operations, 125 disk requests). A separate 85M-step trace reached the original player configuration menu via scripted Fire. A 100M-step trace selected GAME via a third Fire, reached the starting grid and GO, and continued into the race with neutral controls (320,585 Blitter operations, 122 disk requests). A subsequent 100M-step drive trace tests directional input through JOY1DAT and Fire through CIA-A: 323,733 blits, 35 mph with Fire versus 9 mph neutral. A matched Fire-only trace establishes steering differences and stronger deceleration with down input. A scanline-sampled renderer follows Copper palette changes and advancing bitplane pointers: 41 complete 320x200 captures, blue sky and road markings restored, while all 43 legacy captures and the final diagnostic memory dump match the previous trace exactly. It is not cycle-accurate; unsupported lines, mid-line changes, sprites and DMA timing remain limitations. The research trace returning exit 3 is incomplete, not successful interactive gameplay.
 
@@ -74,7 +74,7 @@ These create private, game-derived dumps and images. Exit 3 is the expected boun
 1. Manually validate the existing 0.3 frontend, physical controllers and audible playback.
 2. Validate scanline sampling, Blitter latches and raster/DMA timing against reference hardware/emulation; refine mid-line and unsupported graphics modes.
 3. Refine Paula and remaining CIA behavior against reference.
-4. Expand the validated AOT subset and establish a safe opt-in native dispatcher with exact CPU/IRQ and AV regression checks. Preserve the original gameplay before optimizing.
+4. Expand the validated AOT subset and recover basic blocks; extend the opt-in hybrid CPU regression to more input paths, exceptions and longer races. Preserve the original gameplay before optimizing.
 
 ## Credits and licensing
 
@@ -138,4 +138,4 @@ Reusable CRT, HID and audio components: AmigaRecompKit commit ccdbb34493645751ff
 
 ## Initial 68000 → ARM64 AOT validation
 
-See [native research workflow](native/README.md). The optional experimental build executes generated native instruction functions on copied state and compares them against the interpreter; it never replaces the live instruction. Normal 0.3 build remains unchanged. Game-specific generated source and profile logs are excluded from GitHub.
+See [native research workflow](native/README.md). The shadow build executes generated native functions on copied state. A separate experimental hybrid build now applies their results to the live CPU inside the pinned Musashi dispatch loop, with fallback for all other instructions. Normal 0.3 build remains unchanged. Game-specific generated source and profile logs are excluded from GitHub.
