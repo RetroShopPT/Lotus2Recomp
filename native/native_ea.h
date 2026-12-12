@@ -78,7 +78,7 @@ static inline unsigned n68_dst_cost(unsigned m,unsigned r,unsigned w){
 }
 /* Guarded 68000 ALU memory operands. Only ordinary RAM is accessed.
  * TST and EA->Dn are read-only; Dn->EA stages exactly one write.
- * Other encodings (including ADDX/SUBX/ABCD/SBCD/CMPM) fall back. */
+ * Other encodings (including ABCD/SBCD/CMPM) fall back. */
 static inline int n68_ea_alu_valid(uint16_t op){
  unsigned top=op>>12,mode=(op>>6)&7,m=(op>>3)&7,r=op&7;
  if(m<2)return 0;
@@ -211,6 +211,41 @@ static inline unsigned n68_mem_unary(Native68kState *s,uint16_t op,uint32_t ext)
  s->pc+=2+2*ew;
  return (w==32?12:8)+n68_src_cost(m,r,w);
 }
+/* Both predecrements are staged source-first, including the same An and
+ * byte accesses through A7. No ordinary-RAM reads occur before both guards.
+ * The pinned Musashi ADDX/SUBX long memory form writes a normal longword,
+ * not MOVE.L's special reversed predecrement word order. */
+static inline unsigned n68_extend(Native68kState *s,uint16_t op,uint64_t ext){
+ (void)ext;
+ unsigned src=op&7,dst=(op>>9)&7,w=8u<<((op>>6)&3),sub=(op>>12)==9;
+ uint32_t a,b,out,mask=n68_mask(w);
+ if(op&8){
+  N68EA se=n68_plan_ea(s,4,src,w,0),de=n68_plan_ea(s,4,dst,w,0);
+  if(!n68_allowed(s,se,w)||!n68_allowed(s,de,w))return 0;
+  b=s->read(s->ctx,se.addr,w/8);a=s->read(s->ctx,de.addr,w/8);
+  out=n68_extend_value(s,a,b,w,sub);
+  s->store_addr=de.addr;s->store_size=w/8;s->store_value=out;
+  s->pc+=2;return w==32?30:18;
+ }
+ out=n68_extend_value(s,s->d[dst],s->d[src],w,sub);
+ s->d[dst]=(s->d[dst]&~mask)|out;
+ s->pc+=2;return w==32?8:4;
+}
+static inline int n68_negx_valid(uint16_t op){
+ unsigned m=(op>>3)&7,r=op&7;
+ return (op&0xff00)==0x4000&&((op>>6)&3)!=3&&m!=1&&(m<7||r<=1);
+}
+static inline unsigned n68_negx(Native68kState *s,uint16_t op,uint64_t ext){
+ unsigned m=(op>>3)&7,r=op&7,w=8u<<((op>>6)&3),ew=n68_ea_words(m,r,w,0);
+ N68EA e=n68_plan_ea(s,m,r,w,(uint32_t)ext);
+ if(!n68_allowed(s,e,w)||!n68_fetch(s,(uint32_t)ext,ew))return 0;
+ uint32_t v=e.memory?s->read(s->ctx,e.addr,w/8):s->d[r];
+ uint32_t out=n68_extend_value(s,0,v,w,1),mask=n68_mask(w);
+ if(e.memory){s->store_addr=e.addr;s->store_size=w/8;s->store_value=out;}
+ else s->d[r]=(s->d[r]&~mask)|out;
+ s->pc+=2+2*ew;
+ return m==0?(w==32?6:4):(w==32?12:8)+n68_src_cost(m,r,w);
+}
 static inline unsigned n68_extension_count(uint16_t op,unsigned kind){
  unsigned m=(op>>3)&7,r=op&7,mode=(op>>6)&7,top=op>>12;
  if(kind==N68_TRANSFER){
@@ -223,7 +258,7 @@ static inline unsigned n68_extension_count(uint16_t op,unsigned kind){
   if(top==9||top==11||top==13)return n68_ea_words(m,r,mode==3?16:32,1);
  }
  if(kind==N68_IMMEDIATE){unsigned w=8u<<(mode&3);return (w==32?2:1)+n68_ea_words(m,r,w,0);}
- if(kind==N68_MEM_UNARY)return n68_ea_words(m,r,8u<<(mode&3),0);
+ if(kind==N68_MEM_UNARY||kind==N68_NEGX)return n68_ea_words(m,r,8u<<(mode&3),0);
  return kind==N68_DBRA||(kind==N68_BRANCH&&(op&255)==0);
 }
 #endif

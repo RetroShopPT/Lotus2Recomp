@@ -20,6 +20,9 @@ def extended(op):
     top=op>>12
     sm,sr=(op>>3)&7,op&7
     dm,dr=(op>>6)&7,(op>>9)&7
+    if op&0xb130==0x9100 and dm&3!=3:return ("n68_extend",0)
+    if op&0xff00==0x4000 and dm&3!=3 and sm!=1 and (sm<7 or sr<=1):
+        return ("n68_negx",ea_words(sm,sr,8<<(dm&3),False))
     if 1<=top<=3:
         width={1:8,2:32,3:16}[top]
         if width==8 and (sm==1 or dm==1):return None
@@ -52,6 +55,7 @@ def extension_count(op):
 def decode(op, ext):
     words=extension_count(op)
     if not 0<=ext<(1<<(16*words)):raise ValueError("invalid extension width")
+    if op==0x4e71:return "n68_nop(s)"
     if op & 0xF100 == 0x7000:
         return f"n68_moveq(s,{(op>>9)&7},{op&255})"
     if op & 0xFFF8 == 0x51C8:

@@ -127,6 +127,20 @@ for top in (9,11,13):
             for d in (0,3,7):
                 for m,sr,ext in ((2,r,0),(3,r,0),(4,r,0),(5,r,0xfffc),(6,r,0x7004),(7,0,0x200),(7,1,0x40100),(7,2,0x20),(7,3,0x7004),(7,4,0x80a5 if sz==1 else 0x89abcdef)):
                     ops.append((top<<12|d<<9|(3 if sz==1 else 7)<<6|m<<3|sr,ext))
+# Extended add/subtract and negate: all register pairings and widths,
+# predecrement aliasing, A7 byte special case, cumulative X/Z flags.
+ops.append((0x4e71,0))
+for sz in range(3):
+    for dst in range(8):
+        for src in range(8):
+            for base in (0x9100,0xd100):
+                for mem in (0,8):
+                    ops.append((base|dst<<9|sz<<6|mem|src,0))
+    for r in range(8):
+        ops.append((0x4000|sz<<6|r,0))
+    for r in (0,3,7):
+        for m,sr,ext in ((2,r,0),(3,r,0),(4,r,0),(5,r,0xfffc),(6,r,0x7004),(7,0,0x200),(7,1,0x40100)):
+            ops.append((0x4000|sz<<6|m<<3|sr,ext))
 # Remove duplicates while preserving the original fixture ordering.
 ops=list(dict.fromkeys(ops))
 for invalid in (0x4afc,0x4a3a,0x003c,0x007c,0x023c,0x027c,0x0a3c,0x0a7c,0x0c3a,0x50c0,0x7100,0x4e75,0x6102,0x60fe,0x6001,0xe0c0):

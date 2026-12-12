@@ -17,7 +17,7 @@ typedef struct {
 } Native68kState;
 typedef unsigned (*Native68kFn)(Native68kState *);
 enum { N68_NONE,N68_MOVEQ,N68_DBRA,N68_TST,N68_QUICK,
- N68_MOVE,N68_UNARY,N68_ALU,N68_SHIFT,N68_BRANCH,N68_TRANSFER,N68_ADDRESS,N68_EA_ALU,N68_IMMEDIATE,N68_MEM_UNARY,N68_KIND_COUNT };
+ N68_MOVE,N68_UNARY,N68_ALU,N68_SHIFT,N68_BRANCH,N68_TRANSFER,N68_ADDRESS,N68_EA_ALU,N68_IMMEDIATE,N68_MEM_UNARY,N68_EXTEND,N68_NEGX,N68_NOP,N68_KIND_COUNT };
 enum { N68_CLR,N68_NEG,N68_NOT,N68_SWAP,N68_EXTW,N68_EXTL };
 enum { N68_OR,N68_SUB,N68_CMP,N68_AND,N68_ADD,N68_EOR };
 static inline int n68_move_valid(uint16_t op);
@@ -25,8 +25,12 @@ static inline int n68_addr_valid(uint16_t op);
 static inline int n68_ea_alu_valid(uint16_t op);
 static inline int n68_immediate_valid(uint16_t op);
 static inline int n68_mem_unary_valid(uint16_t op);
+static inline int n68_negx_valid(uint16_t op);
 static inline unsigned n68_extension_count(uint16_t op,unsigned kind);
 static inline unsigned n68_kind(uint16_t op) {
+ if(op==0x4e71)return N68_NOP;
+ if((op&0xb130)==0x9100&&((op>>6)&3)!=3)return N68_EXTEND;
+ if(n68_negx_valid(op))return N68_NEGX;
  if((op&0xf100)==0x7000)return N68_MOVEQ;
  if((op&0xfff8)==0x51c8)return N68_DBRA;
  if((op&0xff38)==0x4a00&&((op>>6)&3)!=3)return N68_TST;
@@ -126,6 +130,22 @@ static inline unsigned n68_alu(Native68kState *s,unsigned dst,unsigned src,unsig
  if(operation!=N68_CMP)s->d[dst]=(s->d[dst]&~mask)|out;
  s->pc+=2;return width==32?(operation==N68_EOR?8:6):4;
 }
+/* Extended arithmetic: X is carry/borrow input; Z is cumulative across
+ * multi-precision operations. Use a wide intermediate even for long operands. */
+static inline uint32_t n68_extend_value(Native68kState *s,uint32_t dst,uint32_t src,unsigned w,unsigned sub){
+ uint32_t mask=n68_mask(w),sign=UINT32_C(1)<<(w-1);
+ dst&=mask;src&=mask;
+ unsigned x=(s->sr>>4)&1u;
+ uint64_t rhs=(uint64_t)src+x;
+ uint64_t sum=(uint64_t)dst+rhs;
+ uint32_t out=(uint32_t)(sub?(uint64_t)dst-rhs:sum)&mask;
+ unsigned carry=sub?(uint64_t)dst<rhs:sum>mask;
+ unsigned overflow=sub?!!((src^dst)&(out^dst)&sign):!!((src^out)&(dst^out)&sign);
+ unsigned flags=(out&sign?8u:0u)|(out==0&&(s->sr&4)?4u:0u)|(overflow?2u:0u)|(carry?17u:0u);
+ s->sr=(uint16_t)((s->sr&~31u)|flags);
+ return out;
+}
+static inline unsigned n68_nop(Native68kState *s){s->pc+=2;return 4;}
 /* AS/LS/ROX/RO register shifts, with no C undefined oversized shifts. */
 static inline unsigned n68_shift(Native68kState *s,unsigned dst,unsigned width,unsigned type,unsigned left,unsigned reg_count,unsigned arg){
  unsigned count=reg_count?(s->d[arg]&63u):(arg?arg:8u);

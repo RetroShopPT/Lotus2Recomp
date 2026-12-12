@@ -2,7 +2,7 @@
 
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 
-**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.8 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
+**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.9 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
 ## Current milestone — 12 December 2026
 
@@ -176,3 +176,7 @@ The extension-key representation supports up to four ordered 16-bit words, long 
 ## Interactive Preview 0.8 Hybrid (local build only)
 
 The guarded AOT subset now supports ORI/ANDI/SUBI/ADDI/EORI/CMPI to data registers and ordinary RAM, additional ADDA/SUBA/CMPA effective-address sources, and memory CLR/NEG/NOT/ADDQ/SUBQ. Special CCR/SR encodings and invalid addressing forms remain interpreted. 8,234 synthetic sites × 300 states passed both semantic and live dispatch tests. The private reference run validated 38,563,845 native dispatches of 48,274,780 fetched (79.88%), zero shadow mismatches, exact six raster samples, PCM, 3,122-checkpoint digest and final RAM SHA-256. Unsupported-opcode counts are an observational private profiling diagnostic, not static coverage. The generic semantics are also maintained in AmigaRecompKit (f254a2783415196391154dd464bfa769bb063779). No measured sustained performance gain or complete native-port claim.
+
+## Interactive Preview 0.9 Hybrid (local build only)
+
+The guarded AOT subset now implements ADDX/SUBX with registers and guarded predecrement memory operands, NEGX with legal register/memory operands, and NOP. Extend input and cumulative Z behavior, width-correct flags and source-first predecrement order are validated, including aliasing and A7. The synthetic suites passed 9,078 sites x 300 states = 2,723,400 comparisons in each reference and live dispatcher mode, plus nine hardware groups. The private reference run used 45,223,414 native dispatches of 48,274,780 fetched (93.68%), including 3,796,529 extend arithmetic and 2,863,040 NOP dispatches. Shadow mismatches zero; six raster images, complete PCM and channel stats, 3,122 CPU/MMIO checkpoint digest and final RAM SHA-256 match. The generic kit is updated at 1a710aed2b571b5e6802baac7d8e4a5d5d0a7b71. This execution ratio includes NOPs and is not static instruction coverage, project completion or a measured speedup. Stack/control flow, additional instruction families, basic blocks, multiple trajectories and real play validation remain future work.

@@ -10,7 +10,15 @@ static uint32_t fixture_read(void *ctx,uint32_t a,unsigned n){
 static void fixture_init(Native68kState *s,uint16_t op,unsigned j){
  s->allow=fixture_allow;s->read=fixture_read;
  unsigned kind=n68_kind(op);
- if(kind!=N68_TRANSFER&&kind!=N68_EA_ALU&&kind!=N68_IMMEDIATE&&kind!=N68_MEM_UNARY&&kind!=N68_ADDRESS)return;
+ if(kind==N68_EXTEND&&(op&8)){
+  /* Separate/aliased predecrement operands, aligned for word/long, including A7. */
+  for(unsigned k=0;k<8;k++)s->a[k]=0x40020+32*k+(j&3)*4;
+  for(unsigned k=0;k<512;k++)ram[0x3fff0+k]=(uint8_t)(k*17+j*31);
+  /* Force zero, all-one and sign-boundary operand bytes in early cases. */
+  if(j<32)for(unsigned k=0;k<512;k++)ram[0x3fff0+k]=(j&8)?0xff:0;
+  return;
+ }
+ if(kind!=N68_TRANSFER&&kind!=N68_EA_ALU&&kind!=N68_IMMEDIATE&&kind!=N68_MEM_UNARY&&kind!=N68_ADDRESS&&kind!=N68_NEGX)return;
  unsigned sm=(op>>3)&7,dm=kind==N68_TRANSFER?(op>>6)&7:0;
  if(kind==N68_ADDRESS&&((op>>12)!=9&&(op>>12)!=11&&(op>>12)!=13))return;
  if(sm>=2||dm>=2){
