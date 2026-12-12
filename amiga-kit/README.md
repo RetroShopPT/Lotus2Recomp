@@ -24,8 +24,7 @@ unchanged outside this directory.
 `make check` runs nine synthetic C groups, including the new Paula tests, without
 a game disk or ROM. On Apple Silicon the OCS snapshot test additionally exercises
 NEON parity. `make check-metal` builds the extracted presenter on macOS and runs
-its synthetic input and Metal pixel tests. The extracted Swift files have not
-yet been rebuilt on macOS in this checkpoint.
+its synthetic input and Metal pixel tests. Both commands passed on Apple M1 Pro; the nine C groups also passed on Linux x86_64, including an undefined-behavior sanitizer run. See VALIDATION.md.
 
 Each new game should have its own loader/asset adapter, CPU backend or native
 translation, memory map and register dispatch. Keep original game files and
