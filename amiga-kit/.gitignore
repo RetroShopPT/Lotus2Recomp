@@ -1,0 +1,8 @@
+/build/
+*.o
+*.adf
+*.rom
+*.bin
+*.wav
+*.ppm
+*.png
