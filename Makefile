@@ -108,4 +108,4 @@ preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
 	$(BUILD)/InteractivePreviewHybrid --audio-test
 	$(BUILD)/InteractivePreviewHybrid --hid-test
 preview-hybrid-app: $(BUILD)/InteractivePreviewHybrid
-	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.4 Hybrid.app" preview/Info-Hybrid.plist
+	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.5 Hybrid.app" preview/Info-Hybrid.plist

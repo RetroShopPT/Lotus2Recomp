@@ -2,7 +2,7 @@
 
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 
-**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.4 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
+**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.5 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
 ## Current milestone — 12 December 2026
 
@@ -15,7 +15,7 @@ An independent Apple Silicon/macOS project exploring a game-specific native port
 | ARM64 NEON and Metal | CPU scalar, NEON, independent Python and Metal compute agree on two real 64,000-pixel snapshots; no measured FPS gain |
 | Blitter | 256 Boolean minterms tested; 320,585 operations in a bounded race-start trace; synchronous area-mode model only |
 | Audio | Experimental four-channel Paula PCM and bounded AVAudioEngine playback; accuracy not verified |
-| AOT 68000 translation | 2,876 guarded instruction sites; 23,567,795 native dispatches (48.82% of fetched instructions in one bounded trace), matching reference CPU/MMIO checkpoint digest, RAM SHA-256, images and PCM |
+| AOT 68000 translation | 5,743 candidate sites; 31,205,894 native dispatches (64.64% of fetched instructions in one bounded trace), matching reference CPU/MMIO checkpoint digest, RAM SHA-256, images and PCM |
 
 The generalized area Blitter resolved the black post-intro transition. A 60M-step attract-mode trace produced the original race demonstration and high-score screens (72,751 Blitter operations, 125 disk requests). A separate 85M-step trace reached the original player configuration menu via scripted Fire. A 100M-step trace selected GAME via a third Fire, reached the starting grid and GO, and continued into the race with neutral controls (320,585 Blitter operations, 122 disk requests). A subsequent 100M-step drive trace tests directional input through JOY1DAT and Fire through CIA-A: 323,733 blits, 35 mph with Fire versus 9 mph neutral. A matched Fire-only trace establishes steering differences and stronger deceleration with down input. A scanline-sampled renderer follows Copper palette changes and advancing bitplane pointers: 41 complete 320x200 captures, blue sky and road markings restored, while all 43 legacy captures and the final diagnostic memory dump match the previous trace exactly. It is not cycle-accurate; unsupported lines, mid-line changes, sprites and DMA timing remain limitations. The research trace returning exit 3 is incomplete, not successful interactive gameplay.
 
@@ -151,3 +151,16 @@ open -a "build/Ultimate Lotus 2 — Interactive Preview 0.4 Hybrid.app"
 ```
 
 The title and status identify the hybrid build and show the actual native dispatch ratio. Normal 0.3 builds and existing installed applications are separate. A local accelerated race smoke and a muted audio-output smoke passed (zero Metal errors and core audio drops). Physical play, audible fidelity, full CPU and chipset accuracy and actual race completion remain unverified. No measured sustained performance gain or percentage of project completion is implied. The hybrid binary contains locally generated game-derived functions; keep it private, and do not distribute the binary or generated header. No ADF or ROM is bundled. The generic emitter and synthetic tests are also maintained in AmigaRecompKit, commit c8118b7e17a7c2e7e0ab0414870a0490e13a47da.
+
+## Interactive Preview 0.5 Hybrid (local build only)
+
+The effective-address extension adds supported MOVE/MOVEA register and RAM operands, LEA, ADDQ/SUBQ to address registers, and selected ADDA/SUBA/CMPA register forms. The synthetic suite now checks D0–D7, A0–A7, SR, PC, cycles and staged destination data in 1,291,800 cases per mode. The full original-game reference run validates 31,205,894 native dispatches out of 48,274,780 fetched instructions (64.64%); 880,305 candidate executions fail RAM/alignment guards and remain interpreted. All six images, PCM, 3,122 CPU/MMIO checkpoint digest and final 16 MiB RAM SHA-256 match. The local profile contains 5,743 candidate sites; it is not static program coverage.
+
+Build with a fresh private profile using native/README.md, then run:
+
+```sh
+make preview-hybrid-check preview-hybrid-app MUSASHI=../musashi NATIVE_PROFILE=private/native-profile.log
+open -a "build/Ultimate Lotus 2 — Interactive Preview 0.5 Hybrid.app"
+```
+
+Local 0.5 app passed accelerated race and muted audio smoke tests. Previous installed apps remain unchanged. No fused basic blocks or full native CPU, no verified manual race or audio fidelity, and no sustained performance claim. Keep game-derived AOT output and hybrid binary private.
