@@ -1,53 +1,80 @@
-# Ultimate Lotus 2
+# Ultimate Lotus 2 — Amiga recompilation research
 
-An Apple Silicon/macOS application project for **Lotus Turbo Challenge II**, starting with the Amiga version. The planned app provides a common menu for emulated play and a native recompilation when available. The native path aims to translate the original 68000 program and implement the hardware services it uses.
+An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 
-**This is not a playable port, a finished recompiler, or a release.** No native Lotus 2 application has been built yet. Current contents are a read-only disk inspection utility and initial technical findings. No promise of feature or platform completeness is made.
+**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. No translated original game code, cycle-accurate emulator, real-time Metal window, complete audio implementation or native game release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
-## Planned application
+## Current milestone — 12 December 2026
 
-- **Amiga first.** Other platform versions are deferred.
-- **Emulation and native modes** in one app. Neither is currently a finished playable feature here; native mode must stay unavailable until functional and validated.
-- **Local import of user-owned ADFs/ROMs.** No game images are bundled with the public app or repository. Import means reading a file on the user's computer, not uploading it to a server. Remember the selected data locally so repeat selection is unnecessary.
-- **Optional MP3 or MOD menu music**, supplied by the user through local import. Pause menu music when a game starts and resume it when returning to the menu.
-- Preserve original game behavior first; support for trainer variants depends on compatibility testing.
+| Component | Evidence and limitations |
+| --- | --- |
+| Loader and decompression | Four reproduced handoffs; original 117-read baseline |
+| PAL timing, Copper, IRQ | Approximate timing and actual level-3 handler execution; initial CPU status remains a hypothesis |
+| CIA-A | Scripted active-low Fire progressed through an original input wait; no complete CIA or controller runtime |
+| OCS graphics | Original title, credits and Elan SE information reconstructed as static memory snapshots, 320×200 |
+| ARM64 NEON and Metal | CPU scalar, NEON, independent Python and Metal compute agree on two real 64,000-pixel snapshots; no measured FPS gain |
+| Blitter | 98 completed experimental operations, 16,800 words; 19/19 earlier snapshots byte-identical to baseline; synchronous subset only |
+| Audio and native translation | Pending |
 
-## Current progress
+The frame-capture baseline reached 60 million research steps and 123 disk requests; later frames were black. With actual Blitter operations enabled, the current bounded run stopped at 36,870,300 steps, 123 disk requests and the first unsupported minterm (BLTCON0=09FC, PC 0x2175F4). The research trace returning exit 3 is incomplete, not successful gameplay.
 
-- Examined eight user-supplied standard 880 KiB ADF variants.
-- Selected the Company (CPY) version without a trainer as the initial reference.
-- Confirmed valid bootblock checksums and a custom loader rather than a normal AmigaDOS file tree.
-- Identified the first boot read: disk offset `0xD3200`, length `0x7600`, destination `0x60000`, followed by a jump to that destination.
-- The final game entry point, decompression format, code coverage, graphics and sound behavior still need analysis.
+See [continuity notes](docs/CONTINUITY.md) for milestones, limitations and the next investigation, and [October loader research](docs/RESEARCH-20261031.md) for the initial handoffs.
 
-## Inspect your own disk
+## Repository layout
 
-Python 3, standard library only:
+- `research/`: original research probes, hardware models, synthetic tests, diagnostic inspectors, NEON decoder and Swift/Metal compute test. Version-suffixed sources and headers are archived intermediate snapshots; the Makefile builds current versions only. Early trace sources are for historical inspection, not recommended for execution.
+- `launcher/`: preserved Swift FS-UAE launcher, original icon generator and MOD-to-WAV helper. This is separate from the research runtime. External emulator, libxmp, resources and game data are not included. No packaged release is provided.
+- `docs/`: sanitized engineering continuity and historical loader notes.
+- `inspect_adf.py`: read-only inventory of user-supplied ADFs.
+
+## Build and test
+
+On macOS Apple Silicon with Xcode Command Line Tools:
 
 ```sh
-python3 inspect_adf.py /path/to/your/adfs --output inventory.json
+make check
+make metal
 ```
 
-The utility reads standard-size ADFs, reports hashes and bootblock checksums, checks the expected root block, and searches for a few common packing signatures. It does not run or modify the game and is not a compatibility test for a future port.
+The synthetic unit tests do not need an ADF, ROM or proprietary material. NEON parity is tested on ARM64. The Metal tool requires a supported Metal device and user-generated local inputs.
+
+For the interpreted research probes, obtain Musashi separately (retain its license):
+
+```sh
+git clone https://github.com/kstenerud/Musashi.git ../musashi
+git -C ../musashi checkout 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd
+make -C ../musashi -j1
+make probes check-probe inspect MUSASHI=../musashi
+```
+
+The probes are restricted to the observed CPY boot path. The historical baseline uses a specific 880 KiB ADF (SHA-256 recorded in the continuity notes). Use your own lawful copy and a fresh output directory. Do not feed arbitrary or untrusted inputs; these are experimental, local research tools, not hardened general-purpose emulators.
+
+```sh
+mkdir -p private
+python3 inspect_adf.py /path/to/your/adfs --output private/inventory.json
+build/probe_beam /path/to/your/reference.adf private/beam.bin --trace-beam
+build/probe_input /path/to/your/reference.adf private/fire.bin --trace-input-fire
+build/probe_frames /path/to/your/reference.adf private/frames.bin --trace-frames
+build/probe_blitter /path/to/your/reference.adf private/blitter.bin --trace-blitter
+build/snapshot_from_dump private/fire.bin private/snapshot.ppm
+```
+
+These create private, game-derived dumps and images. Exit 3 is the expected bounded/incomplete trace outcome, not a playable result. No input file is included. The old emulation launcher source is archived independently; external dependencies are required to package it.
 
 ## Next steps
 
-1. Understand and unpack the initial loader, then identify the main program and its disk reads.
-2. Establish a reproducible execution and rendering baseline.
-3. Build and validate a game-specific 68000 translation and runtime.
-4. Package and test a native ARM64 macOS application.
+1. Investigate the 09FC Blitter minterm, disabled-channel data latches and timing; validate against reference hardware/emulation.
+2. Resolve the dark post-intro transition and capture the menu accurately.
+3. Model Paula and remaining CIA behavior; establish reference audio/video and input tests.
+4. Implement and validate game-specific 68000-to-native translation and a real-time macOS renderer. Preserve the original gameplay before optimizing.
 
-Widescreen and other enhancements are future possibilities, not implemented features.
+## Credits and licensing
 
-## References and credits
+Original game: Magnetic Fields / Gremlin. Independent research, not affiliated with or endorsed by the original authors.
 
-The original game is by **Magnetic Fields / Gremlin**. This is an independent research project and is not affiliated with or endorsed by the original authors.
+- [Musashi](https://github.com/kstenerud/Musashi), Karl Stenerud and contributors, external CPU interpreter used for analysis.
+- [WHDLoad Lotus 2 installer](https://www.whdload.de/games/Lotus2.html), Wepl, Mr.Larmer, StingRay and JOTD, technical reference only.
+- [James Pond 2 RoboCod recompilation](https://github.com/griches/JamesPond2RobocodRecomp), inspiration, not a generic ADF converter.
+- [FS-UAE](https://fs-uae.net/) and [libxmp](https://github.com/libxmp/libxmp), separately obtained historical launcher dependencies.
 
-- [James Pond 2 RoboCod recompilation](https://github.com/griches/JamesPond2RobocodRecomp): inspiration for the approach; its game-specific extractor cannot simply be reused with Lotus 2. No code from that project is included here.
-- [WHDLoad Lotus 2 installer](https://www.whdload.de/games/Lotus2.html), by Wepl, Mr.Larmer, StingRay and JOTD: public technical reference for versions, loading and decompression. Its source and binaries are not included in this repository.
-
-## Game data and licensing
-
-Bring your own game disk. **No ADFs, game executables, extracted game code, graphics, music, Kickstart ROMs or copyrighted game data are included.** Do not commit those files.
-
-The original inspection utility in this repository is licensed under MIT; see [LICENSE](LICENSE). That license does not apply to Lotus 2, its data, or third-party reference material. Any future third-party code must retain its own authorship and license notices.
+Original project source and documentation are covered by the repository's [MIT license](LICENSE); that license does not apply to the original game or external dependencies. **No ADFs, Kickstart ROMs, extracted game code, assets, music, screenshots, memory dumps, third-party binaries or proprietary data are included.** Keep generated material under `private/` or outside the repository. Do not publish it.

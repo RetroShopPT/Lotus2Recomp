@@ -23,3 +23,22 @@ inventory.json
 __pycache__/
 .DS_Store
 build/
+
+# Dependencies and diagnostic outputs
+/musashi/
+/research/musashi/
+*.ppm
+*.png
+*.rgb
+*.wav
+*.mp3
+*.mod
+*.icns
+*.dmg
+*.app/
+*.log
+*.tar.gz
+*.metallib
+*.air
+*.core
+core
