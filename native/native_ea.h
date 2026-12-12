@@ -246,8 +246,78 @@ static inline unsigned n68_negx(Native68kState *s,uint16_t op,uint64_t ext){
  s->pc+=2+2*ew;
  return m==0?(w==32?6:4):(w==32?12:8)+n68_src_cost(m,r,w);
 }
+/* Control transfers with guarded stack and even, mapped destinations.
+ * JMP to self uses the interpreter's special cycle-budget semantics. */
+static inline int n68_control_valid(uint16_t op){
+ if(op==0x4e75)return 1;
+ if((op&0xff00)==0x6100)return !(op&1);
+ unsigned m=(op>>3)&7,r=op&7;
+ return ((op&0xffc0)==0x4e80||(op&0xffc0)==0x4ec0)&&
+        (m==2||m==5||m==6||(m==7&&r<=3));
+}
+static inline unsigned n68_control(Native68kState *s,uint16_t op,uint64_t ext){
+ if(!n68_control_valid(op))return 0;
+ uint32_t target,ret=s->pc+2,sp=s->a[7];
+ unsigned push=0,ew=0,cycles=0;
+ if(op==0x4e75){
+  if(!n68_allowed(s,(N68EA){sp,1},32))return 0;
+  target=s->read(s->ctx,sp,4);
+  if(!n68_allowed(s,(N68EA){target,1},16))return 0;
+  s->a[7]=sp+4;s->pc=target;return 16;
+ }
+ if((op&0xff00)==0x6100){
+  ew=(op&255)==0;
+  target=ret+(ew?n68_sign16((uint32_t)ext):n68_sign8(op));
+  ret+=2*ew;push=1;cycles=18;
+ }else{
+  unsigned m=(op>>3)&7,r=op&7;
+  ew=n68_ea_words(m,r,32,1);
+  target=n68_plan_ea(s,m,r,32,(uint32_t)ext).addr;
+  ret+=2*ew;push=(op&0xffc0)==0x4e80;
+  cycles=m==2?8:(m==6||(m==7&&r==3))?14:(m==7&&r==1)?12:10;
+  if(push)cycles+=8;
+  else if(target==s->pc)return 0;
+ }
+ if(!n68_allowed(s,(N68EA){target,1},16))return 0;
+ if(push&&!n68_allowed(s,(N68EA){sp-4,1},32))return 0;
+ if(!n68_fetch(s,(uint32_t)ext,ew))return 0;
+ if(push){s->a[7]=sp-4;s->store_addr=sp-4;s->store_size=4;s->store_value=ret;}
+ s->pc=target;return cycles;
+}
+/* Bit operations: static bit number precedes the EA extension.
+ * A static PC-relative BTST uses the PC after that first word. */
+static inline int n68_bit_valid(uint16_t op){
+ unsigned st=(op&0xff00)==0x0800,m=(op>>3)&7,r=op&7,k=(op>>6)&3;
+ return (st||(op&0xf100)==0x0100)&&m!=1&&
+        (m<7||r<=1||(!k&&(r<=3||(!st&&r==4))));
+}
+static inline unsigned n68_bit(Native68kState *s,uint16_t op,uint64_t ext){
+ if(!n68_bit_valid(op))return 0;
+ unsigned st=(op&0xff00)==0x0800,m=(op>>3)&7,r=op&7,k=(op>>6)&3;
+ unsigned w=m==0?32:8,ew=n68_ea_words(m,r,w,!k);
+ uint32_t be=n68_ext_part(ext,st,ew),de=n68_ext_part(ext,ew,0);
+ unsigned bit=(st?be:s->d[(op>>9)&7])&(w-1);
+ uint32_t oldpc=s->pc;
+ s->pc+=2*st;
+ N68EA e=n68_plan_ea(s,m,r,w,de);
+ s->pc=oldpc;
+ if(!n68_allowed(s,e,w)||!n68_fetch(s,be,st)||!n68_fetch(s,de,ew))return 0;
+ uint32_t v=m==0?s->d[r]:e.memory?s->read(s->ctx,e.addr,1):de&255u;
+ uint32_t mask=UINT32_C(1)<<bit;
+ s->sr=(uint16_t)((s->sr&~4u)|((v&mask)?0u:4u));
+ if(k){
+  uint32_t out=k==1?v^mask:k==2?v&~mask:v|mask;
+  if(e.memory){s->store_addr=e.addr;s->store_size=1;s->store_value=out;}
+  else s->d[r]=out;
+ }
+ s->pc+=2+2*(st+ew);
+ if(m==0)return (k==0?6:k==2?10:8)+4*st;
+ return (k==0?4:8)+n68_src_cost(m,r,8)+4*st;
+}
 static inline unsigned n68_extension_count(uint16_t op,unsigned kind){
  unsigned m=(op>>3)&7,r=op&7,mode=(op>>6)&7,top=op>>12;
+ if(kind==N68_CONTROL){if(op==0x4e75)return 0;if((op&0xff00)==0x6100)return (op&255)==0;return n68_ea_words(m,r,32,1);}
+ if(kind==N68_BIT)return ((op&0xff00)==0x0800)+n68_ea_words(m,r,m==0?32:8,((op>>6)&3)==0);
  if(kind==N68_TRANSFER){
   unsigned w=top==1?8:top==2?32:16;
   return n68_ea_words(m,r,w,1)+n68_ea_words(mode,(op>>9)&7,w,0);

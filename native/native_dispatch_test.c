@@ -126,6 +126,42 @@ int main(void){
   break;
  }
  assert(long_mutation_cases==4);
+ /* Guarded control transfers fall back without a duplicate stack mutation. */
+ unsigned control_guard_cases=0;
+ for(unsigned i=0;i<sizeof fixtures/sizeof fixtures[0];i++){
+  if(fixtures[i].op==0x4e75){
+   pc=fixtures[i].pc;m68k_write_memory_16(pc,0x4e75);
+   for(unsigned k=0;k<2;k++){
+    uint32_t sp=k?0x40001:0x90000;
+    m68k_write_memory_32(sp,0x50000);
+    m68k_set_reg(M68K_REG_SR,0x201f);m68k_set_reg(M68K_REG_SP,sp);
+    m68k_set_reg(M68K_REG_PC,pc);
+    assert(m68k_execute(1)==16);
+    assert(m68k_get_reg(NULL,M68K_REG_PC)==0x50000);
+    assert(m68k_get_reg(NULL,M68K_REG_SP)==sp+4);
+    assert(m68k_get_reg(NULL,M68K_REG_SR)==0x201f);
+    assert(lotus_native_executions()==before);control_guard_cases++;
+   }
+  }else if(fixtures[i].op==0x4e90){ /* JSR (A0), unsafe stack */
+   pc=fixtures[i].pc;m68k_write_memory_16(pc,0x4e90);
+   m68k_set_reg(M68K_REG_SR,0x201f);m68k_set_reg(M68K_REG_SP,0x90004);
+   m68k_set_reg(M68K_REG_A0,0x50000);m68k_set_reg(M68K_REG_PC,pc);
+   assert(m68k_execute(1)==16);
+   assert(m68k_get_reg(NULL,M68K_REG_PC)==0x50000);
+   assert(m68k_get_reg(NULL,M68K_REG_SP)==0x90000);
+   assert(m68k_read_memory_32(0x90000)==pc+2);
+   assert(m68k_get_reg(NULL,M68K_REG_SR)==0x201f);
+   assert(lotus_native_executions()==before);control_guard_cases++;
+  }else if(fixtures[i].op==0x4ed0){ /* JMP (A0), self-loop budget */
+   pc=fixtures[i].pc;m68k_write_memory_16(pc,0x4ed0);
+   m68k_set_reg(M68K_REG_SR,0x201f);m68k_set_reg(M68K_REG_A0,pc);
+   m68k_set_reg(M68K_REG_PC,pc);
+   assert(m68k_execute(1)>0);
+   assert(m68k_get_reg(NULL,M68K_REG_PC)==pc);
+   assert(lotus_native_executions()==before);control_guard_cases++;
+  }
+ }
+ assert(control_guard_cases==4);
  /* A stopped CPU must not dispatch the next instruction. An interrupt
     wakes it and executes its normal vector handler instead. */
  pc=fixtures[0].pc;

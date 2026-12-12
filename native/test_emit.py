@@ -2,7 +2,7 @@
 """Build a synthetic, data-independent instruction fixture for AOT testing."""
 from pathlib import Path
 import sys
-from emit68k import emit, decode, extension_count
+from emit68k import emit, decode, extension_count, ea_words
 ops=[]
 for r in range(8):
     for imm in (0,1,127,128,255):
@@ -141,9 +141,33 @@ for sz in range(3):
     for r in (0,3,7):
         for m,sr,ext in ((2,r,0),(3,r,0),(4,r,0),(5,r,0xfffc),(6,r,0x7004),(7,0,0x200),(7,1,0x40100)):
             ops.append((0x4000|sz<<6|m<<3|sr,ext))
+# Control-flow: guard stack and target; include A7 alias and PC-relative EAs.
+ops.append((0x4e75,0))
+for d in (2,0x7e,0x80,0xfc):ops.append((0x6100|d,0))
+for ext in (0x100,0xfffc):ops.append((0x6100,ext))
+for base in (0x4e80,0x4ec0):
+    for r in range(8):
+        for m,ext in ((2,0),(5,4),(6,0x7004)):
+            ops.append((base|m<<3|r,ext))
+    for r,ext in ((0,0x200),(1,0x40100),(2,0x20),(3,0x7004)):
+        ops.append((base|0x38|r,ext))
+# Immediate/register bits: boundaries, aliases, byte and long targets.
+for k in range(4):
+    for dst in range(8):
+        for src in range(8):ops.append((0x0100|src<<9|k<<6|dst,0))
+        for bit in (0,1,7,8,31,32,255,0xffff):ops.append((0x0800|k<<6|dst,bit))
+    for r in (0,3,7):
+        for m,sr,ext in ((2,r,0),(3,r,0),(4,r,0),(5,r,4),(6,r,0x7004),(7,0,0x200),(7,1,0x40100)):
+            ew=ea_words(m,sr,8,k==0)
+            for src in (0,3,7):ops.append((0x0100|src<<9|k<<6|m<<3|sr,ext))
+            for bit in (0,7,8,31):ops.append((0x0800|k<<6|m<<3|sr,(bit<<(16*ew))|ext))
+for r,ext in ((2,0x20),(3,0x7004)):
+    for bit in (0,7,31):ops.append((0x0838|r,(bit<<16)|ext))
+    for src in (0,3,7):ops.append((0x0138|src<<9|r,ext))
+for src in range(8):ops.append((0x013c|src<<9,0x80a5))
 # Remove duplicates while preserving the original fixture ordering.
 ops=list(dict.fromkeys(ops))
-for invalid in (0x4afc,0x4a3a,0x003c,0x007c,0x023c,0x027c,0x0a3c,0x0a7c,0x0c3a,0x50c0,0x7100,0x4e75,0x6102,0x60fe,0x6001,0xe0c0):
+for invalid in (0x4afc,0x4a3a,0x003c,0x007c,0x023c,0x027c,0x0a3c,0x0a7c,0x0c3a,0x50c0,0x7100,0x6101,0x4ed8,0x083c,0x60fe,0x6001,0xe0c0):
     try: decode(invalid,0)
     except ValueError: pass
     else: raise AssertionError("invalid opcode accepted")

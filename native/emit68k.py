@@ -20,6 +20,14 @@ def extended(op):
     top=op>>12
     sm,sr=(op>>3)&7,op&7
     dm,dr=(op>>6)&7,(op>>9)&7
+    if op==0x4e75:return ("n68_control",0)
+    if op&0xff00==0x6100 and not op&1:return ("n68_control",int((op&255)==0))
+    if op&0xffc0 in (0x4e80,0x4ec0) and (sm in (2,5,6) or sm==7 and sr<=3):
+        return ("n68_control",ea_words(sm,sr,32,True))
+    st=op&0xff00==0x0800
+    k=(op>>6)&3
+    if (st or op&0xf100==0x0100) and sm!=1 and (sm<7 or sr<=1 or not k and (sr<=3 or not st and sr==4)):
+        return ("n68_bit",int(st)+ea_words(sm,sr,32 if sm==0 else 8,not k))
     if op&0xb130==0x9100 and dm&3!=3:return ("n68_extend",0)
     if op&0xff00==0x4000 and dm&3!=3 and sm!=1 and (sm<7 or sr<=1):
         return ("n68_negx",ea_words(sm,sr,8<<(dm&3),False))
@@ -55,6 +63,7 @@ def extension_count(op):
 def decode(op, ext):
     words=extension_count(op)
     if not 0<=ext<(1<<(16*words)):raise ValueError("invalid extension width")
+    if op==0x6100 and ext&1:raise ValueError("odd BSR displacement")
     if op==0x4e71:return "n68_nop(s)"
     if op & 0xF100 == 0x7000:
         return f"n68_moveq(s,{(op>>9)&7},{op&255})"

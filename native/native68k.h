@@ -17,7 +17,7 @@ typedef struct {
 } Native68kState;
 typedef unsigned (*Native68kFn)(Native68kState *);
 enum { N68_NONE,N68_MOVEQ,N68_DBRA,N68_TST,N68_QUICK,
- N68_MOVE,N68_UNARY,N68_ALU,N68_SHIFT,N68_BRANCH,N68_TRANSFER,N68_ADDRESS,N68_EA_ALU,N68_IMMEDIATE,N68_MEM_UNARY,N68_EXTEND,N68_NEGX,N68_NOP,N68_KIND_COUNT };
+ N68_MOVE,N68_UNARY,N68_ALU,N68_SHIFT,N68_BRANCH,N68_TRANSFER,N68_ADDRESS,N68_EA_ALU,N68_IMMEDIATE,N68_MEM_UNARY,N68_EXTEND,N68_NEGX,N68_NOP,N68_CONTROL,N68_BIT,N68_KIND_COUNT };
 enum { N68_CLR,N68_NEG,N68_NOT,N68_SWAP,N68_EXTW,N68_EXTL };
 enum { N68_OR,N68_SUB,N68_CMP,N68_AND,N68_ADD,N68_EOR };
 static inline int n68_move_valid(uint16_t op);
@@ -26,9 +26,13 @@ static inline int n68_ea_alu_valid(uint16_t op);
 static inline int n68_immediate_valid(uint16_t op);
 static inline int n68_mem_unary_valid(uint16_t op);
 static inline int n68_negx_valid(uint16_t op);
+static inline int n68_control_valid(uint16_t op);
+static inline int n68_bit_valid(uint16_t op);
 static inline unsigned n68_extension_count(uint16_t op,unsigned kind);
 static inline unsigned n68_kind(uint16_t op) {
  if(op==0x4e71)return N68_NOP;
+ if(n68_control_valid(op))return N68_CONTROL;
+ if(n68_bit_valid(op))return N68_BIT;
  if((op&0xb130)==0x9100&&((op>>6)&3)!=3)return N68_EXTEND;
  if(n68_negx_valid(op))return N68_NEGX;
  if((op&0xf100)==0x7000)return N68_MOVEQ;
@@ -53,6 +57,7 @@ static inline int n68_has_ext(uint16_t op,unsigned kind){return n68_extension_co
 static inline int n68_words_valid(uint16_t op,unsigned kind,uint64_t ext){
  unsigned words=n68_extension_count(op,kind);
  if(words>4||(words<4&&(ext>>(16*words))))return 0;
+ if(kind==N68_CONTROL&&(op&0xff00)==0x6100&&words&&(ext&1))return 0;
  return (kind!=N68_DBRA&&kind!=N68_BRANCH)||!words||(!(ext&1)&&!(op==0x6000&&ext==0xfffe));
 }
 static inline uint32_t n68_mask(unsigned width){return width==32?UINT32_MAX:((UINT32_C(1)<<width)-1);}

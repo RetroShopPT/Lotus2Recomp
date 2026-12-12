@@ -2,7 +2,7 @@
 
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 
-**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.9 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
+**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.10 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
 ## Current milestone — 12 December 2026
 
@@ -180,3 +180,17 @@ The guarded AOT subset now supports ORI/ANDI/SUBI/ADDI/EORI/CMPI to data registe
 ## Interactive Preview 0.9 Hybrid (local build only)
 
 The guarded AOT subset now implements ADDX/SUBX with registers and guarded predecrement memory operands, NEGX with legal register/memory operands, and NOP. Extend input and cumulative Z behavior, width-correct flags and source-first predecrement order are validated, including aliasing and A7. The synthetic suites passed 9,078 sites x 300 states = 2,723,400 comparisons in each reference and live dispatcher mode, plus nine hardware groups. The private reference run used 45,223,414 native dispatches of 48,274,780 fetched (93.68%), including 3,796,529 extend arithmetic and 2,863,040 NOP dispatches. Shadow mismatches zero; six raster images, complete PCM and channel stats, 3,122 CPU/MMIO checkpoint digest and final RAM SHA-256 match. The generic kit is updated at 1a710aed2b571b5e6802baac7d8e4a5d5d0a7b71. This execution ratio includes NOPs and is not static instruction coverage, project completion or a measured speedup. Stack/control flow, additional instruction families, basic blocks, multiple trajectories and real play validation remain future work.
+
+## Interactive Preview 0.10 Hybrid (local build only)
+
+Guarded RTS/JMP/JSR/BSR and BTST/BCHG/BCLR/BSET extend the native subset.
+10,149 synthetic sites x 300 states passed (3,044,700 each in the semantic
+and dispatcher tests). Four additional unsafe-stack/self-JMP fallbacks
+were verified. On the existing private 3,122-checkpoint reference trace,
+46,144,777 of 48,274,780 fetched opcodes ran natively (95.59%);
+shadow mismatches: zero. All six raster checks, PCM/channel statistics,
+checkpoint digest and final RAM SHA-256 matched the earlier baseline.
+The 2,130,003 remaining interpreter dispatches include 1,665,777 guards
+and 558 site misses. This is coverage of one trace, not completion of the
+game or a measured performance gain. Original media and generated code
+remain private. Previous local previews are retained.
