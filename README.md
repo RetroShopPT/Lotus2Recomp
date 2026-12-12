@@ -2,7 +2,7 @@
 
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 
-**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.7 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
+**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.8 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
 ## Current milestone — 12 December 2026
 
@@ -172,3 +172,7 @@ The guarded one-extension ALU subset adds memory TST and OR/AND/ADD/SUB/CMP from
 ## Interactive Preview 0.7 Hybrid (local build only)
 
 The extension-key representation supports up to four ordered 16-bit words, long immediate operands and absolute-long addressing, including distinct source and destination MOVE/MOVEA extensions. The dispatcher checks the entire opcode span in plain RAM, retains Musashi's real 16/32-bit fetch behavior and falls back on a changed word or unsafe data address. 5,855 synthetic sites × 300 states passed both semantic and live dispatch tests; four independent extension-mutation tests passed. The observer now explicitly skips the initial reset-only invocation instead of comparing reset cycles to an unfetched instruction. On the bounded reference trajectory, 35,847,686 / 48,274,780 instructions used generated ARM64 code (74.26%), zero shadow mismatches, with identical six images, PCM, CPU/MMIO checkpoint digest and final RAM SHA-256. There were 1,627,470 guard fallbacks and 558 live lookup misses. No sustained performance or complete native-port claim.
+
+## Interactive Preview 0.8 Hybrid (local build only)
+
+The guarded AOT subset now supports ORI/ANDI/SUBI/ADDI/EORI/CMPI to data registers and ordinary RAM, additional ADDA/SUBA/CMPA effective-address sources, and memory CLR/NEG/NOT/ADDQ/SUBQ. Special CCR/SR encodings and invalid addressing forms remain interpreted. 8,234 synthetic sites × 300 states passed both semantic and live dispatch tests. The private reference run validated 38,563,845 native dispatches of 48,274,780 fetched (79.88%), zero shadow mismatches, exact six raster samples, PCM, 3,122-checkpoint digest and final RAM SHA-256. Unsupported-opcode counts are an observational private profiling diagnostic, not static coverage. The generic semantics are also maintained in AmigaRecompKit (f254a2783415196391154dd464bfa769bb063779). No measured sustained performance gain or complete native-port claim.

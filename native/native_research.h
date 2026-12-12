@@ -16,6 +16,7 @@ static uint64_t n68_counts[N68_KIND_COUNT],n68_checked_kind[N68_KIND_COUNT];
 typedef struct { uint32_t pc;uint16_t op;uint64_t ext,count; } NativeSite;
 enum { N68_TABLE_SIZE=32768 };
 static NativeSite n68_sites[N68_TABLE_SIZE];
+static uint64_t n68_unsupported[65536];
 static void n68_record(uint32_t pc,uint16_t op,uint64_t ext){
  unsigned k=((pc*2654435761u)^(op*40503u)^(uint32_t)ext^(uint32_t)(ext>>32))&(N68_TABLE_SIZE-1);
  for(unsigned n=0;n<N68_TABLE_SIZE;n++,k=(k+1)&(N68_TABLE_SIZE-1)){
@@ -51,7 +52,12 @@ static void n68_before(const uint8_t *mem,uint32_t pc,unsigned irq){
  if(n68_reset_pending){n68_reset_pending=0;n68_reset_skip++;return;}
  if(pc>=0xfffffc||(pc&1))return;
  uint16_t op=n68_word(mem,pc);unsigned kind=n68_kind(op);
- if(!kind)return;
+ if(!kind){
+#ifndef LOTUS_NATIVE_SHADOW
+  n68_unsupported[op]++;
+#endif
+  return;
+ }
  unsigned words=n68_extension_count(op,kind);
  if(words>4||pc>0x1000000u-2u-2u*words)return;
  uint64_t ext=0;
@@ -100,6 +106,7 @@ int lotus_native_report(void){
  printf("native_reset_skips=%" PRIu64 "\n",n68_reset_skip);
  for(unsigned k=1;k<N68_KIND_COUNT;k++)printf("native_kind %u eligible=%" PRIu64 " checked=%" PRIu64 "\n",k,n68_counts[k],n68_checked_kind[k]);
 #ifndef LOTUS_NATIVE_SHADOW
+ for(unsigned i=0;i<65536;i++)if(n68_unsupported[i])printf("native_unsupported %04x %" PRIu64 "\n",i,n68_unsupported[i]);
  for(unsigned i=0;i<N68_TABLE_SIZE;i++){const NativeSite *s=&n68_sites[i];if(s->count)printf("native_site %06x %04x %016" PRIx64 " %" PRIu64 "\n",s->pc,s->op,s->ext,s->count);}
 #endif
  return n68_mismatch||n68_table_full?1:0;

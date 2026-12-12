@@ -28,7 +28,7 @@ def extended(op):
     if op&0xF038==0x5008 and dm&3 in (1,2):return ("n68_address",0)
     if op&0xF1C0==0x41C0:
         if sm in (2,5,6) or (sm==7 and sr<=3):return ("n68_address",ea_words(sm,sr,32,True))
-    if top in (9,11,13) and dm in (3,7) and sm<=1:return ("n68_address",0)
+    if top in (9,11,13) and dm in (3,7) and (sm<7 or sr<=4):return ("n68_address",ea_words(sm,sr,16 if dm==3 else 32,True))
     if sm>=2:
         if op&0xff00==0x4a00 and dm<=2 and (sm<7 or sr<=1):
             return ("n68_ea_alu",ea_words(sm,sr,8<<dm,False))
@@ -37,6 +37,11 @@ def extended(op):
                 return ("n68_ea_alu",ea_words(sm,sr,8<<dm,True))
             if 4<=dm<=6 and (sm<7 or sr<=1):
                 return ("n68_ea_alu",ea_words(sm,sr,8<<(dm-4),False))
+    sz=dm&3
+    if sz<3 and sm!=1 and (sm<7 or sr<=1) and op&0xff00 in (0,0x200,0x400,0x600,0xa00,0xc00):
+        return ("n68_immediate",(2 if sz==2 else 1)+ea_words(sm,sr,8<<sz,False))
+    if sz<3 and sm>=2 and (sm<7 or sr<=1) and (op&0xff00 in (0x4200,0x4400,0x4600) or top==5):
+        return ("n68_mem_unary",ea_words(sm,sr,8<<sz,False))
     return None
 
 def extension_count(op):

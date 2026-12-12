@@ -26,7 +26,7 @@ static inline int n68_addr_valid(uint16_t op){
  unsigned m=(op>>3)&7,r=op&7,top=op>>12,mode=(op>>6)&7;
  if((op&0xf038)==0x5008&&(mode&3)>=1&&(mode&3)<=2)return 1;
  if((op&0xf1c0)==0x41c0)return m==2||m==5||m==6||(m==7&&(r<=3));
- return (top==9||top==11||top==13)&&(mode==3||mode==7)&&m<=1;
+ return (top==9||top==11||top==13)&&(mode==3||mode==7)&&(m<7||r<=4);
 }
 static inline uint32_t n68_sign16(uint32_t v){return (v&0x8000)?((v&0xffff)|0xffff0000u):(v&0xffff);}
 static inline uint32_t n68_sign8(uint32_t v){return (v&0x80)?((v&255)|0xffffff00u):(v&255);}
@@ -149,16 +149,67 @@ static inline unsigned n68_address(Native68kState *s,uint16_t op,uint32_t ext){
   s->a[dr]=e.addr;s->pc+=2+2*ew;
   return m==2?4:(m==6||(m==7&&(r==1||r==3)))?12:8;
  }
- unsigned w=mode==3?16:32;
- uint32_t v=m?s->a[r]:s->d[r];
+ unsigned w=mode==3?16:32,ew=n68_ea_words(m,r,w,1);
+ N68EA e=n68_plan_ea(s,m,r,w,ext);
+ if(!n68_allowed(s,e,w)||!n68_fetch(s,ext,ew))return 0;
+ uint32_t v=m==0?s->d[r]:m==1?s->a[r]:e.memory?s->read(s->ctx,e.addr,w/8):ext;
  if(w==16)v=n68_sign16(v);
  uint32_t a=s->a[dr],out=top==13?a+v:a-v;
  if(top==11){
   unsigned f=(a<v?1u:0u)|(((a^v)&(a^out)&0x80000000u)?2u:0u);
   s->sr=(uint16_t)((s->sr&~15u)|f|n68_nz(out,32));
  }else s->a[dr]=out;
- s->pc+=2;
- return top==11||w==32?6:8;
+ s->pc+=2+2*ew;
+ if(m==7&&r==4)return (top==11?10:14)+(w==32?(top==11?4:2):0);
+ return (top==11||w==32?6:8)+n68_src_cost(m,r,w);
+}
+/* Immediate arithmetic and logical instructions, excluding CCR/SR special
+ * encodings. Fetch the immediate before the destination extensions and
+ * stage a single ordinary-RAM write; CMPI is read-only. */
+static inline int n68_immediate_valid(uint16_t op){
+ unsigned base=op&0xff00,m=(op>>3)&7,r=op&7,sz=(op>>6)&3;
+ return (base==0||base==0x200||base==0x400||base==0x600||base==0xa00||base==0xc00)
+   &&sz<3&&m!=1&&(m<7||r<=1);
+}
+static inline unsigned n68_immediate(Native68kState *s,uint16_t op,uint64_t ext){
+ if(!n68_immediate_valid(op))return 0;
+ unsigned base=op&0xff00,m=(op>>3)&7,r=op&7,w=8u<<((op>>6)&3);
+ unsigned iw=w==32?2:1,dw=n68_ea_words(m,r,w,0);
+ uint32_t imm=n68_ext_part(ext,iw,dw),de=n68_ext_part(ext,dw,0);
+ N68EA e=n68_plan_ea(s,m,r,w,de);
+ if(!n68_allowed(s,e,w)||!n68_fetch(s,imm,iw)||!n68_fetch(s,de,dw))return 0;
+ uint32_t v=e.memory?s->read(s->ctx,e.addr,w/8):s->d[r];
+ unsigned kind=base==0?N68_OR:base==0x200?N68_AND:base==0x400?N68_SUB:base==0x600?N68_ADD:base==0xa00?N68_EOR:N68_CMP;
+ uint32_t out=n68_alu_value(s,v,imm,w,kind);
+ if(kind!=N68_CMP){
+  if(e.memory){s->store_size=w/8;s->store_addr=e.addr;s->store_value=out;}
+  else s->d[r]=(s->d[r]&~n68_mask(w))|out;
+ }
+ s->pc+=2+2*(iw+dw);
+ if(m==0)return w==32?(kind==N68_CMP||kind==N68_AND?14:16):8;
+ return (kind==N68_CMP?(w==32?12:8):(w==32?20:12))+n68_src_cost(m,r,w);
+}
+/* Pinned Musashi CLR performs a write without a data read; NEG, NOT and
+ * quick arithmetic read-modify-write ordinary RAM once. */
+static inline int n68_mem_unary_valid(uint16_t op){
+ unsigned base=op&0xff00,m=(op>>3)&7,r=op&7,sz=(op>>6)&3;
+ return sz<3&&m>=2&&(m<7||r<=1)&&
+  (base==0x4200||base==0x4400||base==0x4600||(op>>12)==5);
+}
+static inline unsigned n68_mem_unary(Native68kState *s,uint16_t op,uint32_t ext){
+ if(!n68_mem_unary_valid(op))return 0;
+ unsigned base=op&0xff00,m=(op>>3)&7,r=op&7,w=8u<<((op>>6)&3);
+ unsigned ew=n68_ea_words(m,r,w,0);
+ N68EA e=n68_plan_ea(s,m,r,w,ext);
+ if(!n68_allowed(s,e,w)||!n68_fetch(s,ext,ew))return 0;
+ uint32_t out=0,v=base==0x4200?0:s->read(s->ctx,e.addr,w/8);
+ if(base==0x4200)s->sr=(uint16_t)((s->sr&~15u)|4u);
+ else if(base==0x4400)out=n68_alu_value(s,0,v,w,N68_SUB);
+ else if(base==0x4600)out=n68_alu_value(s,v,n68_mask(w),w,N68_EOR);
+ else {unsigned imm=(op>>9)&7;out=n68_alu_value(s,v,imm?imm:8,w,op&0x100?N68_SUB:N68_ADD);}
+ s->store_size=w/8;s->store_addr=e.addr;s->store_value=out;
+ s->pc+=2+2*ew;
+ return (w==32?12:8)+n68_src_cost(m,r,w);
 }
 static inline unsigned n68_extension_count(uint16_t op,unsigned kind){
  unsigned m=(op>>3)&7,r=op&7,mode=(op>>6)&7,top=op>>12;
@@ -167,7 +218,12 @@ static inline unsigned n68_extension_count(uint16_t op,unsigned kind){
   return n68_ea_words(m,r,w,1)+n68_ea_words(mode,(op>>9)&7,w,0);
  }
  if(kind==N68_EA_ALU)return n68_ea_words(m,r,8u<<(mode&3),mode<=2&&(op&0xff00)!=0x4a00);
- if(kind==N68_ADDRESS)return (op&0xf1c0)==0x41c0?n68_ea_words(m,r,32,1):0;
+ if(kind==N68_ADDRESS){
+  if((op&0xf1c0)==0x41c0)return n68_ea_words(m,r,32,1);
+  if(top==9||top==11||top==13)return n68_ea_words(m,r,mode==3?16:32,1);
+ }
+ if(kind==N68_IMMEDIATE){unsigned w=8u<<(mode&3);return (w==32?2:1)+n68_ea_words(m,r,w,0);}
+ if(kind==N68_MEM_UNARY)return n68_ea_words(m,r,8u<<(mode&3),0);
  return kind==N68_DBRA||(kind==N68_BRANCH&&(op&255)==0);
 }
 #endif

@@ -104,9 +104,32 @@ for sz in range(3):
             if sz==2:
                 for value in (0,1,0x80000000,0x89abcdef,0xffffffff):
                     ops.append((top<<12|d<<9|sz<<6|0x3c,value))
+# Immediate ALU and memory unary/quick arithmetic, with A7, aliasing,
+# distinct immediate and EA extensions, signed displacement, edge values.
+for sz in range(3):
+    vals=(0,1,0x80a5,0xffff) if sz<2 else (0,1,0x80000000,0x89abcdef,0xffffffff)
+    for r in (0,3,7):
+        for m,sr,words in ((0,r,[]),(2,r,[]),(3,r,[]),(4,r,[]),(5,r,[0xfffc]),(6,r,[0x7004]),(7,0,[0x200]),(7,1,[4,0x110])):
+            ext=0
+            for word in words:ext=(ext<<16)|word
+            for base in (0,0x200,0x400,0x600,0xa00,0xc00):
+                for val in vals:
+                    ops.append((base|sz<<6|m<<3|sr,(val<<(16*len(words)))|ext))
+            if m>=2:
+                for base in (0x4200,0x4400,0x4600):
+                    ops.append((base|sz<<6|m<<3|sr,ext))
+                for imm in (0,1,7):
+                    for sub in (0,1):
+                        ops.append((0x5000|imm<<9|sub<<8|sz<<6|m<<3|sr,ext))
+for top in (9,11,13):
+    for sz in (1,2):
+        for r in (0,3,7):
+            for d in (0,3,7):
+                for m,sr,ext in ((2,r,0),(3,r,0),(4,r,0),(5,r,0xfffc),(6,r,0x7004),(7,0,0x200),(7,1,0x40100),(7,2,0x20),(7,3,0x7004),(7,4,0x80a5 if sz==1 else 0x89abcdef)):
+                    ops.append((top<<12|d<<9|(3 if sz==1 else 7)<<6|m<<3|sr,ext))
 # Remove duplicates while preserving the original fixture ordering.
 ops=list(dict.fromkeys(ops))
-for invalid in (0x4afc,0x4a3a,0x50c0,0x7100,0x4e75,0x6102,0x60fe,0x6001,0xe0c0):
+for invalid in (0x4afc,0x4a3a,0x003c,0x007c,0x023c,0x027c,0x0a3c,0x0a7c,0x0c3a,0x50c0,0x7100,0x4e75,0x6102,0x60fe,0x6001,0xe0c0):
     try: decode(invalid,0)
     except ValueError: pass
     else: raise AssertionError("invalid opcode accepted")
