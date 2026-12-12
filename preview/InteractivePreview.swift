@@ -135,22 +135,27 @@ final class GameView:MTKView {
 struct FramePacket {
     var status=LotusPreviewStatus()
     var rgba:Data?
+    var pcm:[Int16]=[]
+    var audioStatus=LotusAudioStatus()
+    var epoch:UInt64=0
     var error:String?
 }
 final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDelegate {
     private let worker=DispatchQueue(label:"lotus.preview.engine",qos:.userInitiated)
-    private let presenter:Presenter,smoke:Bool,initialPath:String?
+    private let presenter:Presenter,smoke:Bool,audioSmoke:Bool,initialPath:String?
+    private var audio:HostPCMOutput?,audioError:String?
+    private var epoch:UInt64=0,lastStepTime:Double=0,smokePaused=false
     private var window:NSWindow!, game:GameView!, statusLabel:NSTextField!, timer:Timer?
     private var busy=false,paused=false,ready=false,closing=false
     private var status=LotusPreviewStatus()
     private var draws=0,renderErrors=0
-    init(presenter:Presenter,path:String?,smoke:Bool){self.presenter=presenter;initialPath=path;self.smoke=smoke}
+    init(presenter:Presenter,path:String?,smoke:Bool,audioSmoke:Bool){self.presenter=presenter;initialPath=path;self.smoke=smoke;self.audioSmoke=audioSmoke}
     func applicationDidFinishLaunching(_ notification:Notification) {
         let root=NSView()
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:960,height:680),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
-        window.title="Ultimate Lotus 2 — Interactive Preview 0.1"
+        window.title="Ultimate Lotus 2 — Interactive Preview 0.2"
         window.minSize=NSSize(width:640,height:440);window.center();window.delegate=self
-        let header=NSTextField(labelWithString:"ULTIMATE LOTUS 2   /   INTERACTIVE PREVIEW 0.1")
+        let header=NSTextField(labelWithString:"ULTIMATE LOTUS 2   /   INTERACTIVE PREVIEW 0.2")
         header.font=NSFont.monospacedSystemFont(ofSize:14,weight:.semibold)
         statusLabel=NSTextField(labelWithString:"A carregar o motor de investigação…")
         statusLabel.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
@@ -183,34 +188,56 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private func open(_ path:String) {
         worker.async { [weak self] in
             let code=path.withCString{lotus_preview_open($0)}
+            let pcmEnabled=code==0 ? lotus_preview_audio_enable() != 0:false
             DispatchQueue.main.async {
                 guard let self=self,!self.closing else{return}
                 if code != 0 {
                     self.statusLabel.stringValue=code==2 ? "ADF não suportado: hash diferente da versão CPY de referência." : "Não foi possível abrir o ADF (erro \(code))."
-                    if self.smoke {exit(2)}
+                    if self.smoke || self.audioSmoke {exit(2)}
                     return
                 }
+                if !self.smoke {
+                    do {
+                        guard pcmEnabled else {throw PCMOutputError.format}
+                        self.audio=try HostPCMOutput(muted:self.audioSmoke)
+                    } catch {self.audioError=String(describing:error);if self.audioSmoke {print("AUDIO_INIT_FAIL \(error)");exit(5)}}
+                }
                 self.ready=true
-                self.timer=Timer.scheduledTimer(withTimeInterval:self.smoke ? 0.005:0.020,repeats:true){[weak self] _ in self?.tick()}
+                self.timer=Timer.scheduledTimer(withTimeInterval:0.005,repeats:true){[weak self] _ in self?.tick()}
             }
         }
     }
     private func togglePause() {
-        paused.toggle();game.pressed.removeAll()
-        if paused {statusLabel.stringValue="PAUSA — Esc para continuar"}
+        paused.toggle();epoch &+= 1;game.pressed.removeAll()
+        if paused {audio?.suspend();statusLabel.stringValue="PAUSA — Esc para continuar"}
+        else {audio?.resume();lastStepTime=0}
     }
     private func tick() {
         guard ready,!closing,!paused,!busy else{return}
+        if let a=audio,!a.running {
+            a.shutdown();audio=nil;audioError="Dispositivo de áudio interrompido"
+            if audioSmoke {exit(5)}
+        }
+        if let a=audio {
+            guard a.budget.pending<HostPCMOutput.target else{return}
+        } else if !smoke {
+            let now=ProcessInfo.processInfo.systemUptime
+            guard now-lastStepTime>=0.0195 else{return}
+            lastStepTime=now
+        }
         busy=true
+        let packetEpoch=epoch
         let pads=GCController.controllers()
         let p2=Controls.combine(game.keyboard,pads.first.map(Controls.controller) ?? 0)
         let p1=pads.count>1 ? Controls.controller(pads[1]):0
-        let automated=smoke
+        let automated=smoke||audioSmoke
+        let accelerated=smoke
         worker.async { [weak self] in
             var packet=FramePacket()
+            packet.epoch=packetEpoch
             lotus_preview_status(&packet.status)
             // GUI smoke mode alone accelerates the already validated scripted intro.
-            for _ in 0..<(automated ? 8:1) {
+            for _ in 0..<(accelerated ? 8:1) {
                 var in2=p2
                 if automated {
                     let s=packet.status,f=s.frame
@@ -225,6 +252,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             var data=Data(count:rgbaBytes)
             let copied=data.withUnsafeMutableBytes{lotus_preview_copy_rgba($0.bindMemory(to:UInt8.self).baseAddress,rgbaBytes)}
             if copied != 0 {packet.rgba=data}
+            var temp=[Int16](repeating:0,count:4096*2)
+            while true {
+                let n=temp.withUnsafeMutableBufferPointer{lotus_preview_audio_drain($0.baseAddress,4096)}
+                if n==0 {break}
+                // The accelerated smoke test discards PCM and never starts the device.
+                if !accelerated {packet.pcm.append(contentsOf:temp.prefix(n*2))}
+            }
+            lotus_preview_audio_status(&packet.audioStatus)
             DispatchQueue.main.async {self?.accept(packet)}
         }
     }
@@ -233,12 +268,32 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         guard !closing else{return}
         status=packet.status
         if let err=packet.error {
-            paused=true;statusLabel.stringValue="Motor interrompido: \(err)"
-            if smoke {print("GUI fault: \(err)");exit(3)}
+            paused=true;audio?.suspend();statusLabel.stringValue="Motor interrompido: \(err)"
+            if smoke || audioSmoke {print("GUI fault: \(err)");exit(3)}
             return
         }
         if let rgba=packet.rgba {presenter.upload(rgba);game.draw()}
-        statusLabel.stringValue="PAL experimental  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  comandos \(GCController.controllers().count)  •  sem áudio"
+        if paused || packet.epoch != epoch {return}
+        if let a=audio {
+            do {try a.enqueue(packet.pcm)}
+            catch {a.shutdown();audio=nil;audioError=String(describing:error);if audioSmoke {exit(5)}}
+        }
+        let sound=audio.map{"Paula 48 kHz • fila \($0.budget.pending)"} ?? (audioError==nil ? "sem áudio":"áudio indisponível")
+        statusLabel.stringValue="PAL experimental  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  comandos \(GCController.controllers().count)  •  \(sound)"
+        if audioSmoke && status.frame>=800 && !smokePaused {
+            smokePaused=true;togglePause()
+            precondition(audio?.budget.pending==0)
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.12){[weak self] in self?.togglePause()}
+            return
+        }
+        if audioSmoke && status.frame>=1120 {
+            guard let a=audio else{exit(5)}
+            let q=a.budget
+            print("AUDIO_GUI_SMOKE frame=\(status.frame) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) coreDrops=\(packet.audioStatus.dropped_frames) scheduled=\(q.scheduled) completed=\(q.completed) peak=\(q.peak) rejected=\(q.rejected) flushed=\(q.flushed) pause=\(smokePaused)")
+            fflush(stdout)
+            let ok=draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && q.completed>0 && q.rejected==0 && q.peak<=q.limit && smokePaused
+            a.shutdown();exit(ok ? 0:6)
+        }
         if smoke && status.frame>=1120 {
             print("GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt)")
             fflush(stdout)
@@ -252,18 +307,24 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll()}
-    func windowWillClose(_ notification:Notification) {closing=true;timer?.invalidate();NSApp.terminate(nil)}
+    func windowWillClose(_ notification:Notification) {closing=true;timer?.invalidate();audio?.shutdown();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }
-let args=CommandLine.arguments
-do {
-    if args.contains("--input-test"){Controls.selfTest();exit(0)}
-    let presenter=try Presenter()
-    if args.contains("--metal-test"){try presenter.selfTest();exit(0)}
-    let smoke=args.contains("--smoke-test")
-    let path=args.dropFirst().first{!$0.hasPrefix("--")}
-    let app=NSApplication.shared;app.setActivationPolicy(.regular)
-    let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke)
-    app.delegate=delegate
-    app.run()
-} catch {fputs("Preview failed: \(error)\n",stderr);exit(1)}
+@main struct PreviewMain {
+    static func main() {
+        let args=CommandLine.arguments
+        do {
+            if args.contains("--input-test"){Controls.selfTest();exit(0)}
+            if args.contains("--audio-test"){try HostPCMOutput.selfTest();exit(0)}
+            let presenter=try Presenter()
+            if args.contains("--metal-test"){try presenter.selfTest();exit(0)}
+            let smoke=args.contains("--smoke-test")
+            let audioSmoke=args.contains("--audio-smoke-test")
+            let path=args.dropFirst().first{!$0.hasPrefix("--")}
+            let app=NSApplication.shared;app.setActivationPolicy(.regular)
+            let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke)
+            app.delegate=delegate
+            app.run()
+        } catch {fputs("Preview failed: \(error)\n",stderr);exit(1)}
+    }
+}

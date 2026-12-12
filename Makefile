@@ -34,14 +34,15 @@ $(BUILD)/lotus_preview.o: preview/lotus_preview.c preview/lotus_preview.h $(HEAD
 	$(CC) $(CFLAGS) -Werror -I "$(SRC)" -I "$(MUSASHI)" -I preview -c $< -o $@
 $(BUILD)/preview_core_test: preview/preview_core_test.c preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
-$(BUILD)/InteractivePreview: preview/InteractivePreview.swift preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
-	$(SWIFTC) -swift-version 5 -O -import-objc-header preview/lotus_preview.h -framework Cocoa -framework Metal -framework MetalKit -framework GameController $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
+$(BUILD)/InteractivePreview: preview/InteractivePreview.swift preview/HostPCMOutput.swift preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
+	$(SWIFTC) -swift-version 5 -O -import-objc-header preview/lotus_preview.h -framework Cocoa -framework Metal -framework MetalKit -framework GameController -framework AVFoundation $< preview/HostPCMOutput.swift $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
 preview: $(BUILD)/InteractivePreview $(BUILD)/preview_core_test
 preview-check: preview
 	$(BUILD)/InteractivePreview --input-test
 	$(BUILD)/InteractivePreview --metal-test
+	$(BUILD)/InteractivePreview --audio-test
 preview-app: preview
-	preview/package-app.sh "$(BUILD)/InteractivePreview" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview.app"
+	preview/package-app.sh "$(BUILD)/InteractivePreview" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.2.app"
 
 $(BUILD)/preview_audio_test: preview/preview_audio_test.c preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@

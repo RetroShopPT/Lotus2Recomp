@@ -109,3 +109,15 @@ build/preview_audio_test /path/to/private/reference.adf /path/to/private/raster-
 ```
 
 The generic OCS, input, Paula and Metal components are also maintained as a separate reusable kit. Game-specific loaders, scripts and original data remain separate.
+
+### Interactive Preview 0.2
+
+The new separately packaged preview enables experimental Paula PCM playback via AVAudioEngine. Bounded queue, prefill and pause/flush prevent unbounded buffering; the producer follows audio queue demand. Tests: 4,096 synthetic offline stereo frames, queue tests and muted real-output GUI smoke (1,120 presentations, no Metal errors, no PCM ring drops or queue rejections). Audio quality and exact synchronization are not verified; CPU still interpreted. The prior 0.1 app is preserved. Build with build/InteractivePreview --input-test
+PASS: keyboard map, joystick thresholds, diagonal, Fire and opposite-direction neutralization
+build/InteractivePreview --metal-test
+PASS: Metal presentation on Apple M1 Pro, 307200 BGRA pixels, nearest sampling and letterbox
+build/InteractivePreview --audio-test
+PASS: bounded PCM queue, backpressure, flush and stale callback epochs
+PASS: AVAudioEngine offline 4096 stereo frames, 4096 nonzero, channel ratio preserved, max error 0.0
+preview/package-app.sh "build/InteractivePreview" "build/Ultimate Lotus 2 — Interactive Preview 0.2.app"
+build/Ultimate Lotus 2 — Interactive Preview 0.2.app/Contents/Info.plist: OK. Normal app launch uses the existing reference ADF picker. Muted test: . Shared audio source checkpoint: AmigaRecompKit .
