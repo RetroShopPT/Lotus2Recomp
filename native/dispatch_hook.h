@@ -20,7 +20,7 @@ static int n68d_enabled=1;
 /* Configure on the CPU worker before boot; no live frontend mode switch. */
 void lotus_native_set_enabled(int enabled){n68d_enabled=!!enabled;}
 static uint64_t n68d_guard_op[65536],n68d_unsupported_op[65536];
-static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_kinds[N68_KIND_COUNT];
+static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_bus,n68d_kinds[N68_KIND_COUNT];
 static inline int n68d_plain_ram(uint32_t pc,unsigned words){
  /* Entire opcode and its extensions must remain in one plain-RAM window. */
  unsigned n=2+2*words;
@@ -29,6 +29,19 @@ static inline int n68d_plain_ram(uint32_t pc,unsigned words){
 static int n68d_data_allow(void *ctx,uint32_t a,unsigned n){
  (void)ctx;
  return n&&n<=4&&((a<=0x80000u-n)||(a>=0x200000u&&a<=0x280000u-n));
+}
+/* This adapter models custom registers via the existing memory callbacks.
+ * No general expansion of plain RAM; no CIA, instruction, stack or RMW MMIO.
+ * The pinned configuration disables bus/address exceptions and FC callbacks.
+ * The Lotus callbacks do not inspect or mutate CPU registers. */
+static int n68d_move_bus_allow(void *ctx,uint32_t a,unsigned n,int write){
+ (void)ctx;(void)write;
+#ifndef LOTUS_NATIVE_SYNTHETIC
+ return (n==2||n==4)&&!(a&1)&&a>=0xdff000u&&a<=0xdff200u-n;
+#else
+ /* Synthetic dispatch tests continue using plain-RAM policy. */
+ (void)a;(void)n;return 0;
+#endif
 }
 static uint32_t n68d_data_read(void *ctx,uint32_t a,unsigned n){
  (void)ctx;
@@ -64,6 +77,7 @@ static int n68_dispatch_after_fetch(void){
  if(kind==N68_TRANSFER||kind==N68_ADDRESS||kind==N68_EA_ALU||kind==N68_IMMEDIATE||kind==N68_MEM_UNARY||kind==N68_NEGX||kind==N68_CONTROL||kind==N68_BIT||kind==N68_MUL||kind==N68_MEM_SHIFT||kind==N68_CCR||kind==N68_MOVEM||kind==N68_DIV||kind==N68_EXG||kind==N68_CMPM||kind==N68_SCC||kind==N68_RTE||kind==N68_AN_ALU||(kind==N68_EXTEND&&(op&8))){
   for(unsigned i=0;i<8;i++)s.a[i]=REG_A[i];
   s.allow=n68d_data_allow;s.read=n68d_data_read;s.fetch=n68d_fetch;
+  if(kind==N68_TRANSFER)s.allow_move_bus=n68d_move_bus_allow;
  }
  unsigned cycles=fn(&s);
  if(!cycles){REG_PC=pc+2;n68d_guard++;n68d_guard_op[op]++;return 0;}
@@ -95,13 +109,14 @@ static int n68_dispatch_after_fetch(void){
  if(kind==N68_RTE){m68ki_set_sr(s.sr);CPU_INSTR_MODE=INSTRUCTION_YES;CPU_RUN_MODE=RUN_MODE_NORMAL;}
  else if(kind!=N68_DBRA&&kind!=N68_BRANCH&&kind!=N68_NOP&&kind!=N68_CONTROL&&kind!=N68_MOVEM&&kind!=N68_EXG&&kind!=N68_SCC)m68ki_set_ccr(s.sr);
  USE_CYCLES(cycles);
- n68d_native++;n68d_kinds[kind]++;
+ n68d_native++;n68d_kinds[kind]++;n68d_bus+=s.used_move_bus;
  return 1;
 }
 uint64_t lotus_native_executions(void){return n68d_native;}
 uint64_t lotus_native_fetched(void){return n68d_seen;}
 int lotus_dispatch_report(void){
  printf("dispatch seen=%" PRIu64 " native=%" PRIu64 " interpreted=%" PRIu64 " guard=%" PRIu64 " misses=%" PRIu64 "\n",n68d_seen,n68d_native,n68d_seen-n68d_native,n68d_guard,n68d_miss);
+ printf("dispatch_bus_moves=%" PRIu64 "\n",n68d_bus);
  for(unsigned i=1;i<N68_KIND_COUNT;i++)printf("dispatch_kind %u native=%" PRIu64 "\n",i,n68d_kinds[i]);
  for(unsigned i=0;i<65536;i++){if(n68d_guard_op[i])printf("dispatch_guard_op %04x %" PRIu64 "\n",i,n68d_guard_op[i]);if(n68d_unsupported_op[i])printf("dispatch_unsupported_op %04x %" PRIu64 "\n",i,n68d_unsupported_op[i]);}
  return n68d_seen&&(n68d_enabled?n68d_native>0:n68d_native==0)?0:1;

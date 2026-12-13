@@ -16,6 +16,12 @@ typedef struct {
  int (*allow)(void *,uint32_t,unsigned);
  uint32_t (*read)(void *,uint32_t,unsigned);
  int (*fetch)(void *,uint32_t,unsigned);
+ /* Optional host-specific permission for ordered MOVE data-bus access.
+    This is not a general RAM permission or an instruction-fetch permission.
+    Callback must be pure; host bus operations must not fault or modify
+    CPU state. Only the transfer implementation uses this permission. */
+ int (*allow_move_bus)(void *,uint32_t,unsigned,int);
+ unsigned used_move_bus;
 } Native68kState;
 typedef unsigned (*Native68kFn)(Native68kState *);
 enum { N68_NONE,N68_MOVEQ,N68_DBRA,N68_TST,N68_QUICK,

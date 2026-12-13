@@ -273,3 +273,36 @@ guards just to increase dispatch coverage. Next: explicitly modeled bus
 operations, exception paths, reusable basic blocks and controlled timing
 benchmarks. No performance improvement or native-only claim.
 Menus and the NeoGeo CRT profiles remain unchanged from 0.12.
+
+## Interactive Preview 0.14 Hybrid — guarded custom-chip MOVE transfers
+
+The generic MOVE semantic now accepts an explicit, optional data-bus
+permission separate from the ordinary RAM guard. The Lotus adapter
+permits aligned word/long transfers wholly within the modeled custom
+register window. Both operands are preflighted; two device operands,
+a device read with a remaining destination extension fetch, unaligned
+accesses, CIA and other mappings remain rejected. Writes are staged and
+committed via the original bus callbacks. RMW, stack, control and
+instruction fetch permissions are unchanged. The shadow model remains
+plain-RAM-only; MMIO is qualified by live comparison, not by reading raw
+memory in shadow mode. Shared code: AmigaRecompKit
+02eaf98562b5fb1385b106cc1a6f6a2961c2726b.
+
+Independent preflight/staging tests, 589,824 decoder audit cases and
+3,824,787 reference comparisons passed. On the existing private trace,
+Hybrid dispatched 48,160,597/48,274,780 native (99.76%), including
+1,627,456 permitted bus MOVE executions. 114,183 interpreted:
+110,908 guards, 3,273 misses and two unsupported TRAP instructions.
+Both CPU engines matched all prior reference diagnostics and the new
+ordered custom word-bus digest: 2,009,931 events, hash 224a632fbd274726.
+Six raster checks, PCM/channel counts, 3,122 CPU/MMIO checkpoint digest
+and final RAM SHA-256 are identical. This is coverage of one trace,
+not a native-only or complete game claim.
+
+Exploratory paired timing of the instrumented regression binary, with
+the user's separate 0.13 GUI running, low process priority and one run
+per mode: 18.14 s Musashi, 17.29 s Hybrid (wall clock); user CPU time
+10.30/11.34 s. This is not a controlled benchmark or sustained speedup.
+The 0.13 application was left running undisturbed for manual testing.
+Next: guarded bit operations, RTE interrupt handling and native basic
+blocks with controlled benchmarks and broader trajectories.

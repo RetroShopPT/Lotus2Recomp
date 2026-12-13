@@ -109,8 +109,14 @@ preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
 	$(BUILD)/InteractivePreviewHybrid --audio-test
 	$(BUILD)/InteractivePreviewHybrid --hid-test
 preview-hybrid-app: $(BUILD)/InteractivePreviewHybrid
-	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.13 Hybrid.app" preview/Info-Hybrid.plist
+	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.14 Hybrid.app" preview/Info-Hybrid.plist
 
 .PHONY: native-decode-check
 native-decode-check:
 	$(PYTHON) native/decode_audit.py
+
+.PHONY: native-move-bus-check
+$(BUILD)/move_bus_test: native/move_bus_test.c native/native68k.h native/native_ea.h | $(BUILD)
+	$(CC) $(CFLAGS) -Werror -I native $< -o $@
+native-move-bus-check: $(BUILD)/move_bus_test
+	$(BUILD)/move_bus_test

@@ -121,10 +121,22 @@ static inline unsigned n68_transfer(Native68kState *s,uint16_t op,uint64_t ext){
  N68EA src=n68_plan_ea(s,sm,sr,w,se);
  uint32_t value=sm==0?s->d[sr]:sm==1?s->a[sr]:se;
  N68EA dst=n68_plan_ea(s,dm,dr,w,de);
- if(!n68_allowed(s,src,w)||!n68_allowed(s,dst,w))return 0;
+ /* A side-effecting source may be read only after every possible
+  * rejection has been resolved. Restrict this path to destinations with
+  * no extension fetch remaining, and never permit two bus operands.
+  * Ordinary RAM semantics and all other instruction families are unchanged. */
+ int src_ram=n68_allowed(s,src,w),dst_ram=n68_allowed(s,dst,w);
+ int src_bus=!src_ram&&src.memory&&s->read&&s->allow_move_bus&&
+             (w==8||!(src.addr&1))&&!dw&&dst_ram&&
+             s->allow_move_bus(s->ctx,src.addr,w/8,0);
+ int dst_bus=!dst_ram&&dst.memory&&s->allow_move_bus&&
+             (w==8||!(dst.addr&1))&&src_ram&&
+             s->allow_move_bus(s->ctx,dst.addr,w/8,1);
+ if((!src_ram&&!src_bus)||(!dst_ram&&!dst_bus))return 0;
  if(!n68_fetch(s,se,sw))return 0;
  if(src.memory)value=s->read(s->ctx,src.addr,w/8);
  if(!n68_fetch(s,de,dw))return 0;
+ s->used_move_bus=(unsigned)(src_bus||dst_bus);
  uint32_t mask=n68_mask(w);value&=mask;
  if(dm==1)s->a[dr]=w==16?n68_sign16(value):value;
  else{
