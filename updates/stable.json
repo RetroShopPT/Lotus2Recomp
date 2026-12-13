@@ -1,1 +1,1 @@
-{"schema":1,"channel":"hybrid","version":"0.25","notes":"NTSC Enhanced experimental profile: PAL-accurate engine, 60 Hz presentation target and optional motion-compensated Metal rendering."}
+{"schema":1,"channel":"hybrid","version":"0.26","notes":"CRT Shadow Mask Collection: eight procedural masks plus Original/Off, visual gallery, live intensity, physical-pixel pitch, brightness compensation and NTSC Enhanced."}

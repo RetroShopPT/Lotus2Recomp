@@ -36,7 +36,7 @@ enum AmigaVideoStandard:String,Codable,CaseIterable {
     var frameCycles:Double {self == .ntsc ? 119210:141648}
     var interval:Double {frameCycles/cpuHz}
 }
-enum ConfigurationError:Error {case conflictingEngines,unknownEngine,unavailableEngine,conflictingTiming,invalidFPS}
+enum ConfigurationError:Error {case conflictingEngines,unknownEngine,unavailableEngine,conflictingTiming,invalidFPS,invalidMask}
 // Measured successful rendering and emulated field rates, not a claimed
 // display scanout rate or a count of unique animation frames.
 struct AmigaFPSMeter {
@@ -83,6 +83,14 @@ struct AmigaGameConfiguration: Codable, Equatable {
     var enhancedNTSC:Bool?
     var presentationFPS:Int?
     var showFPS:Bool?
+    var shadowMask:Int?
+    var maskStrength:Double?
+    var maskPitch:Int?
+    var maskCompensation:Bool?
+    var selectedMask:CRTMask {CRTMask(rawValue:shadowMask ?? 0) ?? .original}
+    var shadowStrength:Double {let v=maskStrength ?? 0.55;return v.isFinite ? min(1,max(0,v)):0.55}
+    var shadowPitch:Int {(0...3).contains(maskPitch ?? 0) ? (maskPitch ?? 0):0}
+    var shadowCompensation:Bool {maskCompensation ?? true}
     static let frameRates=[0,50,60,90,120]
     static let frameRateTitles=["Auto — Display Refresh","50 FPS","60 FPS","90 FPS","120 FPS"]
     var video:AmigaVideoStandard {enhancedNTSC==true ? .enhanced:(videoStandard ?? .pal)}
@@ -105,6 +113,9 @@ struct AmigaGameConfiguration: Codable, Equatable {
         volume=volume.isFinite ? min(1,max(0,volume)):0.35
         fireButton=min(4,max(0,fireButton))
         if let n=presentationFPS,!Self.frameRates.contains(n){presentationFPS=nil}
+        if let n=shadowMask,CRTMask(rawValue:n)==nil{shadowMask=nil}
+        if maskStrength != nil{maskStrength=shadowStrength}
+        if let p=maskPitch,!(0...3).contains(p){maskPitch=nil}
     }
     static func load(_ defaults:UserDefaults)->Self {
         guard let data=defaults.data(forKey:"AmigaGameConfiguration.v1"),
@@ -153,6 +164,13 @@ struct AmigaGameConfiguration: Codable, Equatable {
         enhanced.smoothMotion=false;precondition(!enhanced.motionEnabled)
         enhanced.presentationFPS=120;precondition(enhanced.preferredFPS(screenMaximum:120)==120)
         enhanced.selectVideo(.ntsc);precondition(enhanced.video == .ntsc && enhanced.enhancedNTSC==nil)
+        var masks=Self();precondition(masks.selectedMask == .original && masks.shadowPitch==0 && masks.shadowStrength==0.55 && masks.shadowCompensation)
+        masks.shadowMask=CRTMask.delta.rawValue;masks.maskStrength=0.8;masks.maskPitch=2;masks.maskCompensation=false
+        masks.save(d);let maskReload=load(d)
+        precondition(maskReload.selectedMask == .delta && maskReload.shadowStrength==0.8 && maskReload.shadowPitch==2 && !maskReload.shadowCompensation)
+        masks.shadowMask=999;masks.maskPitch=9;masks.maskStrength = .infinity;masks.normalize()
+        precondition(masks.selectedMask == .original && masks.shadowPitch==0 && masks.shadowStrength==0.55)
+        CRTMask.selfTest()
         AmigaPresentationTimeline.selfTest()
         AmigaFPSMeter.selfTest()
         print("PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy")

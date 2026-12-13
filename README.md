@@ -722,3 +722,38 @@ The audio output was muted in this automated test. Run with
 --realtime-race-test --ntsc-enhanced --show-fps --fullscreen.
 Manual image quality and complete race qualification remain pending;
 no independent 60 Hz game physics claim.
+
+## Interactive Preview 0.26 Hybrid — CRT Shadow Mask Collection
+
+A dedicated CRT Masks page provides a selectable gallery of enlarged
+procedural phosphor swatches and immediate live game preview. Ten
+choices: Original, Off, RGB Grille, BGR Grille, PVM Fine, Slot Mask,
+Dot Mask, Delta Triad, Arcade Coarse and Mono Matrix. The eight custom
+masks are original procedural approximations, not measured CRT
+calibrations or copied shader assets. All periodic RGB tiles have
+balanced channel averages.
+
+Mask strength, Auto / 1 / 2 / 3 physical-pixel pitch and capped
+brightness compensation are independent of CRT beam, scanlines,
+Soft Picture and Smooth Motion. Original preserves legacy NeoGeo
+and classic CRT behavior exactly; Off removes the grille only.
+Custom masks replace rather than stack with the existing color
+grille. Tiny drawable sizes fade custom mask strength to avoid
+aliasing. Settings are persisted with rollback-compatible optional
+fields. Defaults retain Original, 55% custom intensity, Auto pitch
+and brightness compensation. Gallery swatches are magnified
+illustrations; actual render pitch is based on drawable pixels.
+CLI: --mask=original/off/rgb/bgr/fine/slot/dot/delta/arcade/mono,
+--mask-strength=0..1, --mask-pitch=0..3, --mask-no-compensation.
+
+Qualification: all host tests passed, including gallery controls,
+ten balanced tiles, eight custom masks at three pitches and
+6,144,000 GPU pixels against the CPU reference. Existing NeoGeo
+and monitor tests, motion interpolation, letterbox, zero strength
+and no double grille passed. The Enhanced realtime fullscreen test
+with Delta Triad (55%, 2-pixel pitch) reached 1,120 fields and the
+game prompt, measuring 59.70 render FPS and 50.35 emulated fields/s,
+1,495 completed presentations and 679 motion pairs. No Metal
+errors, PCM drops or rejected buffers. Audio output was muted in
+the automated test. Actual perceived CRT appearance, brightness
+and motion quality remain subject to user evaluation.

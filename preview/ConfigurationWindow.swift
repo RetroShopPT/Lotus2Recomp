@@ -14,6 +14,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private var page=0
     private let contents=NSStackView()
     private var engineInfo:NSTextField?,videoInfo:NSTextField?
+    private var maskButtons=[NSButton](),maskInfo:NSTextField?
     init(title:String,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,hybridAvailable:Bool,
          displayNames:[String],activeVideo:AmigaVideoStandard = .pal,changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,closed:@escaping()->Void) {
         config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
@@ -27,7 +28,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         AmigaDemosceneTheme.eyebrow(heading)
         let subtitle=NSTextField(labelWithString:"Configuration")
         AmigaDemosceneTheme.heading(subtitle,size:27)
-        let tabs=NSSegmentedControl(labels:["Game","Display","Sound","Controls"],trackingMode:.selectOne,target:self,action:#selector(tabChanged(_:)))
+        let tabs=NSSegmentedControl(labels:["Game","Display","CRT Masks","Sound","Controls"],trackingMode:.selectOne,target:self,action:#selector(tabChanged(_:)))
         tabs.selectedSegment=0
         contents.orientation = .vertical;contents.alignment = .leading;contents.spacing=10
         let footer=NSStackView(views:[NSButton(title:"Restore Defaults",target:self,action:#selector(resetDefaults)),NSView(),NSButton(title:"Done",target:self,action:#selector(done))])
@@ -75,7 +76,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         return active+(config.video==activeVideo ? " • Timing is applied at launch.":" • Restart to apply "+config.video.title+".")
     }
     private func render(){
-        engineInfo=nil;videoInfo=nil
+        engineInfo=nil;videoInfo=nil;maskButtons.removeAll();maskInfo=nil
         for v in contents.arrangedSubviews {contents.removeArrangedSubview(v);v.removeFromSuperview()}
         switch page {
         case 0:
@@ -98,6 +99,27 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
             note("Enhanced keeps PAL game/Paula timing and reconstructs display frames at 60 Hz. Force uses experimental NTSC chipset timing. Smooth Motion is optional; the display may select a nearby rate.")
         case 2:
+            note("SHADOW MASK COLLECTION  •  select a pattern to preview it on the game image")
+            for start in stride(from:0,to:CRTMask.allCases.count,by:5){
+                let items=Array(CRTMask.allCases[start..<min(start+5,CRTMask.allCases.count)])
+                let strip=NSStackView();strip.orientation = .horizontal;strip.spacing=6;strip.distribution = .fillEqually
+                for m in items{
+                    let b=NSButton(title:m.name,image:m.swatch(strength:config.shadowStrength,pitch:max(1,config.shadowPitch),compensation:config.shadowCompensation),target:self,action:#selector(maskChosen(_:)))
+                    b.tag=m.rawValue;b.imagePosition = .imageAbove;b.setButtonType(.pushOnPushOff)
+                    b.bezelStyle = .regularSquare;b.font=NSFont.systemFont(ofSize:10,weight:.medium)
+                    b.toolTip=m.detail;b.state=config.selectedMask==m ? .on:.off
+                    b.heightAnchor.constraint(equalToConstant:70).isActive=true
+                    strip.addArrangedSubview(b);maskButtons.append(b)
+                }
+                contents.addArrangedSubview(strip);strip.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+            }
+            let info=text(config.selectedMask.name+" — "+config.selectedMask.detail);maskInfo=info
+            contents.addArrangedSubview(info);info.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+            row("Mask intensity",slider(config.shadowStrength,#selector(maskStrengthChanged(_:))))
+            row("Phosphor pitch",pop(["Auto","Fine · 1 px","Medium · 2 px","Coarse · 3 px"],config.shadowPitch,#selector(maskPitchChanged(_:))))
+            row("Brightness compensation",toggle(config.shadowCompensation,#selector(maskCompensationChanged(_:))))
+            note("Patterns are magnified in this gallery. Custom masks replace the built-in color grille, not scanlines or CRT beam. Original keeps the existing filter; Off disables masks. Changes apply immediately.")
+        case 3:
             row("Master volume",slider(config.volume,#selector(volumeChanged(_:))))
             row("Mute",toggle(config.muted,#selector(muteChanged(_:))))
             note("Paula • four channels • 48 kHz stereo. Volume is applied to host playback only; the original game PCM is unchanged.")
@@ -120,6 +142,18 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func aspectChanged(_ s:NSButton){config.aspect43=s.state == .on;update()}
     @objc private func softChanged(_ s:NSButton){config.softPicture=s.state == .on;update()}
     @objc private func motionChanged(_ s:NSButton){config.smoothMotion=s.state == .on;update()}
+    private func refreshMaskGallery(){
+        for b in maskButtons{
+            guard let m=CRTMask(rawValue:b.tag) else{continue}
+            b.state=config.selectedMask==m ? .on:.off
+            b.image=m.swatch(strength:config.shadowStrength,pitch:max(1,config.shadowPitch),compensation:config.shadowCompensation)
+        }
+        maskInfo?.stringValue=config.selectedMask.name+" — "+config.selectedMask.detail
+    }
+    @objc private func maskChosen(_ b:NSButton){config.shadowMask=b.tag;update();refreshMaskGallery()}
+    @objc private func maskStrengthChanged(_ s:NSSlider){config.maskStrength=s.doubleValue;update();refreshMaskGallery()}
+    @objc private func maskPitchChanged(_ s:NSPopUpButton){config.maskPitch=s.indexOfSelectedItem;update();refreshMaskGallery()}
+    @objc private func maskCompensationChanged(_ s:NSButton){config.maskCompensation=s.state == .on;update();refreshMaskGallery()}
     @objc private func volumeChanged(_ s:NSSlider){config.volume=s.doubleValue;update()}
     @objc private func muteChanged(_ s:NSButton){config.muted=s.state == .on;update()}
     @objc private func backendChanged(_ s:NSPopUpButton){config.classicHID=s.indexOfSelectedItem==1;update()}
@@ -168,14 +202,21 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(state.displayMode==1 && abs(state.intensity-0.65)<0.001 && state.aspect43)
         let fs=controls(panel.contents).compactMap{$0 as? NSButton}.first{$0.action==#selector(toggleFullscreen)}!
         precondition(NSApp.sendAction(fs.action!,to:fs.target,from:fs) && full==1)
-        tab(2);slide(#selector(volumeChanged(_:)),0.42);toggle(#selector(muteChanged(_:)),true)
+        tab(2);precondition(panel.maskButtons.count==10)
+        let delta=panel.maskButtons.first{$0.tag==CRTMask.delta.rawValue}!
+        precondition(NSApp.sendAction(delta.action!,to:delta.target,from:delta))
+        slide(#selector(maskStrengthChanged(_:)),0.72);choose(#selector(maskPitchChanged(_:)),2)
+        toggle(#selector(maskCompensationChanged(_:)),false)
+        precondition(state.selectedMask == .delta && abs(state.shadowStrength-0.72)<0.001 && state.shadowPitch==2 && !state.shadowCompensation)
+        precondition(panel.maskButtons.filter{$0.state == .on}.count==1 && delta.state == .on)
+        tab(3);slide(#selector(volumeChanged(_:)),0.42);toggle(#selector(muteChanged(_:)),true)
         precondition(abs(state.volume-0.42)<0.001 && state.muted)
-        tab(3);choose(#selector(backendChanged(_:)),1);toggle(#selector(swapChanged(_:)),true);choose(#selector(fireChanged(_:)),4)
+        tab(4);choose(#selector(backendChanged(_:)),1);toggle(#selector(swapChanged(_:)),true);choose(#selector(fireChanged(_:)),4)
         precondition(state.classicHID && state.swapPorts && state.fireButton==4)
-        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==18)
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==22)
         panel.window?.close()
         precondition(closes==1)
-        print("PASS: AppKit configuration four pages, target/action bindings, live changes, deferred engine, defaults and close")
+        print("PASS: AppKit configuration five pages including interactive CRT mask gallery, target/action bindings, live changes, deferred engine, defaults and close")
     }
     func windowWillClose(_ notification:Notification){closed()}
 }

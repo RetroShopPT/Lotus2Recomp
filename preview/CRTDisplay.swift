@@ -53,6 +53,14 @@ vertex VOut amiga_crt_vertex(uint id [[vertex_id]]) {
     constexpr float2 uv[]={{0,0},{0,1},{1,0},{1,1}};
     return {float4(pos[id],0,1),uv[id]};
 }
+float3 lotus_shadow_mask(texture2d<float,access::read> pattern,float2 local,float4 settings) {
+    // All coordinates are physical drawable pixels. The strength fades
+    // below useful magnification to avoid color aliasing in tiny windows.
+    if(settings.x<2.0 || settings.y<=0.0)return float3(1.0);
+    uint2 p=uint2(max(float2(0),floor(local)))/uint(max(1.0,settings.z));
+    float3 cell=pattern.read(uint2(p.x%pattern.get_width(),p.y%pattern.get_height())).rgb;
+    return mix(float3(1.0),cell,settings.y)*settings.w;
+}
 fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[texture(0)]],
                                       constant float4 &crt [[buffer(0)]],
                                       constant float4 &viewport [[buffer(1)]],
@@ -60,7 +68,9 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
                                       texture2d<float> previous [[texture(1)]],
                                       constant float4 &presentation [[buffer(3)]],
                                       texture2d<half> forward [[texture(2)]],
-                                      texture2d<half> backward [[texture(3)]]) {
+                                      texture2d<half> backward [[texture(3)]],
+                                      texture2d<float,access::read> maskTile [[texture(4)]],
+                                      constant float4 &maskSettings [[buffer(4)]]) {
     constexpr sampler nearest(coord::normalized,address::clamp_to_edge,filter::nearest);
     constexpr sampler linear(coord::normalized,address::clamp_to_edge,filter::linear);
     float4 raw=presentation.x>0.5?tex.sample(linear,in.uv):tex.sample(nearest,in.uv);
@@ -104,7 +114,9 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
             raw=mix(old,raw,weight);
         }
     }
-    if(crt.x<=0.0) return raw;
+    float2 local=in.position.xy-viewport.xy;
+    float3 customMask=lotus_shadow_mask(maskTile,local,maskSettings);
+    if(crt.x<=0.0) return float4(clamp(raw.rgb*customMask,0.0,1.0),raw.a);
     float2 size=float2(tex.get_width(),tex.get_height());
     // NeoGeo-compatible presentation overlay. The original SDL filter
     // uses output pixel centres and source-line pitch. Anchor it to the
@@ -119,13 +131,13 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
             float2 n=2.0*uv-1.0;
             gain*=1.0-0.10*crt.x*dot(n,n)/2.0;
             uint stripe=uint(max(0.0,floor(local.x)))%3u;
-            mask=float3(stripe==0u?1.0:1.0-0.06*crt.x,
+            if(maskSettings.x<0.5)mask=float3(stripe==0u?1.0:1.0-0.06*crt.x,
                         stripe==1u?1.0:1.0-0.06*crt.x,
                         stripe==2u?1.0:1.0-0.06*crt.x);
         }
         // Match the source filter's 8-bit modulation texture quantization.
         float3 modulation=floor(clamp(gain*mask,0.0,1.0)*255.0)/255.0;
-        return float4(raw.rgb*modulation,raw.a);
+        return float4(clamp(raw.rgb*modulation*customMask,0.0,1.0),raw.a);
     }
     float scaleY=1.0/max(fwidth(in.uv.y)*size.y,0.00001);
     float fade=smoothstep(1.0,2.0,scaleY);
@@ -143,9 +155,10 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
     float3 grille=float3(stripe==0u?1.0:1.0-crt.y*fade,
                          stripe==1u?1.0:1.0-crt.y*fade,
                          stripe==2u?1.0:1.0-crt.y*fade);
+    if(maskSettings.x>=0.5)grille=float3(1.0);
     // Mild beam gain balances dark rows without crushing black.
     float gain=1.0+crt.w*fade*beam;
-    return float4(clamp(c*scan*grille*gain,0.0,1.0),raw.a);
+    return float4(clamp(c*scan*grille*gain*customMask,0.0,1.0),raw.a);
 }
 """
 enum CRTMode: Int, CaseIterable {
@@ -170,6 +183,11 @@ final class Presenter {
     var canSubmit:Bool {inFlight<2}
     var mode:CRTMode = .arcade
     var intensity:Float = 1.0
+    var shadowMask:CRTMask = .original
+    var shadowStrength:Float=0.55
+    var shadowPitch=0
+    var shadowCompensation=true
+    private let maskTiles:[MTLTexture]
     var aspect43=false
     var softPicture=false
     var smoothMotion=false {didSet{if oldValue != smoothMotion{resetMotion()}}}
@@ -191,6 +209,16 @@ final class Presenter {
     init() throws {
         guard let d=MTLCreateSystemDefaultDevice(),let q=d.makeCommandQueue() else {throw PreviewError.metal}
         device=d;queue=q
+        let md=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:CRTMask.tileSize,height:CRTMask.tileSize,mipmapped:false)
+        md.storageMode = .shared;md.usage = .shaderRead
+        var tiles=[MTLTexture]()
+        for m in CRTMask.allCases{
+            guard let t=d.makeTexture(descriptor:md) else{throw PreviewError.texture}
+            let pixels=m.tileRGBA
+            pixels.withUnsafeBytes{t.replace(region:MTLRegionMake2D(0,0,CRTMask.tileSize,CRTMask.tileSize),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:CRTMask.tileSize*4)}
+            tiles.append(t)
+        }
+        maskTiles=tiles
         let lib=try d.makeLibrary(source:shader,options:nil)
         let desc=MTLRenderPipelineDescriptor()
         desc.vertexFunction=lib.makeFunction(name:"amiga_crt_vertex")
@@ -281,6 +309,14 @@ final class Presenter {
         var style=mode.style
         e.setFragmentBytes(&viewport,length:MemoryLayout<SIMD4<Float>>.stride,index:1)
         e.setFragmentBytes(&style,length:MemoryLayout<UInt32>.stride,index:2)
+        let scale=min(vw/Double(w),vh/Double(h))
+        let fade=Float(max(0,min(1,(scale-0.75)/0.75)))
+        let strength=max(0,min(1,shadowStrength))*fade*fade*(3-2*fade)
+        let pitch=CRTMask.pitch(shadowPitch,scale:scale)
+        let compensation:Float=shadowCompensation && shadowMask.rawValue>=2 ? min(1.2,1/max(0.01,1-strength*(1-shadowMask.average))):1
+        var mask=SIMD4<Float>(Float(shadowMask.rawValue),strength,Float(pitch),compensation)
+        e.setFragmentTexture(maskTiles[shadowMask.rawValue],index:4)
+        e.setFragmentBytes(&mask,length:MemoryLayout<SIMD4<Float>>.stride,index:4)
         e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
         e.endEncoding()
         if let drawable=present{
@@ -459,5 +495,44 @@ final class Presenter {
         guard rgb(160,220)==[255,255,255] else{throw PreviewError.mismatch}
         resetMotion();precondition(history.isEmpty && flowCache==nil)
         print("PASS: bidirectional tile motion midpoint \(equal)/\(total), exact endpoints, pair cache, scene-cut fallback and reset")
+        smoothMotion=false;enhancedMotion=false;mode = .pixel;softPicture=false;aspect43=false
+        upload(gray)
+        var maskPixels=0
+        for m in CRTMask.allCases where m.rawValue>=2{
+            shadowMask=m
+            for pitch in 1...3{
+                shadowPitch=pitch;shadowStrength=0.72;shadowCompensation=(pitch%2==0)
+                try encode(pass,width:640,height:480)
+                output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+                // Independently computed modulation tile, reused over viewport.
+                let period=CRTMask.tileSize*pitch
+                let expected=(0..<period).map{y in (0..<period).map{x in m.modulation(x:x,y:y,pitch:pitch,strength:0.72,compensation:shadowCompensation)}}
+                for y in 0..<480{for x in 0..<640{
+                    let i=(y*640+x)*4
+                    if y<40||y>=440{
+                        guard bytes[i]==0,bytes[i+1]==0,bytes[i+2]==0,bytes[i+3]==255 else{throw PreviewError.mismatch}
+                    }else{
+                        let color=expected[(y-40)%period][x%period]
+                        for k in 0..<3{guard abs(Int(bytes[i+2-k])-Int((min(1,128.0/255*color[k])*255).rounded()))<=1 else{throw PreviewError.mismatch}}
+                        guard bytes[i+3]==255 else{throw PreviewError.mismatch}
+                        maskPixels+=1
+                    }
+                }}
+            }
+        }
+        // Off and zero custom strength must match the CRT beam without
+        // applying the original built-in grille a second time.
+        for crt in [CRTMode.pixel,.monitor,.arcade,.scanlines]{
+            mode=crt;intensity=0.85;shadowMask = .off
+            try encode(pass,width:640,height:480)
+            output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+            let off=bytes
+            shadowMask = .delta;shadowStrength=0
+            try encode(pass,width:640,height:480)
+            output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+            guard off==bytes else{throw PreviewError.mismatch}
+        }
+        shadowMask = .original;shadowStrength=0.55;shadowPitch=0;shadowCompensation=true
+        print("PASS: eight custom masks x three physical pitches, \(maskPixels) GPU pixels, compensation, letterbox, zero strength and no double mask")
     }
 }

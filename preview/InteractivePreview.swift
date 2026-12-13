@@ -48,7 +48,7 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.25 Hybrid"
+    static let version="0.26 Hybrid"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -276,6 +276,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if persist && !smoke && !audioSmoke {value.save(defaults)}
         presenter.mode=CRTMode(rawValue:value.displayMode) ?? .arcade
         presenter.intensity=Float(value.intensity);presenter.aspect43=value.aspect43
+        presenter.shadowMask=value.selectedMask
+        presenter.shadowStrength=Float(value.shadowStrength)
+        presenter.shadowPitch=value.shadowPitch
+        presenter.shadowCompensation=value.shadowCompensation
         presenter.softPicture=value.softEnabled
         presenter.enhancedMotion=activeVideo == .enhanced
         presenter.smoothMotion=value.motionEnabled(for:activeVideo)
@@ -288,7 +292,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         fpsMeter.reset()
         game.enableSetNeedsDisplay = !motionRendering
         game.isPaused = !motionRendering || paused
-        pictureLabel?.stringValue=presenter.mode.name
+        pictureLabel?.stringValue=presenter.mode.name+(value.selectedMask == .original ? "":" / "+value.selectedMask.name)
         if classicMode != value.classicHID {
             classicMode=value.classicHID;game.pressed.removeAll();resetControllerRuntime()
             if classicMode {hidAvailable=classic_hid_open() != 0}
@@ -718,6 +722,19 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 config.presentationFPS=fps
             }
             if args.contains("--show-fps")||displaySmoke{config.showFPS=true}
+            if let option=args.first(where:{$0.hasPrefix("--mask=")}){
+                guard let m=CRTMask.allCases.first(where:{$0.key==String(option.dropFirst(7))}) else{throw ConfigurationError.invalidMask}
+                config.shadowMask=m.rawValue
+            }
+            if let option=args.first(where:{$0.hasPrefix("--mask-strength=")}){
+                guard let strength=Double(option.dropFirst(16)),strength.isFinite,(0...1).contains(strength) else{throw ConfigurationError.invalidMask}
+                config.maskStrength=strength
+            }
+            if let option=args.first(where:{$0.hasPrefix("--mask-pitch=")}){
+                guard let pitch=Int(option.dropFirst(13)),(0...3).contains(pitch) else{throw ConfigurationError.invalidMask}
+                config.maskPitch=pitch
+            }
+            if args.contains("--mask-no-compensation"){config.maskCompensation=false}
             if args.contains("--soft-picture"){config.softPicture=true}
             if args.contains("--smooth-motion"){config.smoothMotion=true}
             if args.contains("--no-smooth-motion"){config.smoothMotion=false}
