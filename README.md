@@ -373,3 +373,31 @@ decreased from 2,371,392 to 1,627,888 bytes (31.35%). Wall time decreased
 benchmark. Not a game frame-pacing or sustained speedup claim.
 Next: reduce per-instruction scheduling/dispatch overhead with guarded
 blocks and independent exception handling; expand trajectories.
+
+## Interactive Preview 0.17 Hybrid — direct register paths and ARM64 ASM
+
+AArch64 ADDS/SUBS and CSET implement 32-bit arithmetic/condition flags,
+with portable fallback; 2,000,162 deterministic differential cases passed.
+After exact AOT key validation, direct register handlers avoid full state
+staging for NOP, MOVEQ, TST, MOVE Dn, DBRA, Bcc, ADDQ/SUBQ.L and
+ADD/SUB/CMP.L. Instruction boundaries, bus guards and IRQ semantics remain.
+Shared kit: 3960c50e9455cd6756a89bb8820da5938388ecd4.
+
+Reference trace 48,274,763/48,274,780 native (99.99996%); 18,219,446 direct
+register fast executions, 17 fallbacks, zero lookup misses. All six rasters,
+PCM/channel counts, CPU/MMIO checkpoint digest, RAM SHA-256 and ordered
+word/byte bus digests match reference. 3,824,787 synthetic differential
+comparisons, 589,824 decoder candidates, hardware, host and ASM tests pass.
+
+GUI scripted driving: Hybrid and Musashi each reach frame 3128 with 2008
+valid frames, 392 presented frames, 31 scripted inputs, zero render errors,
+2,998,058 PCM frames, zero drops. Hybrid 48,369,142/48,369,906 fetched
+instructions native. Muted real-time audio smoke reaches frame 1120,
+1120 presentations, 1,073,473 PCM frames, 1,069,639 completed, zero
+core drops/rejections, intentional pause flush 1,917 frames.
+
+One sequential timed regression round (no competing GUI/builds detected):
+0.16 16.49 s, 0.17 15.97 s, Musashi 15.22 s.
+All three diagnostics match. Single-round measurement is not a
+sustained speedup claim. Full manual gameplay, independent CPU scheduler,
+exception engine and guarded native blocks remain future work.

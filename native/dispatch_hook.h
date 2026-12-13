@@ -20,7 +20,7 @@ static int n68d_enabled=1;
 /* Configure on the CPU worker before boot; no live frontend mode switch. */
 void lotus_native_set_enabled(int enabled){n68d_enabled=!!enabled;}
 static uint64_t n68d_guard_op[65536],n68d_unsupported_op[65536];
-static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_bus,n68d_btst_bus,n68d_rte_irq,n68d_clr_bus,n68d_kinds[N68_KIND_COUNT];
+static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_bus,n68d_btst_bus,n68d_rte_irq,n68d_clr_bus,n68d_fast,n68d_kinds[N68_KIND_COUNT];
 static inline int n68d_plain_ram(uint32_t pc,unsigned words){
  /* Entire opcode and its extensions must remain in one plain-RAM window. */
  unsigned n=2+2*words;
@@ -104,6 +104,74 @@ static uint32_t n68d_data_read(void *ctx,uint32_t a,unsigned n){
 static int n68d_fetch(void *ctx,uint32_t ext,unsigned words){
  (void)ctx;return words==1?(uint16_t)m68ki_read_imm_16()==ext:words==2&&m68ki_read_imm_32()==ext;
 }
+/* Fast paths run only AFTER the full generated-site key is matched.
+ * They avoid staging/copying the complete 68k state for operations whose
+ * only effects are known register/CCR/PC updates. No device accesses. */
+static inline void n68d_logic_flags(uint32_t value,unsigned w){
+ FLAG_N=w==8?NFLAG_8(value):w==16?NFLAG_16(value):NFLAG_32(value);
+ FLAG_Z=value;FLAG_V=VFLAG_CLEAR;FLAG_C=CFLAG_CLEAR;
+}
+static inline int n68d_condition(unsigned cc){
+ switch(cc){
+ case 0:return 1;case 1:return 0;case 2:return COND_HI();case 3:return COND_LS();
+ case 4:return COND_CC();case 5:return COND_CS();case 6:return COND_NE();case 7:return COND_EQ();
+ case 8:return COND_VC();case 9:return COND_VS();case 10:return COND_PL();case 11:return COND_MI();
+ case 12:return COND_GE();case 13:return COND_LT();case 14:return COND_GT();default:return COND_LE();
+ }
+}
+static inline void n68d_arith_flags(N68Arithmetic32 r,unsigned cmp){
+ FLAG_N=(r.flags&8u)<<4;FLAG_Z=!(r.flags&4u);
+ FLAG_V=(r.flags&2u)<<6;FLAG_C=(r.flags&1u)<<8;
+ if(!cmp)FLAG_X=FLAG_C;
+}
+static inline int n68d_fast_register(unsigned kind,uint16_t op,uint64_t ext,unsigned words){
+ unsigned src=op&7,dst=(op>>9)&7,sz=(op>>6)&3;
+ switch(kind){
+ case N68_NOP:return 4;
+ case N68_MOVEQ:{
+  uint32_t v=n68_sign8(op);REG_D[dst]=v;n68d_logic_flags(v,32);return 4;
+ }
+ case N68_TST:{
+  unsigned w=8u<<sz;uint32_t v=REG_D[src]&n68_mask(w);n68d_logic_flags(v,w);return 4;
+ }
+ case N68_MOVE:{
+  unsigned top=op>>12,w=top==1?8:top==2?32:16;uint32_t mask=n68_mask(w),v=REG_D[src]&mask;
+  REG_D[dst]=(REG_D[dst]&~mask)|v;n68d_logic_flags(v,w);return 4;
+ }
+ case N68_DBRA:{
+  uint32_t low=(REG_D[src]-1u)&0xffffu;
+  if(low!=0xffffu){
+   if((uint16_t)m68ki_read_imm_16()!=(uint16_t)ext){REG_PC-=2;return -1;}
+   REG_PC-=2;REG_PC+=n68_sign16((uint32_t)ext);
+  }else REG_PC+=2;
+  REG_D[src]=(REG_D[src]&0xffff0000u)|low;return low==0xffffu?14:10;
+ }
+ case N68_BRANCH:{
+  if(!n68d_condition((op>>8)&15u)){REG_PC+=words?2:0;return words?12:8;}
+  if(words){
+   if((uint16_t)m68ki_read_imm_16()!=(uint16_t)ext){REG_PC-=2;return -1;}
+   REG_PC-=2;REG_PC+=n68_sign16((uint32_t)ext);
+  }else REG_PC+=n68_sign8(op);
+  return 10;
+ }
+ case N68_QUICK:
+  if(sz==2){
+   N68Arithmetic32 r=n68_arith32(REG_D[src],dst?dst:8,(op>>8)&1u);
+   REG_D[src]=r.value;n68d_arith_flags(r,0);return 8;
+  }
+  return 0;
+ case N68_ALU:{
+  unsigned top=op>>12,mode=(op>>6)&7;
+  if(mode==2&&(top==9||top==11||top==13)){
+   unsigned cmp=top==11;N68Arithmetic32 r=n68_arith32(REG_D[dst],REG_D[src],top!=13);
+   if(!cmp)REG_D[dst]=r.value;
+   n68d_arith_flags(r,cmp);return 6;
+  }
+  return 0;
+ }
+ default:return 0;
+ }
+}
 static int n68_dispatch_after_fetch(void){
  n68d_seen++;
  if(!n68d_enabled)return 0;
@@ -125,6 +193,11 @@ static int n68_dispatch_after_fetch(void){
  if(!n68_words_valid(op,kind,ext)){n68d_guard++;n68d_guard_op[op]++;return 0;}
  Native68kFn fn=n68_lookup(pc,op,ext);
  if(!fn){n68d_miss++;n68d_record_miss(pc,op,ext);return 0;}
+ int fast=n68d_fast_register(kind,op,ext,words);
+ if(fast<0){REG_PC=pc+2;n68d_guard++;n68d_guard_op[op]++;return 0;}
+ if(fast){
+  USE_CYCLES(fast);n68d_native++;n68d_kinds[kind]++;n68d_fast++;return 1;
+ }
  N68Store stores[16];Native68kState s={0};
  s.stores=stores;s.irq=CPU_INT_LEVEL>>8;
  s.pc=pc;s.sr=(uint16_t)m68ki_get_sr();
@@ -183,6 +256,7 @@ int lotus_dispatch_report(void){
  printf("dispatch_bus_btst=%" PRIu64 "\n",n68d_btst_bus);
  printf("dispatch_rte_irq=%" PRIu64 "\n",n68d_rte_irq);
  printf("dispatch_clr_bus=%" PRIu64 "\n",n68d_clr_bus);
+ printf("dispatch_fast_register=%" PRIu64 "\n",n68d_fast);
  printf("dispatch_miss_overflow=%" PRIu64 "\n",n68d_miss_overflow);
  for(unsigned i=0;i<N68_MISS_CAP;i++){
   const N68Miss *m=&n68d_miss_sites[i];

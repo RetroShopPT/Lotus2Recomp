@@ -1,6 +1,7 @@
 #ifndef LOTUS_NATIVE68K_H
 #define LOTUS_NATIVE68K_H
 #include <stdint.h>
+#include "native_arm64.h"
 /* Pure-register 68000 semantics for a restricted AOT research backend.
  * No bus accesses, IRQs, exception entry, self-modifying-code management or
  * CPU scheduling here. Each generated site is guarded by PC and words.
@@ -149,6 +150,12 @@ static inline uint32_t n68_alu_value(Native68kState *s,uint32_t a,uint32_t b,uns
  uint32_t mask=n68_mask(width),sign=UINT32_C(1)<<(width-1),out=0;
  a&=mask;b&=mask;
  unsigned flags=0,clear=15;
+ if(width==32&&(operation==N68_ADD||operation==N68_SUB||operation==N68_CMP)){
+  N68Arithmetic32 r=n68_arith32(a,b,operation!=N68_ADD);
+  unsigned cmp=operation==N68_CMP;
+  s->sr=(uint16_t)((s->sr&~(cmp?15u:31u))|r.flags|(!cmp&& (r.flags&1u)?16u:0u));
+  return r.value;
+ }
  switch(operation){
  case N68_OR:out=a|b;break;
  case N68_AND:out=a&b;break;

@@ -59,18 +59,18 @@ NATIVE_PROFILE ?= private/native-profile.log
 .PHONY: native-check native-profile native-shadow
 $(BUILD)/native_test_generated.h: native/test_emit.py native/emit68k.py | $(BUILD)
 	$(PYTHON) native/test_emit.py $@
-$(BUILD)/native68k_test: native/native68k_test.c native/ea_fixture.h native/native68k.h native/native_ea.h $(BUILD)/native_test_generated.h $(OBJECTS)
+$(BUILD)/native68k_test: native/native68k_test.c native/ea_fixture.h native/native68k.h native/native_ea.h native/native_arm64.h $(BUILD)/native_test_generated.h $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) $< $(OBJECTS) -o $@
 native-check: $(BUILD)/native68k_test
 	$(BUILD)/native68k_test
-$(BUILD)/native_profile_core.o: preview/lotus_preview.c preview/lotus_preview.h native/native_research.h native/native68k.h native/native_ea.h $(HEADERS) $(OBJECTS) | $(BUILD)
+$(BUILD)/native_profile_core.o: preview/lotus_preview.c preview/lotus_preview.h native/native_research.h native/native68k.h native/native_ea.h native/native_arm64.h $(HEADERS) $(OBJECTS) | $(BUILD)
 	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) -DLOTUS_NATIVE_RESEARCH -c $< -o $@
 $(BUILD)/native_profile: native/profile_driver.c preview/preview_audio_test.c $(BUILD)/native_profile_core.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/native_profile_core.o $(OBJECTS) -o $@
 native-profile: $(BUILD)/native_profile
 $(BUILD)/native_generated.h: native/emit68k.py $(NATIVE_PROFILE) | $(BUILD)
 	$(PYTHON) native/emit68k.py "$(NATIVE_PROFILE)" $@ --limit 16384
-$(BUILD)/native_shadow_core.o: preview/lotus_preview.c preview/lotus_preview.h native/native_research.h native/native68k.h native/native_ea.h $(BUILD)/native_generated.h $(HEADERS) $(OBJECTS)
+$(BUILD)/native_shadow_core.o: preview/lotus_preview.c preview/lotus_preview.h native/native_research.h native/native68k.h native/native_ea.h native/native_arm64.h $(BUILD)/native_generated.h $(HEADERS) $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) -DLOTUS_NATIVE_RESEARCH -DLOTUS_NATIVE_SHADOW -c $< -o $@
 $(BUILD)/native_shadow: native/profile_driver.c preview/preview_audio_test.c $(BUILD)/native_shadow_core.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/native_shadow_core.o $(OBJECTS) -o $@
@@ -82,13 +82,13 @@ NATIVE_OTHER_OBJECTS = $(filter-out $(MUSASHI)/m68kcpu.o,$(OBJECTS))
 .PHONY: native-dispatch-check native-hybrid
 $(NATIVE_CPU_SOURCE): native/patch_musashi.py $(MUSASHI)/m68kcpu.c $(MUSASHI)/m68kconf.h | $(BUILD)
 	$(PYTHON) native/patch_musashi.py "$(MUSASHI)" $@
-$(BUILD)/m68kcpu_dispatch_test.o: $(NATIVE_CPU_SOURCE) native/dispatch_hook.h native/native68k.h native/native_ea.h $(BUILD)/native_test_generated.h
+$(BUILD)/m68kcpu_dispatch_test.o: $(NATIVE_CPU_SOURCE) native/dispatch_hook.h native/native68k.h native/native_ea.h native/native_arm64.h $(BUILD)/native_test_generated.h
 	$(CC) $(CFLAGS) -w $(NATIVE_FLAGS) -DLOTUS_NATIVE_SYNTHETIC -c $< -o $@
-$(BUILD)/native_dispatch_test: native/native_dispatch_test.c native/ea_fixture.h $(BUILD)/m68kcpu_dispatch_test.o $(NATIVE_OTHER_OBJECTS) $(BUILD)/native_test_generated.h native/native68k.h native/native_ea.h
+$(BUILD)/native_dispatch_test: native/native_dispatch_test.c native/ea_fixture.h $(BUILD)/m68kcpu_dispatch_test.o $(NATIVE_OTHER_OBJECTS) $(BUILD)/native_test_generated.h native/native68k.h native/native_ea.h native/native_arm64.h
 	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) $< $(BUILD)/m68kcpu_dispatch_test.o $(NATIVE_OTHER_OBJECTS) -o $@
 native-dispatch-check: $(BUILD)/native_dispatch_test
 	$(BUILD)/native_dispatch_test
-$(BUILD)/m68kcpu_dispatch.o: $(NATIVE_CPU_SOURCE) native/dispatch_hook.h native/native68k.h native/native_ea.h $(BUILD)/native_generated.h
+$(BUILD)/m68kcpu_dispatch.o: $(NATIVE_CPU_SOURCE) native/dispatch_hook.h native/native68k.h native/native_ea.h native/native_arm64.h $(BUILD)/native_generated.h
 	$(CC) $(CFLAGS) -w $(NATIVE_FLAGS) -c $< -o $@
 $(BUILD)/native_state_core.o: preview/lotus_preview.c preview/lotus_preview.h $(HEADERS) $(OBJECTS) | $(BUILD)
 	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) -DLOTUS_NATIVE_STATE_CHECK -c $< -o $@
@@ -109,26 +109,32 @@ preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
 	$(BUILD)/InteractivePreviewHybrid --audio-test
 	$(BUILD)/InteractivePreviewHybrid --hid-test
 preview-hybrid-app: $(BUILD)/InteractivePreviewHybrid
-	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.16 Hybrid.app" preview/Info-Hybrid.plist
+	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.17 Hybrid.app" preview/Info-Hybrid.plist
 
 .PHONY: native-decode-check
 native-decode-check:
 	$(PYTHON) native/decode_audit.py
 
 .PHONY: native-move-bus-check
-$(BUILD)/move_bus_test: native/move_bus_test.c native/native68k.h native/native_ea.h | $(BUILD)
+$(BUILD)/move_bus_test: native/move_bus_test.c native/native68k.h native/native_ea.h native/native_arm64.h | $(BUILD)
 	$(CC) $(CFLAGS) -Werror -I native $< -o $@
 native-move-bus-check: $(BUILD)/move_bus_test
 	$(BUILD)/move_bus_test
 
 .PHONY: native-bit-irq-check
-$(BUILD)/bit_irq_test: native/bit_irq_test.c native/native68k.h native/native_ea.h | $(BUILD)
+$(BUILD)/bit_irq_test: native/bit_irq_test.c native/native68k.h native/native_ea.h native/native_arm64.h | $(BUILD)
 	$(CC) $(CFLAGS) -Werror -I native $< -o $@
 native-bit-irq-check: $(BUILD)/bit_irq_test
 	$(BUILD)/bit_irq_test
 
 .PHONY: native-clr-bus-check
-$(BUILD)/clr_bus_test: native/clr_bus_test.c native/native68k.h native/native_ea.h | $(BUILD)
+$(BUILD)/clr_bus_test: native/clr_bus_test.c native/native68k.h native/native_ea.h native/native_arm64.h | $(BUILD)
 	$(CC) $(CFLAGS) -Werror -I native $< -o $@
 native-clr-bus-check: $(BUILD)/clr_bus_test
 	$(BUILD)/clr_bus_test
+
+.PHONY: native-asm-check
+$(BUILD)/arm64_test: native/arm64_test.c native/native_arm64.h | $(BUILD)
+	$(CC) $(CFLAGS) -Werror -I native $< -o $@
+native-asm-check: $(BUILD)/arm64_test
+	$(BUILD)/arm64_test
