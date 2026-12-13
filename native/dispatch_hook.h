@@ -19,6 +19,7 @@
 static int n68d_enabled=1;
 /* Configure on the CPU worker before boot; no live frontend mode switch. */
 void lotus_native_set_enabled(int enabled){n68d_enabled=!!enabled;}
+static uint64_t n68d_guard_op[65536],n68d_unsupported_op[65536];
 static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_kinds[N68_KIND_COUNT];
 static inline int n68d_plain_ram(uint32_t pc,unsigned words){
  /* Entire opcode and its extensions must remain in one plain-RAM window. */
@@ -42,39 +43,46 @@ static int n68_dispatch_after_fetch(void){
  uint32_t pc=REG_PPC;
  uint16_t op=(uint16_t)REG_IR;
  unsigned kind=n68_kind(op);
- if(!kind)return 0;
+ if(!kind){n68d_unsupported_op[op]++;return 0;}
  unsigned words=n68_extension_count(op,kind);
  if(CPU_TYPE!=CPU_TYPE_000||CPU_STOPPED||RESET_CYCLES||FLAG_T1||FLAG_T0||
     m68ki_cpu.nmi_pending||CPU_INT_LEVEL>FLAG_INT_MASK||
     !n68d_plain_ram(pc,words)||REG_PC!=pc+2){
-  n68d_guard++;return 0;
+  n68d_guard++;n68d_guard_op[op]++;return 0;
  }
  /* The peek is permitted only in plain RAM, on the serialized CPU worker.
   * The real opcode has already been fetched by Musashi. */
  uint64_t ext=0;
  for(unsigned i=0;i<words;i++)ext=(ext<<16)|(uint16_t)m68k_read_disassembler_16(pc+2+2*i);
- if(!n68_words_valid(op,kind,ext)){n68d_guard++;return 0;}
+ if(!n68_words_valid(op,kind,ext)){n68d_guard++;n68d_guard_op[op]++;return 0;}
  Native68kFn fn=n68_lookup(pc,op,ext);
  if(!fn){n68d_miss++;return 0;}
- Native68kState s={0};
+ N68Store stores[16];Native68kState s={0};
+ s.stores=stores;s.irq=CPU_INT_LEVEL>>8;
  s.pc=pc;s.sr=(uint16_t)m68ki_get_sr();
  for(unsigned i=0;i<8;i++)s.d[i]=REG_D[i];
- if(kind==N68_TRANSFER||kind==N68_ADDRESS||kind==N68_EA_ALU||kind==N68_IMMEDIATE||kind==N68_MEM_UNARY||kind==N68_NEGX||kind==N68_CONTROL||kind==N68_BIT||kind==N68_MUL||kind==N68_MEM_SHIFT||kind==N68_CCR||(kind==N68_EXTEND&&(op&8))){
+ if(kind==N68_TRANSFER||kind==N68_ADDRESS||kind==N68_EA_ALU||kind==N68_IMMEDIATE||kind==N68_MEM_UNARY||kind==N68_NEGX||kind==N68_CONTROL||kind==N68_BIT||kind==N68_MUL||kind==N68_MEM_SHIFT||kind==N68_CCR||kind==N68_MOVEM||kind==N68_DIV||kind==N68_EXG||kind==N68_CMPM||kind==N68_SCC||kind==N68_RTE||kind==N68_AN_ALU||(kind==N68_EXTEND&&(op&8))){
   for(unsigned i=0;i<8;i++)s.a[i]=REG_A[i];
   s.allow=n68d_data_allow;s.read=n68d_data_read;s.fetch=n68d_fetch;
  }
  unsigned cycles=fn(&s);
- if(!cycles){REG_PC=pc+2;n68d_guard++;return 0;}
+ if(!cycles){REG_PC=pc+2;n68d_guard++;n68d_guard_op[op]++;return 0;}
  if((kind==N68_DBRA||kind==N68_BRANCH)&&n68_has_ext(op,kind)&&cycles==10){
   /* Preserve the real extension-word fetch on the taken path. The
    * non-taken word branch/expired DBRA path skips it, exactly as the pinned interpreter. */
   uint16_t actual=(uint16_t)m68ki_read_imm_16();
   REG_PC-=2;
-  if(actual!=ext){n68d_guard++;return 0;}
+  if(actual!=ext){n68d_guard++;n68d_guard_op[op]++;return 0;}
  }
  for(unsigned i=0;i<8;i++)REG_D[i]=s.d[i];
- if(kind==N68_TRANSFER||kind==N68_ADDRESS||kind==N68_EA_ALU||kind==N68_IMMEDIATE||kind==N68_MEM_UNARY||kind==N68_NEGX||kind==N68_CONTROL||kind==N68_BIT||kind==N68_MUL||kind==N68_MEM_SHIFT||kind==N68_CCR||(kind==N68_EXTEND&&(op&8))){
+ if(kind==N68_TRANSFER||kind==N68_ADDRESS||kind==N68_EA_ALU||kind==N68_IMMEDIATE||kind==N68_MEM_UNARY||kind==N68_NEGX||kind==N68_CONTROL||kind==N68_BIT||kind==N68_MUL||kind==N68_MEM_SHIFT||kind==N68_CCR||kind==N68_MOVEM||kind==N68_DIV||kind==N68_EXG||kind==N68_CMPM||kind==N68_SCC||kind==N68_RTE||kind==N68_AN_ALU||(kind==N68_EXTEND&&(op&8))){
   for(unsigned i=0;i<8;i++)REG_A[i]=s.a[i];
+  for(unsigned i=0;i<s.store_count;i++){
+   N68Store v=s.stores[i];
+   if(v.size==2)m68ki_write_16(v.addr,v.value);
+   else if(v.pd){m68ki_write_16(v.addr+2,v.value&0xffff);m68ki_write_16(v.addr,v.value>>16);}
+   else m68ki_write_32(v.addr,v.value);
+  }
   if(s.store_size==1)m68ki_write_8(s.store_addr,s.store_value);
   else if(s.store_size==2)m68ki_write_16(s.store_addr,s.store_value);
   else if(s.store_size==4){
@@ -84,7 +92,8 @@ static int n68_dispatch_after_fetch(void){
  }
  REG_PC=s.pc;
  /* DBRA and Bcc leave CCR unchanged. */
- if(kind!=N68_DBRA&&kind!=N68_BRANCH&&kind!=N68_NOP&&kind!=N68_CONTROL)m68ki_set_ccr(s.sr);
+ if(kind==N68_RTE){m68ki_set_sr(s.sr);CPU_INSTR_MODE=INSTRUCTION_YES;CPU_RUN_MODE=RUN_MODE_NORMAL;}
+ else if(kind!=N68_DBRA&&kind!=N68_BRANCH&&kind!=N68_NOP&&kind!=N68_CONTROL&&kind!=N68_MOVEM&&kind!=N68_EXG&&kind!=N68_SCC)m68ki_set_ccr(s.sr);
  USE_CYCLES(cycles);
  n68d_native++;n68d_kinds[kind]++;
  return 1;
@@ -94,6 +103,7 @@ uint64_t lotus_native_fetched(void){return n68d_seen;}
 int lotus_dispatch_report(void){
  printf("dispatch seen=%" PRIu64 " native=%" PRIu64 " interpreted=%" PRIu64 " guard=%" PRIu64 " misses=%" PRIu64 "\n",n68d_seen,n68d_native,n68d_seen-n68d_native,n68d_guard,n68d_miss);
  for(unsigned i=1;i<N68_KIND_COUNT;i++)printf("dispatch_kind %u native=%" PRIu64 "\n",i,n68d_kinds[i]);
+ for(unsigned i=0;i<65536;i++){if(n68d_guard_op[i])printf("dispatch_guard_op %04x %" PRIu64 "\n",i,n68d_guard_op[i]);if(n68d_unsupported_op[i])printf("dispatch_unsupported_op %04x %" PRIu64 "\n",i,n68d_unsupported_op[i]);}
  return n68d_seen&&(n68d_enabled?n68d_native>0:n68d_native==0)?0:1;
 }
 #endif

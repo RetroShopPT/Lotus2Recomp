@@ -245,3 +245,31 @@ Validation (Apple M1 Pro, 2026-12-13):
   Hybrid 46,475,506 native of 48,369,906 fetched; Musashi zero native.
   These are scripted tests, not a manual complete-race playthrough or an
   assertion of full game compatibility, physical Amiga timing or speedup.
+
+## Interactive Preview 0.13 Hybrid — further CPU coverage
+
+MOVEM, DIVU/DIVS, EXG, CMPM, Scc, guarded supervisor RTE and word/long
+ADD/SUB/CMP with address-register sources. MOVEM stages up to sixteen ordered
+stores after checking all ranges. Divide by zero and exceptional RTE transitions
+remain interpreter fallbacks. Division timing follows the pinned reference.
+The generic implementation and decoder audit are in AmigaRecompKit
+ea11f44b04dbb6dcb3635befa8907c56b24598cf.
+
+12,763 generated sites x 300 inputs, excluding 4,113 divide-by-zero
+fallback inputs, passed 3,824,787 comparisons per synthetic mode. Nine
+hardware test groups passed. Decoder C/Python agreement: 65,536 opcodes
+x 9 extension candidates (589,824 cases), zero mismatches; 42,424 accepted
+opcodes. This is not a full-ISA or physical hardware accuracy assertion.
+
+Reference trace: 8,722 generated sites, 46,533,141 native of 48,274,780
+fetched (96.39%), 1,741,639 interpreted, 1,738,364 guards, 3,273 misses.
+Shadow comparison zero mismatches. Six raster comparisons, all PCM/channel
+statistics, 3,122 CPU/MMIO checkpoint digest and final RAM SHA-256 match
+the earlier baseline. Original ADF unchanged. Only two fetched opcodes
+were outside the implemented decoder (TRAP #0); other fallbacks are
+guarded paths and site misses. The largest guard categories are MOVE.W/L
+memory paths, including MMIO, and RTE interrupt transitions. Do not remove
+guards just to increase dispatch coverage. Next: explicitly modeled bus
+operations, exception paths, reusable basic blocks and controlled timing
+benchmarks. No performance improvement or native-only claim.
+Menus and the NeoGeo CRT profiles remain unchanged from 0.12.

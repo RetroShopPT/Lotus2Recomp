@@ -184,9 +184,35 @@ for r in (0,3,7):
         ops.append((0x44c0|m<<3|sr,ext))
 for x in (0,1,2,4,8,16,31,0xffff,0x2700,0x8000,0x1234):
     for op in (0x44fc,0x003c,0x023c,0x0a3c):ops.append((op,x))
+# Ordered MOVEM transfers, masks including base register and empty list.
+for w in (0,64):
+    for load in (0,1):
+        for r in (0,3,7):
+            modes=((2,r,0),(3 if load else 4,r,0),(5,r,4),(6,r,0x7004),(7,0,0x200),(7,1,0x40100))
+            if load:modes+=((7,2,0x20),(7,3,0x7004))
+            for m,sr,ext in modes:
+                ew=ea_words(m,sr,32 if w else 16,bool(load))
+                for mask in (0,1,0x8000,0xffff,0x00ff,0xff00,0x8181,0x5555):
+                    ops.append((0x4880|w|load<<10|m<<3|sr,(mask<<(16*ew))|ext))
+for d in range(8):
+    for r in range(8):
+        for base in (0xc140,0xc148,0xc188,0xb108,0xb148,0xb188,0x9048,0x9088,0xb048,0xb088,0xd048,0xd088,0x80c0,0x81c0):
+            ops.append((base|d<<9|r,0))
+for sign in (0,1):
+    for d in (0,3,7):
+        for r in (0,3,7):
+            for m,sr,ext in ((2,r,0),(3,r,0),(4,r,0),(5,r,4),(6,r,0x7004),(7,0,0x200),(7,1,0x40100),(7,2,0x20),(7,3,0x7004)):
+                ops.append((0x80c0|sign<<8|d<<9|m<<3|sr,ext))
+        for x in (1,2,0x7fff,0x8000,0xffff,0x1234):
+            ops.append((0x80fc|sign<<8|d<<9,x))
+for cc in range(16):
+    for r in (0,3,7):
+        for m,sr,ext in ((0,r,0),(2,r,0),(3,r,0),(4,r,0),(5,r,4),(6,r,0x7004),(7,0,0x200),(7,1,0x40100)):
+            ops.append((0x50c0|cc<<8|m<<3|sr,ext))
+ops.append((0x4e73,0))
 # Remove duplicates while preserving the original fixture ordering.
 ops=list(dict.fromkeys(ops))
-for invalid in (0x4afc,0x4a3a,0x007c,0x027c,0x0a7c,0x46fc,0x44c8,0xc0c8,0xe8d0,0x0c3a,0x50c0,0x7100,0x6101,0x4ed8,0x083c,0x60fe,0x6001,0xe0c0):
+for invalid in (0x4afc,0x4a3a,0x007c,0x027c,0x0a7c,0x46fc,0x44c8,0xc0c8,0xe8d0,0x0c3a,0x50fc,0x7100,0x6101,0x4ed8,0x083c,0x60fe,0x6001,0xe0c0):
     try: decode(invalid,0)
     except ValueError: pass
     else: raise AssertionError("invalid opcode accepted")

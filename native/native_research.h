@@ -31,6 +31,7 @@ static inline uint16_t n68_word(const uint8_t *mem,uint32_t pc){return (uint16_t
 #ifdef LOTUS_NATIVE_SHADOW
 #include "native_generated.h"
 static Native68kState n68_expected;
+static N68Store n68_expected_stores[16];
 static const uint8_t *n68_mem;
 static uint64_t n68_ram_skip;
 static int n68s_allow(void *ctx,uint32_t a,unsigned n){
@@ -70,7 +71,7 @@ static void n68_before(const uint8_t *mem,uint32_t pc,unsigned irq){
  Native68kFn fn=n68_lookup(pc,op,ext);
  if(!fn)return;
  memset(&n68_expected,0,sizeof n68_expected);
- n68_expected.pc=pc;n68_expected.sr=sr;
+ n68_expected.pc=pc;n68_expected.sr=sr;n68_expected.irq=irq;n68_expected.stores=n68_expected_stores;
  n68_mem=mem;n68_expected.ctx=(void*)mem;n68_expected.allow=n68s_allow;n68_expected.read=n68s_read;
  for(unsigned i=0;i<8;i++)n68_expected.a[i]=m68k_get_reg(NULL,(m68k_register_t)(M68K_REG_A0+i));
  for(unsigned i=0;i<8;i++)n68_expected.d[i]=m68k_get_reg(NULL,(m68k_register_t)(M68K_REG_D0+i));
@@ -89,6 +90,7 @@ static void n68_after(int cycles){
  int bad=pc!=n68_expected.pc||sr!=n68_expected.sr||cycles!=(int)n68_expected_cycles;
  for(unsigned i=0;i<8;i++)bad|=m68k_get_reg(NULL,(m68k_register_t)(M68K_REG_D0+i))!=n68_expected.d[i];
  for(unsigned i=0;i<8;i++)bad|=m68k_get_reg(NULL,(m68k_register_t)(M68K_REG_A0+i))!=n68_expected.a[i];
+ for(unsigned i=0;i<n68_expected.store_count;i++){N68Store v=n68_expected.stores[i];bad|=n68s_read((void*)n68_mem,v.addr,v.size)!=v.value;}
  if(n68_expected.store_size)bad|=n68s_read((void*)n68_mem,n68_expected.store_addr,n68_expected.store_size)!=n68_expected.store_value;
  if(bad){
   if(n68_mismatch<5)fprintf(stderr,"shadow mismatch site=%06x pc=%08x/%08x sr=%04x/%04x cycles=%d/%u\n",n68_current_pc,pc,n68_expected.pc,sr,n68_expected.sr,cycles,n68_expected_cycles);
