@@ -36,6 +36,14 @@ static unsigned in_custom(unsigned a) { return a >= 0xdff000 && a < 0xdff200; }
 static unsigned raw8(unsigned a) { return mem[a & 0xffffff]; }
 #ifdef LOTUS_NATIVE_STATE_CHECK
 static uint64_t bus_events,bus_hash=UINT64_C(1469598103934665603);
+static uint64_t byte_bus_events,byte_bus_hash=UINT64_C(1469598103934665603);
+static void byte_bus_event(unsigned a,unsigned write,unsigned v){
+ if(!in_custom(a)&&a!=0xbfe001u)return;
+ uint64_t data[]={a,write,v&255u};
+ for(unsigned k=0;k<3;k++)for(unsigned i=0;i<8;i++){byte_bus_hash=(byte_bus_hash^(data[k]&255))*UINT64_C(1099511628211);data[k]>>=8;}
+ byte_bus_events++;
+}
+
 static void bus_event(unsigned a,unsigned width,unsigned write,unsigned v){
  if(!in_custom(a))return;
  uint64_t data[]={a,width,write,v};
@@ -44,9 +52,10 @@ static void bus_event(unsigned a,unsigned width,unsigned write,unsigned v){
 }
 #else
 #define bus_event(a,width,write,v) ((void)0)
+#define byte_bus_event(a,write,v) ((void)0)
 #endif
 
-unsigned int m68k_read_memory_8(unsigned int a){
+static unsigned int read_memory_8_impl(unsigned int a){
  a &= 0xffffff;
  if(cia_input_enabled && a==0xbfe001){
   fire_reads++;
@@ -74,6 +83,9 @@ unsigned int m68k_read_memory_8(unsigned int a){
  }
  return raw8(a);
 }
+unsigned int m68k_read_memory_8(unsigned int a){
+ unsigned v=read_memory_8_impl(a);byte_bus_event(a&0xffffffu,0,v);return v;
+}
 unsigned int m68k_read_memory_16(unsigned int a){
  if(copper_enabled && (a==0xdff088||a==0xdff08a))copper_jump(&copper,(a-0xdff088)/2);
  unsigned hi=m68k_read_memory_8(a),lo=m68k_read_memory_8(a+1);
@@ -81,6 +93,7 @@ unsigned int m68k_read_memory_16(unsigned int a){
 unsigned int m68k_read_memory_32(unsigned int a){return(m68k_read_memory_16(a)<<16)|m68k_read_memory_16(a+2);}
 void m68k_write_memory_8(unsigned int a,unsigned int v){
  a &= 0xffffff;
+ byte_bus_event(a,1,v);
  if(beam_enabled && in_custom(a)) writes[(a-0xdff000)/2]++;
  mem[a]=v;
 }
@@ -215,6 +228,7 @@ void lotus_native_state_report(void){
  for(unsigned i=0;i<sizeof digest;i++)printf("%02x",digest[i]);
  putchar('\n');
  printf("custom_bus_word_events=%llu hash=%016llx\n",(unsigned long long)bus_events,(unsigned long long)bus_hash);
+ printf("custom_cia_byte_events=%llu hash=%016llx\n",(unsigned long long)byte_bus_events,(unsigned long long)byte_bus_hash);
 }
 #endif
 int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames){

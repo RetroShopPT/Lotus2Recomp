@@ -306,3 +306,36 @@ per mode: 18.14 s Musashi, 17.29 s Hybrid (wall clock); user CPU time
 The 0.13 application was left running undisturbed for manual testing.
 Next: guarded bit operations, RTE interrupt handling and native basic
 blocks with controlled benchmarks and broader trajectories.
+
+## Interactive Preview 0.15 Hybrid — read-only bus bits and RTE IRQ transitions
+
+BTST can use an optional pure byte-read bus permission after all address
+and fetch guards have succeeded. The Lotus adapter allows the modeled
+custom window and CIA-A port A; bit-changing operations still require RAM.
+Guarded supervisor RTE can restore a frame that unmasks a pending IRQ
+when the adapter explicitly supports the original exception commit.
+PC/SP/SR restoration precedes the existing interrupt path and RTE cycle
+charge. User/trace returns and unsafe stack/target addresses remain
+fallbacks. Shared semantic contracts: AmigaRecompKit
+20bf7b03b54f3c45a8994e2d1499a2193223b67c.
+
+3,824,787 synthetic differential comparisons per mode, decoder audit
+589,824 candidates, independent BTST/RTE capability tests, and six
+explicit interrupt-level transitions (1–6, state, frame, cycles) passed.
+On the existing private trace, Hybrid dispatched 48,270,363/48,274,780
+native (99.9909%), including 1,627,456 MOVE bus, 37,179 BTST bus and
+72,587 RTE IRQ-transition executions. 4,417 interpreted: 1,142 guards,
+3,273 misses, two unsupported TRAP instructions.
+Both engines match all prior reference diagnostics and the new ordered
+custom/CIA byte-bus digest: 4,057,049 events, hash d9bc052a6bda7b86.
+Ordered custom word-bus digest: 2,009,931 events, hash 224a632fbd274726.
+Six raster checks, complete PCM/channel counts, 3,122 CPU/MMIO checkpoint
+digest and final RAM SHA-256 are identical.
+This is one bounded trace, not full game or independent native CPU
+coverage. RTE still invokes the pinned interrupt machinery.
+
+Exploratory paired timing (one run per mode, low process priority, other
+qualification builds active): 16.34 s Musashi, 17.83 s Hybrid wall time,
+10.14/11.59 s user CPU. No controlled performance advantage demonstrated.
+Next: guard-safe CLR/MOVE byte operations, miss classification, efficient
+native blocks, independent exception engine and broader trajectories.

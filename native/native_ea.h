@@ -313,8 +313,12 @@ static inline unsigned n68_bit(Native68kState *s,uint16_t op,uint64_t ext){
  s->pc+=2*st;
  N68EA e=n68_plan_ea(s,m,r,w,de);
  s->pc=oldpc;
- if(!n68_allowed(s,e,w)||!n68_fetch(s,be,st)||!n68_fetch(s,de,ew))return 0;
+ int ordinary=n68_allowed(s,e,w);
+ int bus=!ordinary&&!k&&e.memory&&s->read&&s->allow_btst_bus&&s->allow_btst_bus(s->ctx,e.addr);
+ if((!ordinary&&!bus)||!n68_fetch(s,be,st)||!n68_fetch(s,de,ew))return 0;
+ /* All guards and instruction fetches have completed before this read. */
  uint32_t v=m==0?s->d[r]:e.memory?s->read(s->ctx,e.addr,1):de&255u;
+ s->used_btst_bus=(unsigned)bus;
  uint32_t mask=UINT32_C(1)<<bit;
  s->sr=(uint16_t)((s->sr&~4u)|((v&mask)?0u:4u));
  if(k){
@@ -470,15 +474,19 @@ static inline unsigned n68_scc(Native68kState *s,uint16_t op,uint64_t ext){
  else{s->store_addr=e.addr;s->store_size=1;s->store_value=v;}
  s->pc+=2+2*ew;return m==0?(v?6:4):8+n68_src_cost(m,r,8);
 }
-/* RTE only for the pinned 68000 normal supervisor frame. A return to user
- * mode, trace or newly unmasked IRQ needs the original exception machinery. */
+/* RTE only for the pinned 68000 normal supervisor frame. User and trace
+ * returns remain interpreter paths. Newly unmasked IRQs require explicit
+ * host capability: the host restores the frame then services the pending
+ * interrupt using the original exception machinery, in the same order. */
 static inline unsigned n68_rte(Native68kState *s,uint16_t op,uint64_t ext){
  (void)op;(void)ext;uint32_t sp=s->a[7];
  if(!(s->sr&0x2000)||!n68_allowed(s,(N68EA){sp,1},16)||!n68_allowed(s,(N68EA){sp+2,1},32))return 0;
  unsigned sr=s->read(s->ctx,sp,2)&0xa71fu;
- if(!(sr&0x2000)||(sr&0x8000)||s->irq>((sr>>8)&7))return 0;
+ unsigned irq_transition=s->irq>((sr>>8)&7);
+ if(!(sr&0x2000)||(sr&0x8000)||(irq_transition&&!s->rte_irq_commit))return 0;
  uint32_t pc=s->read(s->ctx,sp+2,4);
  if(!n68_allowed(s,(N68EA){pc,1},16))return 0;
+ s->rte_irq_transition=irq_transition;
  s->a[7]=sp+6;s->pc=pc;s->sr=(uint16_t)sr;return 20;
 }
 static inline int n68_an_alu_valid(uint16_t op){

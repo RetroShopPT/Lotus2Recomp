@@ -197,6 +197,38 @@ int main(void){
  lotus_native_set_enabled(1);m68k_set_reg(M68K_REG_PC,pc);
  assert(m68k_execute(1)==4&&lotus_native_executions()==count+1);
  puts("PASS: compatibility mode bypasses generated handlers");
+ /* RTE unmasking a pending IRQ must acknowledge it and push exactly the
+    same frame as the original handler, with the same combined cycle cost. */
+ uint32_t rte_pc=0;
+ for(unsigned i=0;i<sizeof fixtures/sizeof fixtures[0];i++)if(fixtures[i].op==0x4e73){rte_pc=fixtures[i].pc;break;}
+ assert(rte_pc);
+ for(unsigned level=1;level<=6;level++){
+  uint32_t reference[9]={0};int reference_cycles=0;
+  for(unsigned enabled=0;enabled<2;enabled++){
+   lotus_native_set_enabled(enabled);
+   m68k_set_irq(0);m68k_set_reg(M68K_REG_SR,0x2700);
+   m68k_set_reg(M68K_REG_SP,0x41000);
+   m68k_write_memory_16(0x41000,0x201f);
+   m68k_write_memory_32(0x41002,0x50000);
+   m68k_write_memory_32((24+level)*4,0x51000);
+   m68k_write_memory_16(rte_pc,0x4e73);m68k_set_reg(M68K_REG_PC,rte_pc);
+   m68k_set_irq(level);
+   uint64_t native_before=lotus_native_executions();
+   int actual_cycles=m68k_execute(1);
+   uint32_t result[]={m68k_get_reg(NULL,M68K_REG_PC),m68k_get_reg(NULL,M68K_REG_SR),
+    m68k_get_reg(NULL,M68K_REG_SP),m68k_get_reg(NULL,M68K_REG_ISP),m68k_get_reg(NULL,M68K_REG_USP),
+    m68k_read_memory_16(0x41000),m68k_read_memory_32(0x41002),
+    m68k_get_reg(NULL,M68K_REG_PPC),m68k_get_reg(NULL,M68K_REG_IR)};
+   assert(result[0]==0x51000&&result[1]==(0x201fu|(level<<8))&&result[2]==0x41000);
+   assert(result[5]==0x201f&&result[6]==0x50000);
+   assert(lotus_native_executions()==native_before+enabled);
+   if(!enabled){memcpy(reference,result,sizeof result);reference_cycles=actual_cycles;}
+   else assert(!memcmp(reference,result,sizeof result)&&actual_cycles==reference_cycles);
+  }
+ }
+ m68k_set_irq(0);
+ puts("PASS: RTE pending IRQ transitions 1-6, exception frame, CPU state and combined cycles");
+
  assert(lotus_dispatch_report()==0);
  printf("PASS: %u generated native instruction executions; state/cycles and opcode/extension/STOP/HALT/IRQ/reset fallback\n",checked);
 }
