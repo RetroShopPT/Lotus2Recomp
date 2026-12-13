@@ -10,12 +10,14 @@ enum {LEFT=1,RIGHT=2,UP=4,DOWN=8,FIRE=16,MAX_DEVICES=16};
 typedef struct {
  IOHIDDeviceRef ref;
  uint32_t x,y,hat,dpad;
- uint64_t buttons;
+ uint64_t buttons,connection;
+ uint32_t vendor,product;
  unsigned fire;
  char name[192];
 } ClassicDevice;
 static ClassicDevice devices[MAX_DEVICES];
 static unsigned count;
+static uint64_t next_connection;
 static IOHIDManagerRef manager;
 uint32_t classic_hid_axis(int64_t value,int64_t minimum,int64_t maximum,int vertical){
  if(maximum<=minimum)return 0;
@@ -39,11 +41,17 @@ static int index_of(IOHIDDeviceRef ref){
  for(unsigned i=0;i<count;i++)if(devices[i].ref==ref)return (int)i;
  return -1;
 }
+static uint32_t number_property(IOHIDDeviceRef ref,CFStringRef key){
+ CFTypeRef p=IOHIDDeviceGetProperty(ref,key);int value=0;
+ if(p&&CFGetTypeID(p)==CFNumberGetTypeID())CFNumberGetValue((CFNumberRef)p,kCFNumberIntType,&value);
+ return (uint32_t)value;
+}
 static void attached(void *ctx,IOReturn result,void *sender,IOHIDDeviceRef ref){
  (void)ctx;(void)sender;
  if(result!=kIOReturnSuccess||count>=MAX_DEVICES||index_of(ref)>=0)return;
  ClassicDevice *d=&devices[count++];memset(d,0,sizeof *d);
  d->ref=(IOHIDDeviceRef)CFRetain(ref);d->fire=0;
+ d->vendor=number_property(ref,CFSTR(kIOHIDVendorIDKey));d->product=number_property(ref,CFSTR(kIOHIDProductIDKey));d->connection=++next_connection;
  CFTypeRef product=IOHIDDeviceGetProperty(ref,CFSTR(kIOHIDProductKey));
  if(product&&CFGetTypeID(product)==CFStringGetTypeID()&&CFStringGetCString((CFStringRef)product,d->name,sizeof d->name,kCFStringEncodingUTF8))return;
  snprintf(d->name,sizeof d->name,"USB HID joystick %u",count);
@@ -103,6 +111,11 @@ void classic_hid_close(void){
 }
 unsigned classic_hid_count(void){return count;}
 const char *classic_hid_name(unsigned index){return index<count?devices[index].name:"";}
+uint64_t classic_hid_buttons(unsigned index){return index<count?devices[index].buttons:0;}
+uint32_t classic_hid_directions(unsigned index){return index<count?devices[index].x|devices[index].y|devices[index].hat|devices[index].dpad:0;}
+uint32_t classic_hid_vendor_id(unsigned index){return index<count?devices[index].vendor:0;}
+uint32_t classic_hid_product_id(unsigned index){return index<count?devices[index].product:0;}
+uint64_t classic_hid_connection_id(unsigned index){return index<count?devices[index].connection:0;}
 void classic_hid_fire_button(unsigned index,unsigned usage){if(index<count)devices[index].fire=usage<=64?usage:0;}
 uint32_t classic_hid_read(unsigned index){
  if(index>=count)return 0;
@@ -124,6 +137,7 @@ int classic_hid_self_test(void){
  assert(classic_hid_hat(3,0,3)==LEFT&&classic_hid_hat(4,0,3)==0);
  assert(normalized(LEFT|RIGHT|UP)==UP&&normalized(UP|DOWN)==0);
  assert(classic_hid_read(999)==0);
+ assert(!classic_hid_buttons(999)&&!classic_hid_directions(999)&&!classic_hid_vendor_id(999)&&!classic_hid_product_id(999)&&!classic_hid_connection_id(999));
  puts("PASS: classic HID signed/unsigned axes, hats (4/8 positions), diagonals, neutral and opposite-direction handling");
  return 1;
 }

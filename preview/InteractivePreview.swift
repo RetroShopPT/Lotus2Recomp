@@ -48,7 +48,7 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.18 Hybrid"
+    static let version="0.19 Hybrid"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -72,6 +72,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private let activeEngine:AmigaCPUEngine,defaults:UserDefaults
     private var configuration:AmigaGameConfiguration
     private var configurationPanel:AmigaConfigurationWindow?
+    private var mappingPanel:AmigaControllerMappingWindow?
+    private var controllerProfiles=AmigaControllerProfiles()
+    private var inputRuntime=[AmigaControllerRuntime(),AmigaControllerRuntime()]
     private var resumeAfterConfiguration=false
     private var pictureLabel:NSTextField?
     private var classicMode=false,hidAvailable=false,swapPorts=false,fireUsage:UInt32=0
@@ -85,6 +88,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     init(presenter:Presenter,path:String?,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,defaults:UserDefaults){
         self.presenter=presenter;initialPath=path;self.smoke=smoke;self.audioSmoke=audioSmoke;self.raceSmoke=raceSmoke
         self.configuration=configuration;self.activeEngine=activeEngine;self.defaults=defaults
+        if !smoke && !audioSmoke {controllerProfiles=AmigaControllerProfiles.load(defaults)}
     }
     func applicationDidFinishLaunching(_ notification:Notification) {
         let root=NSView()
@@ -155,7 +159,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         presenter.intensity=Float(value.intensity);presenter.aspect43=value.aspect43
         pictureLabel?.stringValue=presenter.mode.name
         if classicMode != value.classicHID {
-            classicMode=value.classicHID;game.pressed.removeAll()
+            classicMode=value.classicHID;game.pressed.removeAll();resetControllerRuntime()
             if classicMode {hidAvailable=classic_hid_open() != 0}
             else {classic_hid_close();hidAvailable=false}
         }
@@ -172,9 +176,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             hybridAvailable:PreviewBuild.hybridAvailable,displayNames:CRTMode.allCases.map{$0.name},
             changed:{[weak self] value in self?.applyConfiguration(value)},
             fullscreen:{[weak self] in self?.window.toggleFullScreen(nil)},
+            configureControllers:{[weak self] in self?.showControllerMapping()},
             closed:{[weak self] in
                 guard let self=self else{return}
-                self.configurationPanel=nil
+                self.mappingPanel?.close();self.configurationPanel=nil
                 if !self.closing && self.resumeAfterConfiguration && self.paused {self.togglePause()}
                 if !self.closing {self.window.makeKeyAndOrderFront(nil);self.window.makeFirstResponder(self.game)}
             })
@@ -209,8 +214,42 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
         }
     }
+    private func resetControllerRuntime(){for i in inputRuntime.indices{inputRuntime[i].reset()}}
+    private func controllerSamples()->[AmigaControllerSample]{
+        if classicMode {
+            guard hidAvailable else{return []}
+            return (0..<classic_hid_count()).map{i in
+                let name=String(cString:classic_hid_name(i))
+                let vid=classic_hid_vendor_id(i),pid=classic_hid_product_id(i)
+                let model=String(format:"HID:%04X:%04X",vid,pid)+(vid==0 || pid==0 ? ":"+name:"")
+                return AmigaControllerSample(model:model,connection:"HID:"+String(classic_hid_connection_id(i)),name:name,buttons:classic_hid_buttons(i),directions:classic_hid_directions(i),gameController:false)
+            }
+        }
+        return GCController.controllers().compactMap{c in
+            guard let g=c.extendedGamepad else{return nil}
+            let buttons:[GCControllerButtonInput?]=[g.buttonA,g.buttonB,g.buttonX,g.buttonY,g.leftShoulder,g.rightShoulder,g.leftTrigger,g.rightTrigger,g.leftThumbstickButton,g.rightThumbstickButton,g.buttonMenu,g.buttonOptions]
+            var mask:UInt64=0
+            for (i,b) in buttons.enumerated() where b?.isPressed==true {mask |= 1<<UInt64(i)}
+            let name=c.vendorName ?? "GameController"
+            let dirs=Controls.axes(x:g.dpad.xAxis.value,y:g.dpad.yAxis.value,fire:false)|Controls.axes(x:g.leftThumbstick.xAxis.value,y:g.leftThumbstick.yAxis.value,fire:false)
+            return AmigaControllerSample(model:"GC:"+name+":"+c.productCategory,connection:"GC:"+String(describing:ObjectIdentifier(c)),name:name,buttons:mask,directions:dirs,gameController:true)
+        }
+    }
+    private func showControllerMapping(){
+        guard !closing,configurationPanel != nil else{return}
+        if let panel=mappingPanel{panel.window?.makeKeyAndOrderFront(nil);return}
+        resetControllerRuntime()
+        let panel=AmigaControllerMappingWindow(profiles:controllerProfiles,hidFire:Int(fireUsage),
+            sampler:{[weak self] in self?.controllerSamples() ?? []},
+            saved:{[weak self] profiles in
+                guard let self=self else{return};self.controllerProfiles=profiles;self.resetControllerRuntime()
+                if !self.smoke && !self.audioSmoke{profiles.save(self.defaults)}
+            },
+            closed:{[weak self] in self?.mappingPanel=nil;self?.resetControllerRuntime()})
+        mappingPanel=panel;panel.window?.center();panel.showWindow(nil);panel.window?.makeKeyAndOrderFront(nil)
+    }
     private func togglePause() {
-        paused.toggle();epoch &+= 1;game.pressed.removeAll()
+        paused.toggle();epoch &+= 1;game.pressed.removeAll();resetControllerRuntime()
         if paused {audio?.suspend();statusLabel.stringValue="PAUSA — Esc para continuar"}
         else {audio?.resume();lastStepTime=0}
     }
@@ -229,19 +268,16 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
         busy=true
         let packetEpoch=epoch
-        let pads=GCController.controllers()
         var primary:UInt32=0,secondary:UInt32=0
         if window.isKeyWindow {
-            if classicMode {
-                if hidAvailable {
-                    classic_hid_fire_button(0,fireUsage);classic_hid_fire_button(1,fireUsage)
-                    primary=classic_hid_read(0);secondary=classic_hid_read(1)
-                }
-            } else {
-                primary=pads.first.map(Controls.controller) ?? 0
-                secondary=pads.count>1 ? Controls.controller(pads[1]):0
+            let samples=controllerSamples()
+            for i in 0..<2 {
+                let sample=samples.indices.contains(i) ? samples[i]:nil
+                let profile=sample.map{controllerProfiles.models[$0.model] ?? .defaults(for:$0,hidFire:Int(fireUsage))}
+                let flags=inputRuntime[i].output(sample,profile:profile,frame:status.frame)
+                if i==0{primary=flags}else{secondary=flags}
             }
-        }
+        } else {resetControllerRuntime()}
         let player1=Controls.combine(window.isKeyWindow ? game.keyboard:0,primary)
         let p1=swapPorts ? player1:secondary
         let p2=swapPorts ? secondary:player1
@@ -353,8 +389,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         catch {renderErrors+=1;statusLabel?.stringValue="Erro Metal: \(error)"}
     }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
-    func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll()}
-    func windowWillClose(_ notification:Notification) {closing=true;configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
+    func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}
+    func windowWillClose(_ notification:Notification) {closing=true;mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }
 @main struct PreviewMain {
@@ -362,7 +398,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let args=CommandLine.arguments
         do {
             if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
-            if args.contains("--input-test"){Controls.selfTest();exit(0)}
+            if args.contains("--input-test"){Controls.selfTest();AmigaControllerRuntime.selfTest();AmigaControllerMappingWindow.selfTest();exit(0)}
             if args.contains("--audio-test"){try HostPCMOutput.selfTest();exit(0)}
             if args.contains("--hid-test"){exit(classic_hid_self_test() != 0 ? 0:1)}
             let presenter=try Presenter()

@@ -8,14 +8,15 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let changed:(AmigaGameConfiguration)->Void
     private let closed:()->Void
     private let fullscreen:()->Void
+    private let configureControllers:(()->Void)?
     private let displayNames:[String]
     private var page=0
     private let contents=NSStackView()
     private var engineInfo:NSTextField?
     init(title:String,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,hybridAvailable:Bool,
-         displayNames:[String],changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,closed:@escaping()->Void) {
+         displayNames:[String],changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,closed:@escaping()->Void) {
         config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
-        self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.closed=closed
+        self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.configureControllers=configureControllers;self.closed=closed
         let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:620,height:460),
                           styleMask:[.titled,.closable,.utilityWindow],backing:.buffered,defer:false)
         panel.title=title+" — Configuration";panel.isReleasedWhenClosed=false
@@ -93,7 +94,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         default:
             row("Controller backend",pop(["GameController","Classic USB HID"],config.classicHID ? 1:0,#selector(backendChanged(_:))))
             row("Swap controller ports",toggle(config.swapPorts,#selector(swapChanged(_:))))
-            row("HID Fire button",pop(["Any","1","2","3","4"],config.fireButton,#selector(fireChanged(_:))))
+            row("Default HID Fire",pop(["Any","1","2","3","4"],config.fireButton,#selector(fireChanged(_:))))
+            if configureControllers != nil {row("Controller mapping",NSButton(title:"Define Joystick Buttons…",target:self,action:#selector(openMapping)))}
             note("Move: arrows / WASD or D-pad / stick\nFire: Space / Return or gamepad A\nPause: Esc • Configuration: Command-,")
         }
     }
@@ -109,6 +111,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func swapChanged(_ s:NSButton){config.swapPorts=s.state == .on;update()}
     @objc private func fireChanged(_ s:NSPopUpButton){config.fireButton=s.indexOfSelectedItem;update()}
     @objc private func toggleFullscreen(){fullscreen()}
+    @objc private func openMapping(){configureControllers?()}
     @objc private func resetDefaults(){config=AmigaGameConfiguration();if !hybridAvailable{config.engine = .musashi};update();render()}
     @objc private func done(){window?.close()}
     static func selfTest(){

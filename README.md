@@ -429,3 +429,29 @@ All six diagnostic traces match. Limited benchmark, not a sustained
 game FPS or latency claim. No independent scheduler/exception engine
 or native basic blocks; full manual race and additional trajectories
 remain to be qualified.
+
+## Interactive Preview 0.19 Hybrid — controller assignment
+
+Configuration > Controls > Define Joystick Buttons opens the shared
+controller editor. Select a connected controller on the selected backend,
+define all actions or individual physical inputs, wait for neutral before
+capturing a single input, test the virtual outputs and Save. Primary and
+alternate bindings each support Normal, minimum-duration Hold (20–5000 ms),
+Toggle and independently enabled AutoFire (1–25 Hz, nominal PAL frame timing).
+Supports the five digital Amiga actions, up to 64 HID buttons and available
+GameController extended-gamepad inputs. Existing default maps remain
+available; model layouts are saved per game/backend. HID keys use VID/PID;
+GameController keys use vendor/model category. Identical models share maps.
+Runtime state is not persisted; reset and neutral rearm protect against
+stuck outputs on disconnect, focus loss, pause and configuration changes.
+Player ports retain connection order and the existing Swap option.
+Shared implementation: AmigaRecompKit 72542fa7faf4765fbc19c35fcaf170ff6f2fcbbf.
+
+Model/persistence, capture, two independent bindings, combined Toggle and
+AutoFire, Hold, disconnect/reset, no-device and AppKit editor tests pass.
+Both original scripted GUI driving regressions reach frame 3128 with 2008
+valid frames, zero render errors and PCM drops. These automated regressions
+use scripted game inputs, not attached physical devices. Physical GamerPro
+and DaemonBite qualification is pending. No firmware changes, independent
+per-serial maps, explicit player assignment, analog calibration or NTSC
+timing are claimed. CPU and chipset code are unchanged from 0.18.

@@ -36,8 +36,8 @@ $(BUILD)/preview_core_test: preview/preview_core_test.c preview/lotus_preview.h 
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
 $(BUILD)/classic_hid.o: preview/classic_hid.c preview/classic_hid.h | $(BUILD)
 	$(CC) $(CFLAGS) -Werror -c $< -o $@
-$(BUILD)/InteractivePreview: preview/InteractivePreview.swift preview/GameConfiguration.swift preview/ConfigurationWindow.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(OBJECTS)
-	$(SWIFTC) -swift-version 5 -O -import-objc-header preview/PreviewBridge.h -framework Cocoa -framework Metal -framework MetalKit -framework GameController -framework AVFoundation -framework IOKit $< preview/GameConfiguration.swift preview/ConfigurationWindow.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
+$(BUILD)/InteractivePreview: preview/InteractivePreview.swift preview/GameConfiguration.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift preview/ConfigurationWindow.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(OBJECTS)
+	$(SWIFTC) -swift-version 5 -O -import-objc-header preview/PreviewBridge.h -framework Cocoa -framework Metal -framework MetalKit -framework GameController -framework AVFoundation -framework IOKit $< preview/GameConfiguration.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift preview/ConfigurationWindow.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
 preview: $(BUILD)/InteractivePreview $(BUILD)/preview_core_test
 preview-check: preview
 	$(BUILD)/InteractivePreview --input-test
@@ -100,8 +100,8 @@ native-hybrid: $(BUILD)/native_baseline $(BUILD)/native_hybrid
 
 # Private, locally generated hybrid application; never distribute its binary.
 .PHONY: preview-hybrid-check preview-hybrid-app
-$(BUILD)/InteractivePreviewHybrid: preview/InteractivePreview.swift preview/GameConfiguration.swift preview/ConfigurationWindow.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS)
-	$(SWIFTC) -D LOTUS_HYBRID_PREVIEW -swift-version 5 -O -import-objc-header preview/PreviewBridge.h -framework Cocoa -framework Metal -framework MetalKit -framework GameController -framework AVFoundation -framework IOKit $< preview/GameConfiguration.swift preview/ConfigurationWindow.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS) -o $@
+$(BUILD)/InteractivePreviewHybrid: preview/InteractivePreview.swift preview/GameConfiguration.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift preview/ConfigurationWindow.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS)
+	$(SWIFTC) -D LOTUS_HYBRID_PREVIEW -swift-version 5 -O -import-objc-header preview/PreviewBridge.h -framework Cocoa -framework Metal -framework MetalKit -framework GameController -framework AVFoundation -framework IOKit $< preview/GameConfiguration.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift preview/ConfigurationWindow.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS) -o $@
 preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
 	$(BUILD)/InteractivePreviewHybrid --configuration-test
 	$(BUILD)/InteractivePreviewHybrid --input-test
@@ -109,7 +109,7 @@ preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
 	$(BUILD)/InteractivePreviewHybrid --audio-test
 	$(BUILD)/InteractivePreviewHybrid --hid-test
 preview-hybrid-app: $(BUILD)/InteractivePreviewHybrid
-	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.18 Hybrid.app" preview/Info-Hybrid.plist
+	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.19 Hybrid.app" preview/Info-Hybrid.plist
 
 .PHONY: native-decode-check
 native-decode-check:
