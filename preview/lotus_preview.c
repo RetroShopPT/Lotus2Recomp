@@ -21,6 +21,7 @@
 static unsigned char mem[1<<24];
 static unsigned char disk[901120];
 static BeamClock beam;
+static unsigned video_ntsc;
 static unsigned beam_enabled,copper_enabled;
 static CopperModel copper;
 static unsigned blitter_enabled,blit_failed;
@@ -77,7 +78,7 @@ static unsigned int read_memory_8_impl(unsigned int a){
    }
   }
   if(a>=0xdff004 && a<=0xdff007){
-   unsigned v=(a<0xdff006)?beam_vposr(&beam):beam_vhposr(&beam);
+   unsigned v=(a<0xdff006)?beam_vposr_mode(&beam,video_ntsc):beam_vhposr_mode(&beam,video_ntsc);
    return (a&1)?v&255:v>>8;
   }
  }
@@ -152,9 +153,10 @@ static void finish_frame(void){
 }
 static void sample_display(uint64_t cycles){
  if(cycles<next_line)return;
- uint64_t line=next_line/(2*BEAM_HCLOCKS);next_line+=2*BEAM_HCLOCKS;
- unsigned v=line%BEAM_LINES;
- uint64_t frame=line/BEAM_LINES;
+ uint64_t line=beam_absolute_line(next_line,video_ntsc);
+ next_line=beam_line_start(line+1,video_ntsc)+128;
+ unsigned v=line%beam_lines(video_ntsc);
+ uint64_t frame=line/beam_lines(video_ntsc);
  if(frame!=display_frame){finish_frame();display_frame=frame;rows=0;}
  uint8_t *row=NULL;
  if(v>=44&&v<244&&copper.regs[0x8e/2]==0x2c81&&copper.regs[0x90/2]==0xf4c1&&copper.regs[0x92/2]==0x38&&copper.regs[0x94/2]==0xd0)
@@ -166,7 +168,7 @@ static void advance_display(void){
  while(copper.next_tick<=beam.cpu_cycles){
   BeamClock at={copper.next_tick};
   audio_write_cycle=at.cpu_cycles;
-  copper_tick(&copper,&at,copper_rd,NULL);
+  copper_tick_mode(&copper,&at,copper_rd,NULL,video_ntsc);
   sample_display(at.cpu_cycles);
   copper.next_tick+=COPPER_TICK_CYCLES;
  }
@@ -176,6 +178,12 @@ static void advance_display(void){
 static int fail(const char *reason){
  status.fault=1;fault_text=reason;return -1;
 }
+int lotus_preview_set_ntsc(unsigned ntsc){
+ if(opened||ntsc>1)return 0;
+ video_ntsc=ntsc;return 1;
+}
+unsigned lotus_preview_frame_cycles(void){return beam_frame_cycles(video_ntsc);}
+unsigned lotus_preview_cpu_hz(void){return beam_cpu_hz(video_ntsc);}
 int lotus_preview_open(const char *adf){
  if(opened)return 3;
  FILE *f=fopen(adf,"rb");if(!f)return 1;
@@ -296,7 +304,7 @@ const char *lotus_preview_fault(void){return fault_text;}
 
 int lotus_preview_audio_enable(void){
  if(!opened||status.steps||audio_enabled)return 0;
- paula_init(&paula,audio_sink,NULL);audio_enabled=1;return 1;
+ paula_init_clock(&paula,audio_sink,NULL,beam_cpu_hz(video_ntsc));audio_enabled=1;return 1;
 }
 size_t lotus_preview_audio_drain(int16_t *out,size_t cap){
  if(!audio_enabled||!out)return 0;

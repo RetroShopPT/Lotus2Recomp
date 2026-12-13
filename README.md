@@ -617,3 +617,74 @@ normal controls. The final signed private feed reported up to date at
 build 23. Long manual racing, image-quality assessment, background
 reminder behavior in a real race and physical controllers remain
 pending.
+
+## Interactive Preview 0.24 Hybrid — display pacing and NTSC Force
+
+Display configuration now separates the emulated video standard from
+the Metal presentation rate. Select PAL (original) or NTSC Force
+(experimental, next launch), Auto / 50 / 60 / 90 / 120 FPS, optional FPS
+counter, Soft Picture, Smooth Motion and existing CRT/aspect settings.
+Auto requests the screen's maximum refresh rate. MetalKit may choose a
+nearby supported refresh divisor (50 requested produced about 40 on the
+120 Hz test display); the counter measures completed GPU renders and
+emulated fields per second, not unique animation frames or scanout.
+The counter is off by default, including fullscreen. Existing preferences
+decode without loss. NTSC is not enabled by default.
+
+The experimental non-interlaced timing model uses 262 NTSC lines,
+alternating 227/228 color clocks, 7,159,090 modeled CPU Hz, and a
+119,210-cycle field (~60.054 Hz). Original PAL remains 312 x 227 color
+clocks, 7,093,790 CPU Hz and 141,648 cycles (~50.080 Hz). Beam reads,
+Copper comparisons/restart, vertical blank IRQ, raster sampling and
+Paula's output clock use the selected standard. This is a timing subset,
+not cycle-exact Amiga hardware, interlace, genlock or complete DMA/IRQ
+emulation. Game speed/clock/physics and music can differ in NTSC;
+subjective comparisons and full manual race qualification are pending.
+Controller timed hold and Hz-based autofire use the selected nominal
+50/60 field rate. Classic three-on/three-off remains frame-based.
+Smooth Motion uses the selected field interval.
+
+Metal submission no longer synchronously blocks the UI for each displayed
+frame. Published source textures are immutable while retained by command
+buffers, with at most two presentations in flight. Offline readback
+tests remain synchronous. Audio refills when the worker finishes a
+field and queue budget permits. NTSC uses 2,880-sample startup prefill
+and a 3,840-sample target (60/80 ms) to improve scheduling headroom.
+PAL queue defaults remain unchanged. FPS controls never alter emulated
+clock or PCM sample rate.
+
+Command-line test overrides: --pal, --ntsc-force, --fps=0/50/60/90/120,
+--show-fps, --soft-picture, --smooth-motion, --fullscreen, --windowed.
+Normal launches use the saved preferences. To recover from unsuitable
+experimental timing, launch with --pal and select PAL in configuration.
+
+Qualification on Apple M1 Pro:
+- All hardware, configuration/migration, controller, audio, update and
+  Metal/CRT readback unit tests pass, including NTSC beam sweeps, VBlank
+  and exactly 48,000 PCM samples per modeled clock second.
+- PAL reference/Hybrid regression: 3,122 frames, six exact raster images,
+  identical CPU state/RAM/MMIO and PCM hashes. Matches the prior stable
+  PAL baseline; 2,992,307 PCM frames, zero dropped.
+- NTSC: 3,600 frames in both engines, 2,266 valid fields, menu/game
+  prompt reached (1,113), all scripted input bits (31). Identical
+  execution summaries, sampled-image and PCM hashes; 2,877,389 PCM
+  frames, 2,228,220 nonzero, zero drops. Hybrid 46,248,738 of
+  46,249,614 fetched instructions executed natively.
+- Accelerated GUI fullscreen and NTSC driving smoke tests pass. With
+  asynchronous Metal and realtime audio, PAL Auto requested 120 FPS,
+  measured 115.88 render FPS and 49.64 fields/s; NTSC requested 60 FPS,
+  measured 55.93 render FPS and 59.50 fields/s after NTSC queue tuning.
+  Each result is the mean of recent one-second samples after pause/resume,
+  not a guaranteed display refresh or long-run benchmark. Zero GPU errors,
+  PCM ring drops or rejected host buffers; real audio engine exercised
+  with output muted. Earlier synchronous PAL and lower-buffer NTSC tests
+  fell short of realtime; fixes above address the observed bottlenecks.
+- No new claim of NTSC gameplay-speed equivalence or cycle-exact hardware.
+
+Run the reusable clock tests with make preview-timing-check and the
+private reference ADF probes with build/preview_timing_hybrid and
+build/preview_timing_test (arguments: reference.adf ntsc 3600).
+For realtime GUI tests use --realtime-display-test with the desired
+timing/FPS/filter arguments. These scripted tests do not persist settings.
+The existing Sparkle signed private update channel, ADF storage and
+rollback packages are preserved.

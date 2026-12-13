@@ -135,7 +135,8 @@ struct AmigaControllerRuntime {
         if v&12==12{v &= ~UInt32(12)}
         return v
     }
-    mutating func output(_ sample:AmigaControllerSample?,profile incoming:AmigaControllerProfile?,frame:UInt64)->UInt32{
+    mutating func output(_ sample:AmigaControllerSample?,profile incoming:AmigaControllerProfile?,frame:UInt64,frameRate:Int=50)->UInt32{
+        let rate=frameRate==60 ? 60:50
         guard let sample=sample,let incoming=incoming else{reset();return 0}
         if connection != sample.connection || profile != incoming || frame<lastFrame {
             reset();connection=sample.connection;profile=incoming
@@ -160,7 +161,7 @@ struct AmigaControllerRuntime {
             let rising=down && !s.pressed
             if rising {
                 if b.mode == .toggle{s.toggled.toggle()}
-                if b.mode == .hold{s.holdUntil=frame &+ UInt64((max(20,min(5000,b.holdMs))+19)/20)}
+                if b.mode == .hold{s.holdUntil=frame &+ UInt64((max(20,min(5000,b.holdMs))*rate+999)/1000)}
             }
             let active:Bool
             switch b.mode{
@@ -170,12 +171,12 @@ struct AmigaControllerRuntime {
             }
             if active && !s.active{s.phaseStart=frame}
             let hz=max(0,min(25,b.autoFireHz))
-            // The game advances at nominal 50 Hz PAL. Phase uses emulated
+            // Use nominal 50 Hz PAL or 60 Hz NTSC. Phase uses emulated
             // frames, not host poll frequency. Pulse starts high, <=25 Hz.
             // Behavioral adaptation of the LLAPI three-on/three-off frame cadence.
             // Independent bindings OR together, preserving separate manual fire.
             let elapsed=frame &- s.phaseStart
-            let on=active && (b.classicCadence==true ? elapsed%6<3 : (hz==0 || ((elapsed%50)*UInt64(hz))%50<25))
+            let on=active && (b.classicCadence==true ? elapsed%6<3 : (hz==0 || ((elapsed%UInt64(rate))*UInt64(hz))%UInt64(rate)<UInt64(rate/2)))
             if on{flags |= 1<<UInt32(i%5)}
             s.pressed=down;s.active=active;states[i]=s
         }
@@ -208,6 +209,10 @@ struct AmigaControllerRuntime {
         _=r.output(with(0),profile:p,frame:20)
         let pulses=(21...30).map{r.output(with(1),profile:p,frame:UInt64($0)) != 0}
         precondition(pulses == [true,true,true,false,false,true,true,true,false,false])
+        var ntscRuntime=AmigaControllerRuntime()
+        _=ntscRuntime.output(with(0),profile:p,frame:0,frameRate:60)
+        let ntscPulses=(1...12).map{ntscRuntime.output(with(1),profile:p,frame:UInt64($0),frameRate:60) != 0}
+        precondition(ntscPulses == [true,true,true,false,false,false,true,true,true,false,false,false])
         precondition(r.output(nil,profile:nil,frame:31)==0)
         precondition(r.output(with(1,0,"2"),profile:p,frame:32)==0)
         _=r.output(with(0,0,"2"),profile:p,frame:33)

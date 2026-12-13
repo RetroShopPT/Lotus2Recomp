@@ -27,6 +27,8 @@ enum PCMOutputError:Error {case format, allocation, render, mismatch}
 final class HostPCMOutput {
     static let sampleRate:Double=48000
     static let prefill=1920, target=2880
+    let prefillFrames:Int,targetFrames:Int
+
     private let engine=AVAudioEngine(),player=AVAudioPlayerNode()
     private let format:AVAudioFormat
     private(set) var budget=PCMQueueBudget()
@@ -36,7 +38,11 @@ final class HostPCMOutput {
         dispatchPrecondition(condition:.onQueue(.main))
         player.volume=muted ? 0:Float(value.isFinite ? max(0,min(1,value)):0.35)
     }
-    init(muted:Bool=false) throws {
+    init(muted:Bool=false,ntsc:Bool=false) throws {
+        // NTSC submits shorter (~800 sample) buffers. Keep additional
+        // host-side scheduling headroom without changing emulated audio.
+        prefillFrames=ntsc ? 2880:Self.prefill
+        targetFrames=ntsc ? 3840:Self.target
         guard let f=AVAudioFormat(standardFormatWithSampleRate:Self.sampleRate,channels:2) else {throw PCMOutputError.format}
         format=f
         engine.attach(player)
@@ -68,7 +74,7 @@ final class HostPCMOutput {
         player.scheduleBuffer(b,at:nil,options:[],completionCallbackType:.dataPlayedBack){[weak self] _ in
             DispatchQueue.main.async {self?.budget.complete(ticket)}
         }
-        if !started && budget.pending>=Self.prefill {player.play();started=true}
+        if !started && budget.pending>=prefillFrames {player.play();started=true}
     }
     func suspend() {
         dispatchPrecondition(condition:.onQueue(.main))

@@ -16,6 +16,11 @@ typedef struct {
 } LotusPreviewStatus;
 /* Returns 0 on success; 1=read/size, 2=unsupported hash, 3=already open. */
 int lotus_preview_open(const char *adf);
+/* Before open only. 0 = original PAL; 1 = experimental non-interlaced NTSC.
+   Returns 1 when accepted, 0 for invalid or already-open selection. */
+int lotus_preview_set_ntsc(unsigned ntsc);
+unsigned lotus_preview_frame_cycles(void);
+unsigned lotus_preview_cpu_hz(void);
 /* Returns 0=frame boundary reached, 1=bounded slice exhausted,
    negative=fault. 0..31 input bits; physical ports 1 and 2. */
 int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames);

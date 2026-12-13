@@ -5,6 +5,7 @@ import Cocoa
 final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private var config:AmigaGameConfiguration
     private let activeEngine:AmigaCPUEngine,hybridAvailable:Bool
+    private let activeVideo:AmigaVideoStandard
     private let changed:(AmigaGameConfiguration)->Void
     private let closed:()->Void
     private let fullscreen:()->Void
@@ -12,12 +13,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let displayNames:[String]
     private var page=0
     private let contents=NSStackView()
-    private var engineInfo:NSTextField?
+    private var engineInfo:NSTextField?,videoInfo:NSTextField?
     init(title:String,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,hybridAvailable:Bool,
-         displayNames:[String],changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,closed:@escaping()->Void) {
+         displayNames:[String],activeVideo:AmigaVideoStandard = .pal,changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,closed:@escaping()->Void) {
         config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
-        self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.configureControllers=configureControllers;self.closed=closed
-        let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:620,height:500),
+        self.activeVideo=activeVideo;self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.configureControllers=configureControllers;self.closed=closed
+        let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:660,height:610),
                           styleMask:[.titled,.closable,.utilityWindow],backing:.buffered,defer:false)
         panel.title=title+" — Configuration";panel.isReleasedWhenClosed=false
         super.init(window:panel);panel.delegate=self;AmigaDemosceneTheme.apply(panel)
@@ -28,7 +29,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         AmigaDemosceneTheme.heading(subtitle,size:27)
         let tabs=NSSegmentedControl(labels:["Game","Display","Sound","Controls"],trackingMode:.selectOne,target:self,action:#selector(tabChanged(_:)))
         tabs.selectedSegment=0
-        contents.orientation = .vertical;contents.alignment = .leading;contents.spacing=15
+        contents.orientation = .vertical;contents.alignment = .leading;contents.spacing=10
         let footer=NSStackView(views:[NSButton(title:"Restore Defaults",target:self,action:#selector(resetDefaults)),NSView(),NSButton(title:"Done",target:self,action:#selector(done))])
         footer.orientation = .horizontal
         (footer.arrangedSubviews.last as? NSButton)?.keyEquivalent="\r"
@@ -64,13 +65,17 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private func toggle(_ state:Bool,_ action:Selector)->NSButton {
         let b=NSButton(checkboxWithTitle:"",target:self,action:action);b.state=state ? .on:.off;return b
     }
-    private func update(){config.normalize();changed(config);engineInfo?.stringValue=engineMessage()}
+    private func update(){config.normalize();changed(config);engineInfo?.stringValue=engineMessage();videoInfo?.stringValue=videoMessage()}
     private func engineMessage()->String {
         let next=hybridAvailable ? config.engine:.musashi
         return "Active: "+activeEngine.title+(next == activeEngine ? "\nCPU selection is applied at launch.":"\nNext launch: "+next.title+". Quit and reopen the game to apply.")
     }
+    private func videoMessage()->String {
+        let active="Active: "+activeVideo.title
+        return active+(config.video==activeVideo ? " • Timing is applied at launch.":" • Restart to apply "+config.video.title+".")
+    }
     private func render(){
-        engineInfo=nil
+        engineInfo=nil;videoInfo=nil
         for v in contents.arrangedSubviews {contents.removeArrangedSubview(v);v.removeFromSuperview()}
         switch page {
         case 0:
@@ -81,13 +86,17 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Diagnostics",toggle(config.showDiagnostics,#selector(diagnosticsChanged(_:))))
             note("Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet. Settings are saved for this title.")
         case 1:
+            row("Video standard",pop(AmigaVideoStandard.allCases.map{$0.title},config.video == .pal ? 0:1,#selector(videoChanged(_:))))
+            let timing=text(videoMessage());videoInfo=timing;contents.addArrangedSubview(timing);timing.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+            row("Frame rate",pop(AmigaGameConfiguration.frameRateTitles,AmigaGameConfiguration.frameRates.firstIndex(of:config.fpsLimit) ?? 0,#selector(fpsChanged(_:))))
+            row("Show FPS counter",toggle(config.fpsVisible,#selector(fpsCounterChanged(_:))))
             row("Picture",pop(displayNames,config.displayMode,#selector(pictureChanged(_:))))
             row("CRT intensity",slider(config.intensity,#selector(intensityChanged(_:))))
             row("Soft Picture",toggle(config.softEnabled,#selector(softChanged(_:))))
             row("Smooth Motion (experimental)",toggle(config.motionEnabled,#selector(motionChanged(_:))))
             row("4:3 aspect ratio",toggle(config.aspect43,#selector(aspectChanged(_:))))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
-            note("Changes preview directly on the game image. NeoGeo CRT is the default. Soft Picture uses linear sampling; Smooth Motion adds display-paced frame interpolation, with up to one frame of presentation delay.")
+            note("Frame rate requests Metal presentation only; the display may select a nearby rate. NTSC changes chipset timing and may change game speed. Smooth Motion may add one field of visual delay.")
         case 2:
             row("Master volume",slider(config.volume,#selector(volumeChanged(_:))))
             row("Mute",toggle(config.muted,#selector(muteChanged(_:))))
@@ -103,6 +112,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func tabChanged(_ s:NSSegmentedControl){page=s.selectedSegment;render()}
     @objc private func engineChanged(_ s:NSPopUpButton){config.engine=s.indexOfSelectedItem==0 ? .hybrid:.musashi;update()}
     @objc private func diagnosticsChanged(_ s:NSButton){config.showDiagnostics=s.state == .on;update()}
+    @objc private func videoChanged(_ s:NSPopUpButton){config.videoStandard=AmigaVideoStandard.allCases[s.indexOfSelectedItem];update()}
+    @objc private func fpsChanged(_ s:NSPopUpButton){config.presentationFPS=AmigaGameConfiguration.frameRates[s.indexOfSelectedItem];update()}
+    @objc private func fpsCounterChanged(_ s:NSButton){config.showFPS=s.state == .on;update()}
     @objc private func pictureChanged(_ s:NSPopUpButton){config.displayMode=s.indexOfSelectedItem;update()}
     @objc private func intensityChanged(_ s:NSSlider){config.intensity=s.doubleValue;update()}
     @objc private func aspectChanged(_ s:NSButton){config.aspect43=s.state == .on;update()}
@@ -145,7 +157,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         tab(0);choose(#selector(engineChanged(_:)),1);toggle(#selector(diagnosticsChanged(_:)),false)
         precondition(state.engine == .musashi && !state.showDiagnostics)
         precondition(panel.engineMessage().contains("Next launch: Musashi"))
-        tab(1);choose(#selector(pictureChanged(_:)),1);slide(#selector(intensityChanged(_:)),0.65)
+        tab(1);choose(#selector(videoChanged(_:)),1);choose(#selector(fpsChanged(_:)),3);toggle(#selector(fpsCounterChanged(_:)),true)
+        precondition(state.video == .ntsc && state.fpsLimit==90 && state.fpsVisible && panel.videoMessage().contains("Restart to apply"))
+        choose(#selector(pictureChanged(_:)),1);slide(#selector(intensityChanged(_:)),0.65)
         toggle(#selector(aspectChanged(_:)),true)
         toggle(#selector(softChanged(_:)),true);toggle(#selector(motionChanged(_:)),true)
         precondition(state.softEnabled && state.motionEnabled)
@@ -156,7 +170,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(abs(state.volume-0.42)<0.001 && state.muted)
         tab(3);choose(#selector(backendChanged(_:)),1);toggle(#selector(swapChanged(_:)),true);choose(#selector(fireChanged(_:)),4)
         precondition(state.classicHID && state.swapPorts && state.fireButton==4)
-        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==13)
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==16)
         panel.window?.close()
         precondition(closes==1)
         print("PASS: AppKit configuration four pages, target/action bindings, live changes, deferred engine, defaults and close")

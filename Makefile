@@ -116,7 +116,7 @@ preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
 	$(SPARKLE_ENV) $(BUILD)/InteractivePreviewHybrid --audio-test
 	$(SPARKLE_ENV) $(BUILD)/InteractivePreviewHybrid --hid-test
 preview-hybrid-app: $(BUILD)/InteractivePreviewHybrid
-	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.23 Hybrid.app" preview/Info-Hybrid.plist "$(PRIVATE_ADF)" "$(SPARKLE_DIR)"
+	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.24 Hybrid.app" preview/Info-Hybrid.plist "$(PRIVATE_ADF)" "$(SPARKLE_DIR)"
 
 .PHONY: native-decode-check
 native-decode-check:
@@ -145,3 +145,12 @@ $(BUILD)/arm64_test: native/arm64_test.c native/native_arm64.h | $(BUILD)
 	$(CC) $(CFLAGS) -Werror -I native $< -o $@
 native-asm-check: $(BUILD)/arm64_test
 	$(BUILD)/arm64_test
+
+.PHONY: preview-timing-check
+$(BUILD)/preview_timing_test: preview/timing_test.c $(BUILD)/lotus_preview.o $(OBJECTS)
+	$(CC) $(CFLAGS) -Werror -I preview -I "$(SRC)" $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
+$(BUILD)/preview_timing_hybrid: preview/timing_test.c $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS)
+	$(CC) $(CFLAGS) -Werror -DLOTUS_HYBRID -I preview -I "$(SRC)" $< $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS) -o $@
+preview-timing-check: $(BUILD)/preview_timing_test $(BUILD)/preview_timing_hybrid
+	$(BUILD)/preview_timing_test
+	$(BUILD)/preview_timing_hybrid

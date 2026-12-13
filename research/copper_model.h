@@ -59,13 +59,16 @@ static inline bool copper_reg_read(const CopperModel *c,unsigned reg,uint16_t *v
  default:return false;
  }
 }
-static inline bool copper_compare(const CopperModel *c,const BeamClock *b,uint16_t a,uint16_t maskword){
+static inline bool copper_compare_mode(const CopperModel *c,const BeamClock *b,uint16_t a,uint16_t maskword,unsigned ntsc){
  uint16_t mask=(maskword&0x7ffe)|0x8000;
- uint16_t beam=(uint16_t)(((beam_vpos(b)&255)<<8)|(beam_hpos(b)&0xfe));
+ uint16_t beam=(uint16_t)(((beam_vpos_mode(b,ntsc)&255)<<8)|(beam_hpos_mode(b,ntsc)&0xfe));
  return (beam&mask)>=(a&mask) && ((maskword&0x8000)||!c->blitter_busy);
 }
-static inline void copper_tick(CopperModel *c,const BeamClock *b,CopperRead read,void *opaque){
- uint64_t frame=b->cpu_cycles/(2ULL*BEAM_HCLOCKS*BEAM_LINES);
+static inline bool copper_compare(const CopperModel *c,const BeamClock *b,uint16_t a,uint16_t maskword){
+ return copper_compare_mode(c,b,a,maskword,0);
+}
+static inline void copper_tick_mode(CopperModel *c,const BeamClock *b,CopperRead read,void *opaque,unsigned ntsc){
+ uint64_t frame=b->cpu_cycles/beam_frame_cycles(ntsc);
  if(frame!=c->frame){c->frame=frame;c->intreq|=0x20;copper_jump(c,0);}
  if((c->dmacon&0x0280)!=0x0280||!c->active)return;
  if(c->pc>=CHIP_RAM_LIMIT-3){c->active=false;c->blocked++;return;}
@@ -77,11 +80,14 @@ static inline void copper_tick(CopperModel *c,const BeamClock *b,CopperRead read
   if(reg==0x09c&&(v&0x8010)==0x8010)c->copper_requests++;
   copper_reg_write(c,reg,v);
  }else if(v&1){
-  c->pc+=copper_compare(c,b,a,v)?8:4;c->skips++;
+  c->pc+=copper_compare_mode(c,b,a,v,ntsc)?8:4;c->skips++;
  }else{
   if(!c->waiting){c->waits++;c->waiting=true;}
-  if(copper_compare(c,b,a,v)){c->pc+=4;c->waiting=false;}
+  if(copper_compare_mode(c,b,a,v,ntsc)){c->pc+=4;c->waiting=false;}
  }
+}
+static inline void copper_tick(CopperModel *c,const BeamClock *b,CopperRead read,void *opaque){
+ copper_tick_mode(c,b,read,opaque,0);
 }
 static inline void copper_advance(CopperModel *c,const BeamClock *b,CopperRead read,void *opaque){
  while(c->next_tick<=b->cpu_cycles){

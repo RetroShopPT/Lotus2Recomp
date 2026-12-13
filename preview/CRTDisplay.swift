@@ -88,18 +88,21 @@ enum CRTMode: Int, CaseIterable {
 }
 enum PreviewError: Error { case metal, pipeline, texture, command, mismatch }
 final class Presenter {
-    let device:MTLDevice, queue:MTLCommandQueue, pipeline:MTLRenderPipelineState, image:MTLTexture
+    let device:MTLDevice, queue:MTLCommandQueue, pipeline:MTLRenderPipelineState
+    private var image:MTLTexture
+    private var inFlight=0
+    var canSubmit:Bool {inFlight<2}
     var mode:CRTMode = .arcade
     var intensity:Float = 1.0
     var aspect43=false
     var softPicture=false
     var smoothMotion=false {didSet{if oldValue != smoothMotion{resetMotion()}}}
-    private let previous:MTLTexture
-    private var lastFrame:Data?
+    private var previous:MTLTexture?
     private var transitionStart:Double?
     private var lastSequence:UInt64?
-    func resetMotion(){transitionStart=nil;lastSequence=nil;lastFrame=nil}
-    static func motionPhase(elapsed:Double)->Float {Float(max(0,min(1,elapsed/0.020)))}
+    func resetMotion(){transitionStart=nil;lastSequence=nil;previous=nil}
+    var motionInterval:Double=0.020
+    static func motionPhase(elapsed:Double,interval:Double=0.020)->Float {Float(max(0,min(1,elapsed/max(0.001,interval))))}
 
     init() throws {
         guard let d=MTLCreateSystemDefaultDevice(),let q=d.makeCommandQueue() else {throw PreviewError.metal}
@@ -112,34 +115,35 @@ final class Presenter {
         pipeline=try d.makeRenderPipelineState(descriptor:desc)
         let td=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
         td.storageMode = .shared;td.usage = .shaderRead
-        guard let t=d.makeTexture(descriptor:td),let prev=d.makeTexture(descriptor:td) else {throw PreviewError.texture}
-        image=t;previous=prev
-        upload(Data(repeating:0,count:rgbaBytes))
+        guard let t=d.makeTexture(descriptor:td) else {throw PreviewError.texture}
+        image=t
+        guard upload(Data(repeating:0,count:rgbaBytes)) else{throw PreviewError.texture}
     }
-    func upload(_ data:Data,sequence:UInt64?=nil) {
-        guard data.count==rgbaBytes else{return}
-        if smoothMotion,let seq=sequence,let last=lastSequence,last<UInt64.max,seq==last+1,let prior=lastFrame {
-            prior.withUnsafeBytes{b in if let p=b.baseAddress{previous.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:p,bytesPerRow:w*4)}}
-            transitionStart=ProcessInfo.processInfo.systemUptime
-        }else{transitionStart=nil}
-        lastFrame=smoothMotion ? data:nil
-        lastSequence=smoothMotion ? sequence:nil
-
-        guard data.count==rgbaBytes else{return}
-        data.withUnsafeBytes { b in
-            if let p=b.baseAddress {
-                image.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:p,bytesPerRow:w*4)
-            }
+    // A published source texture is immutable. Metal command buffers retain
+    // their resources, so future uploads never overwrite pixels in flight.
+    @discardableResult func upload(_ data:Data,sequence:UInt64?=nil)->Bool {
+        guard data.count==rgbaBytes else{return false}
+        let td=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
+        td.storageMode = .shared;td.usage = .shaderRead
+        guard let t=device.makeTexture(descriptor:td) else{return false}
+        data.withUnsafeBytes{b in
+            if let ptr=b.baseAddress{t.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:ptr,bytesPerRow:w*4)}
         }
+        if smoothMotion,let seq=sequence,let last=lastSequence,last<UInt64.max,seq==last+1 {
+            previous=image;transitionStart=ProcessInfo.processInfo.systemUptime
+        }else{previous=nil;transitionStart=nil}
+        image=t;lastSequence=smoothMotion ? sequence:nil
+        return true
     }
-    func encode(_ pass:MTLRenderPassDescriptor,width:Int,height:Int,present:MTLDrawable?=nil) throws {
+    @discardableResult func encode(_ pass:MTLRenderPassDescriptor,width:Int,height:Int,present:MTLDrawable?=nil,completion:((Bool)->Void)?=nil) throws->Bool {
+        if present != nil && !canSubmit{return false}
         guard width>0,height>0,let cmd=queue.makeCommandBuffer(),let e=cmd.makeRenderCommandEncoder(descriptor:pass) else {throw PreviewError.command}
         let aspect=aspect43 ? 4.0/3.0:Double(w)/Double(h)
         let vw=min(Double(width),Double(height)*aspect),vh=vw/aspect
         e.setViewport(MTLViewport(originX:(Double(width)-vw)/2,originY:(Double(height)-vh)/2,width:vw,height:vh,znear:0,zfar:1))
         e.setRenderPipelineState(pipeline)
-        e.setFragmentTexture(image,index:0);e.setFragmentTexture(previous,index:1)
-        let phase=transitionStart.map{Self.motionPhase(elapsed:ProcessInfo.processInfo.systemUptime-$0)} ?? 1
+        e.setFragmentTexture(image,index:0);e.setFragmentTexture(previous ?? image,index:1)
+        let phase=transitionStart.map{Self.motionPhase(elapsed:ProcessInfo.processInfo.systemUptime-$0,interval:motionInterval)} ?? 1
         var presentation=SIMD2<Float>(softPicture ? 1:0,smoothMotion ? phase:1)
         e.setFragmentBytes(&presentation,length:MemoryLayout<SIMD2<Float>>.stride,index:3)
         var settings=mode.parameters(intensity)
@@ -150,9 +154,23 @@ final class Presenter {
         e.setFragmentBytes(&style,length:MemoryLayout<UInt32>.stride,index:2)
         e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
         e.endEncoding()
-        if let drawable=present {cmd.present(drawable)}
-        cmd.commit();cmd.waitUntilCompleted() // serialize texture reuse; no GPU/CPU race
-        guard cmd.status == .completed else {throw PreviewError.command}
+        if let drawable=present{
+            inFlight+=1
+            cmd.present(drawable)
+            cmd.addCompletedHandler{[weak self] result in
+                let ok=result.status == .completed
+                DispatchQueue.main.async{
+                    if let self=self{self.inFlight-=1}
+                    completion?(ok)
+                }
+            }
+            cmd.commit()
+        }else{
+            // Readback tests remain synchronous and deterministic.
+            cmd.commit();cmd.waitUntilCompleted()
+            guard cmd.status == .completed else{throw PreviewError.command}
+        }
+        return true
     }
     func selfTest() throws {
         mode = .pixel;aspect43=false
@@ -260,10 +278,11 @@ final class Presenter {
         output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
         guard rgb(319,100)[2]==255,rgb(320,100)[2]==0 else{throw PreviewError.mismatch}
         precondition(Self.motionPhase(elapsed:0)==0 && Self.motionPhase(elapsed:0.01)==0.5 && Self.motionPhase(elapsed:0.020)==1)
+        precondition(abs(Self.motionPhase(elapsed:1.0/120,interval:1.0/60)-0.5)<0.00001)
         smoothMotion=true;upload(gray,sequence:1);upload(input,sequence:2)
         precondition(transitionStart != nil)
         upload(gray,sequence:4);precondition(transitionStart==nil)
-        smoothMotion=false;precondition(lastFrame==nil && transitionStart==nil)
+        smoothMotion=false;precondition(previous==nil && transitionStart==nil)
         print("PASS: optional Soft Picture edge interpolation, nearest rollback, experimental motion phase and discontinuity reset")
     }
 }

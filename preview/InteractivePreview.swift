@@ -48,7 +48,7 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.23 Hybrid"
+    static let version="0.24 Hybrid"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -70,7 +70,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private let worker=DispatchQueue(label:"lotus.preview.engine",qos:.userInitiated)
     private let presenter:Presenter,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,initialPath:String?
     private let activeEngine:AmigaCPUEngine,defaults:UserDefaults
-    private let startFullscreen:Bool,fullscreenSmoke:Bool
+    private let startFullscreen:Bool,fullscreenSmoke:Bool,displaySmoke:Bool
+    private let activeVideo:AmigaVideoStandard
+    private var fpsMeter=AmigaFPSMeter(),fpsSamples=0
+    private var recentFPS=[(Double,Double)]()
+    private var fpsLabel:NSTextField!,fpsMenu:NSMenuItem?
     private var chromeViews=[NSView](),windowedConstraints=[NSLayoutConstraint](),fullscreenConstraints=[NSLayoutConstraint]()
     private var gameOnly=false,fullscreenTestFinishing=false
     private var configuration:AmigaGameConfiguration
@@ -97,9 +101,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private let updateURL=URL(string:"https://raw.githubusercontent.com/RetroShopPT/Lotus2Recomp/main/updates/stable.json")!
     private let sourceURL=URL(string:"https://github.com/RetroShopPT/Lotus2Recomp")!
     private var autoUpdateEnabled:Bool{defaults.object(forKey:"CheckSourceUpdates") as? Bool ?? true}
-    init(presenter:Presenter,path:String?,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,defaults:UserDefaults,startFullscreen:Bool=false,fullscreenSmoke:Bool=false){
+    init(presenter:Presenter,path:String?,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,defaults:UserDefaults,startFullscreen:Bool=false,fullscreenSmoke:Bool=false,displaySmoke:Bool=false){
         self.presenter=presenter;initialPath=path;self.smoke=smoke;self.audioSmoke=audioSmoke;self.raceSmoke=raceSmoke
-        self.configuration=configuration;self.activeEngine=activeEngine;self.defaults=defaults;self.startFullscreen=startFullscreen;self.fullscreenSmoke=fullscreenSmoke
+        self.configuration=configuration;self.activeEngine=activeEngine;self.defaults=defaults;self.startFullscreen=startFullscreen;self.fullscreenSmoke=fullscreenSmoke;self.displaySmoke=displaySmoke;self.activeVideo=configuration.video
         if !smoke && !audioSmoke {controllerProfiles=AmigaControllerProfiles.load(defaults)}
     }
     func applicationDidFinishLaunching(_ notification:Notification) {
@@ -151,6 +155,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             game.topAnchor.constraint(equalTo:root.topAnchor),game.bottomAnchor.constraint(equalTo:root.bottomAnchor)
         ]
         NSLayoutConstraint.activate(windowedConstraints)
+        let fps=NSTextField(labelWithString:"  Render — FPS  ")
+        fps.font=NSFont.monospacedDigitSystemFont(ofSize:13,weight:.medium)
+        fps.textColor=AmigaDemosceneTheme.cyan;fps.drawsBackground=true;fps.backgroundColor=NSColor.black.withAlphaComponent(0.75)
+        fps.translatesAutoresizingMaskIntoConstraints=false;fps.isHidden=true
+        root.addSubview(fps,positioned:.above,relativeTo:game)
+        NSLayoutConstraint.activate([fps.topAnchor.constraint(equalTo:game.topAnchor,constant:12),fps.trailingAnchor.constraint(equalTo:game.trailingAnchor,constant:-12)])
+        fpsLabel=fps
         installMenu()
         window.contentView=root
         if !smoke && !audioSmoke && PreviewBuild.hybridAvailable{
@@ -206,6 +217,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let viewItem=NSMenuItem();main.addItem(viewItem);let view=NSMenu(title:"View");viewItem.submenu=view
         let full=NSMenuItem(title:"Toggle Full Screen",action:#selector(toggleFullScreen),keyEquivalent:"f")
         full.keyEquivalentModifierMask=[.command,.control];full.target=self;view.addItem(full)
+        let fps=NSMenuItem(title:"Show FPS Counter",action:#selector(toggleFPSCounter),keyEquivalent:"")
+        fps.target=self;fps.state=configuration.fpsVisible ? .on:.off;view.addItem(fps);fpsMenu=fps
         NSApp.mainMenu=main
     }
     @objc private func showAbout(){
@@ -265,8 +278,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         presenter.intensity=Float(value.intensity);presenter.aspect43=value.aspect43
         presenter.softPicture=value.softEnabled
         presenter.smoothMotion=value.motionEnabled
-        motionRendering=value.motionEnabled && !smoke && !audioSmoke
-        game.preferredFramesPerSecond=120
+        presenter.motionInterval=activeVideo.interval
+        // Presentation timing is independent of CPU/audio time. Normal
+        // gameplay draws on the display clock, not the emulation worker.
+        motionRendering=(!smoke && !audioSmoke)||displaySmoke
+        updatePresentationRate()
+        fpsLabel?.isHidden = !value.fpsVisible;fpsMenu?.state=value.fpsVisible ? .on:.off
+        fpsMeter.reset()
         game.enableSetNeedsDisplay = !motionRendering
         game.isPaused = !motionRendering || paused
         pictureLabel?.stringValue=presenter.mode.name
@@ -279,13 +297,27 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         audio?.setVolume(value.volume,muted:value.muted || audioSmoke)
         game.draw()
     }
+    private func updatePresentationRate(){
+        game.preferredFramesPerSecond=configuration.preferredFPS(screenMaximum:window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60)
+    }
+    @objc private func toggleFPSCounter(){
+        var value=configuration;value.showFPS = !value.fpsVisible
+        applyConfiguration(value)
+    }
+    private func updateFPS(){
+        guard configuration.fpsVisible,!paused else{return}
+        if let rates=fpsMeter.sample(now:ProcessInfo.processInfo.systemUptime,draws:draws,fields:status.frame){
+            fpsSamples+=1;recentFPS.append(rates);if recentFPS.count>5{recentFPS.removeFirst()}
+            fpsLabel.stringValue=String(format:"  Render %.1f FPS  |  %@ %.1f Hz  ",rates.0,activeVideo.shortName,rates.1)
+        }
+    }
     @objc private func showConfiguration(){
         guard ready,!closing,!gameOnly else{return}
         if let panel=configurationPanel {panel.window?.makeKeyAndOrderFront(nil);return}
         resumeAfterConfiguration = !paused
         if resumeAfterConfiguration {togglePause()}
         let panel=AmigaConfigurationWindow(title:"Ultimate Lotus 2",configuration:configuration,activeEngine:activeEngine,
-            hybridAvailable:PreviewBuild.hybridAvailable,displayNames:CRTMode.allCases.map{$0.name},
+            hybridAvailable:PreviewBuild.hybridAvailable,displayNames:CRTMode.allCases.map{$0.name},activeVideo:activeVideo,
             changed:{[weak self] value in self?.applyConfiguration(value)},
             fullscreen:{[weak self] in self?.toggleFullScreen()},
             configureControllers:{[weak self] in self?.showControllerMapping()},
@@ -352,11 +384,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         return options
     }
     private func open(_ path:String) {
-        let engine=activeEngine
+        let engine=activeEngine,video=activeVideo
         worker.async { [weak self] in
             #if LOTUS_HYBRID_PREVIEW
             lotus_native_set_enabled(engine == .hybrid ? 1:0)
             #endif
+            precondition(lotus_preview_set_ntsc(video == .ntsc ? 1:0) != 0)
+            precondition(Double(lotus_preview_cpu_hz())==video.cpuHz && Double(lotus_preview_frame_cycles())==video.frameCycles)
             let code=path.withCString{lotus_preview_open($0)}
             let pcmEnabled=code==0 ? lotus_preview_audio_enable() != 0:false
             DispatchQueue.main.async {
@@ -369,13 +403,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 if !self.smoke {
                     do {
                         guard pcmEnabled else {throw PCMOutputError.format}
-                        self.audio=try HostPCMOutput(muted:self.audioSmoke)
+                        self.audio=try HostPCMOutput(muted:self.audioSmoke,ntsc:video == .ntsc)
                         self.audio?.setVolume(self.configuration.volume,muted:self.audioSmoke || self.configuration.muted)
                     } catch {self.audioError=String(describing:error);if self.audioSmoke {print("AUDIO_INIT_FAIL \(error)");exit(5)}}
                 }
                 self.ready=true
                 if self.startFullscreen {self.toggleFullScreen()}
-                self.timer=Timer.scheduledTimer(withTimeInterval:0.005,repeats:true){[weak self] _ in self?.tick()}
+                self.timer=Timer.scheduledTimer(withTimeInterval:0.002,repeats:true){[weak self] _ in self?.tick()}
             }
         }
     }
@@ -430,7 +464,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     private func togglePause() {
         paused.toggle();epoch &+= 1;game.pressed.removeAll();resetControllerRuntime()
-        presenter.resetMotion()
+        presenter.resetMotion();fpsMeter.reset();recentFPS.removeAll()
+        if paused{fpsLabel?.stringValue="  PAUSED  "}
         game.isPaused = !motionRendering || paused
         if paused {audio?.suspend();statusLabel.stringValue="PAUSA — Esc para continuar"}
         else {audio?.resume();lastStepTime=0}
@@ -442,11 +477,16 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if audioSmoke {exit(5)}
         }
         if let a=audio {
-            guard a.budget.pending<HostPCMOutput.target else{return}
+            guard a.budget.pending<a.targetFrames else{return}
         } else if !smoke {
             let now=ProcessInfo.processInfo.systemUptime
-            guard now-lastStepTime>=0.0195 else{return}
-            lastStepTime=now
+            let interval=activeVideo.interval
+            if lastStepTime==0{lastStepTime=now}
+            else {
+                guard now>=lastStepTime+interval else{return}
+                lastStepTime+=interval
+                if now-lastStepTime>interval*2{lastStepTime=now}
+            }
         }
         busy=true
         let packetEpoch=epoch
@@ -456,7 +496,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             for i in 0..<2 {
                 let sample=samples.indices.contains(i) ? samples[i]:nil
                 let profile=sample.map{controllerProfiles.models[$0.model] ?? .defaults(for:$0,hidFire:Int(fireUsage))}
-                let flags=inputRuntime[i].output(sample,profile:profile,frame:status.frame)
+                let flags=inputRuntime[i].output(sample,profile:profile,frame:status.frame,frameRate:activeVideo.nominalHz)
                 if i==0{primary=flags}else{secondary=flags}
             }
         } else {resetControllerRuntime()}
@@ -465,7 +505,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let p2=swapPorts ? secondary:player1
         let automated=smoke||audioSmoke
         let accelerated=smoke
-        let racing=raceSmoke
+        let racing=raceSmoke,ntsc=activeVideo == .ntsc
         worker.async { [weak self] in
             var packet=FramePacket()
             packet.epoch=packetEpoch
@@ -480,11 +520,22 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     if s.menu_prompt != UInt64.max && f>=s.menu_prompt+2 && f<s.menu_prompt+5 {in2|=16}
                     if racing {
                         if s.game_prompt != UInt64.max && f>=s.game_prompt+150 && f<s.game_prompt+153 {in2|=16}
-                        if f>=2260 && f<2720 {in2|=16}
-                        if f>=2370 && f<2400 {in2|=1}
-                        if f>=2490 && f<2520 {in2|=2}
-                        if f>=2720 && f<2820 {in2|=8}
-                        if f>=2920 && f<3020 {in2|=4}
+                        if ntsc {
+                            if s.game_prompt != UInt64.max {
+                                let elapsed=f-s.game_prompt
+                                if elapsed>=1250 && elapsed<1720{in2|=16}
+                                if elapsed>=1390 && elapsed<1420{in2|=1}
+                                if elapsed>=1500 && elapsed<1530{in2|=2}
+                                if elapsed>=1750 && elapsed<1800{in2|=8}
+                                if elapsed>=1950 && elapsed<2000{in2|=4}
+                            }
+                        }else{
+                            if f>=2260 && f<2720 {in2|=16}
+                            if f>=2370 && f<2400 {in2|=1}
+                            if f>=2490 && f<2520 {in2|=2}
+                            if f>=2720 && f<2820 {in2|=8}
+                            if f>=2920 && f<3020 {in2|=4}
+                        }
                     }
                 }
                 packet.inputFlags |= in2
@@ -522,10 +573,16 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
         if packet.status.valid_image==0 || packet.epoch != epoch {presenter.resetMotion()}
         if let rgba=packet.rgba {
-            presenter.upload(rgba,sequence:packet.status.valid_image != 0 && packet.epoch==epoch ? packet.status.frame:nil)
+            guard presenter.upload(rgba,sequence:packet.status.valid_image != 0 && packet.epoch==epoch ? packet.status.frame:nil) else{
+                renderErrors+=1;paused=true;game.isPaused=true;audio?.suspend()
+                statusLabel.stringValue="Metal texture allocation failed"
+                if smoke || audioSmoke{exit(3)}
+                return
+            }
             if !motionRendering || paused{game.draw()}
         }
         if paused || packet.epoch != epoch {return}
+        updateFPS()
         if let a=audio {
             do {try a.enqueue(packet.pcm)}
             catch {a.shutdown();audio=nil;audioError=String(describing:error);if audioSmoke {exit(5)}}
@@ -542,31 +599,43 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let cpuDiagnostic=""
         let nativeOK=true
         #endif
-        statusLabel.stringValue="\(cpuStatus)  •  PAL experimental  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
-        if !configuration.showDiagnostics {statusLabel.stringValue="\(activeEngine.title) • \(presenter.mode.name)"}
+        statusLabel.stringValue="\(cpuStatus)  •  \(activeVideo.shortName)  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
+        if !configuration.showDiagnostics {statusLabel.stringValue="\(activeEngine.title) • \(activeVideo.shortName) • \(presenter.mode.name)"}
         if audioSmoke && status.frame>=800 && !smokePaused {
             smokePaused=true;togglePause()
             precondition(audio?.budget.pending==0)
             DispatchQueue.main.asyncAfter(deadline:.now()+0.12){[weak self] in self?.togglePause()}
             return
         }
-        if audioSmoke && status.frame>=1120 {
+        if audioSmoke && status.frame>=(activeVideo == .ntsc ? 1300:1120) {
             guard let a=audio else{exit(5)}
             let q=a.budget
             print("AUDIO_GUI_SMOKE frame=\(status.frame) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) coreDrops=\(packet.audioStatus.dropped_frames) scheduled=\(q.scheduled) completed=\(q.completed) peak=\(q.peak) rejected=\(q.rejected) flushed=\(q.flushed) pause=\(smokePaused)\(cpuDiagnostic)")
             fflush(stdout)
             let ok=draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && q.completed>0 && q.rejected==0 && q.peak<=q.limit && smokePaused && nativeOK
+            if displaySmoke{
+                guard recentFPS.count>=3 else{exit(8)}
+                let rates=(recentFPS.map{$0.0}.reduce(0,+)/Double(recentFPS.count),recentFPS.map{$0.1}.reduce(0,+)/Double(recentFPS.count))
+                let target=Double(game.preferredFramesPerSecond)
+                print("REALTIME_DISPLAY timing=\(activeVideo.rawValue) target=\(target) render=\(rates.0) fields=\(rates.1) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden)")
+                let rateOK=abs(rates.1-1/activeVideo.interval)<3 && rates.0>5 && rates.0<=target+5
+                guard rateOK,fpsSamples>0,!fpsLabel.isHidden else{exit(8)}
+            }
             a.shutdown();exit(ok ? 0:6)
         }
-        if raceSmoke && status.frame>=3122 {
+        if raceSmoke && status.frame>=(activeVideo == .ntsc ? 3600:3122) {
             print("RACE_GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) inputs=\(raceInputs) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) drops=\(packet.audioStatus.dropped_frames)\(cpuDiagnostic)")
             fflush(stdout)
             exit(status.valid_frames>1500 && draws>100 && renderErrors==0 && raceInputs==31 && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && nativeOK ? 0:7)
         }
-        if smoke && !raceSmoke && status.frame>=1120 {
+        if smoke && !raceSmoke && status.frame>=(activeVideo == .ntsc ? 1300:1120) {
             print("GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt)\(cpuDiagnostic)")
             fflush(stdout)
             let ok=status.valid_frames>0 && draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && nativeOK
+            if displaySmoke{
+                print("DISPLAY_SMOKE timing=\(activeVideo.rawValue) target=\(game.preferredFramesPerSecond) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden) \(fpsLabel.stringValue)")
+                guard fpsSamples>0,configuration.fpsVisible,!fpsLabel.isHidden,game.preferredFramesPerSecond==configuration.preferredFPS(screenMaximum:window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60) else{exit(8)}
+            }
             if fullscreenSmoke && ok {
                 guard window.styleMask.contains(.fullScreen),gameOnly else{exit(8)}
                 fullscreenTestFinishing=true;timer?.invalidate();toggleFullScreen()
@@ -574,13 +643,22 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
             exit(ok ? 0:4)
         }
+        // Refill audio immediately when there is budget, instead of waiting
+        // a full timer period after each completed emulation field.
+        if audio != nil && !smoke{tick()}
     }
     func draw(in view:MTKView) {
-        guard let pass=view.currentRenderPassDescriptor,let drawable=view.currentDrawable else{return}
-        do {try presenter.encode(pass,width:drawable.texture.width,height:drawable.texture.height,present:drawable);draws+=1}
-        catch {renderErrors+=1;statusLabel?.stringValue="Erro Metal: \(error)"}
+        guard presenter.canSubmit,let pass=view.currentRenderPassDescriptor,let drawable=view.currentDrawable else{return}
+        do{
+            try presenter.encode(pass,width:drawable.texture.width,height:drawable.texture.height,present:drawable){[weak self] ok in
+                guard let self=self,!self.closing else{return}
+                if ok{self.draws+=1}
+                else{self.renderErrors+=1;self.statusLabel?.stringValue="Metal rendering failed"}
+            }
+        }catch {renderErrors+=1;statusLabel?.stringValue="Erro Metal: \(error)"}
     }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
+    func windowDidChangeScreen(_ notification:Notification){if game != nil{updatePresentationRate()}}
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}
     func windowWillClose(_ notification:Notification) {closing=true;mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
@@ -616,11 +694,21 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if args.contains("--metal-test"){try presenter.selfTest();exit(0)}
             let raceSmoke=args.contains("--race-smoke-test")
             let fullscreenSmoke=args.contains("--fullscreen-smoke-test")
-            let smoke=args.contains("--smoke-test")||raceSmoke||fullscreenSmoke
-            let audioSmoke=args.contains("--audio-smoke-test")
+            let realtimeDisplay=args.contains("--realtime-display-test")
+            let displaySmoke=args.contains("--display-smoke-test")||realtimeDisplay
+            let smoke=args.contains("--smoke-test")||raceSmoke||fullscreenSmoke||args.contains("--display-smoke-test")
+            let audioSmoke=args.contains("--audio-smoke-test")||realtimeDisplay
             let defaults=UserDefaults(suiteName:"com.retroshoppt.ultimatelotus2.configuration")!
             let automated=smoke||audioSmoke
             var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.load(defaults)
+            if args.contains("--ntsc-force") && args.contains("--pal"){throw ConfigurationError.conflictingTiming}
+            if args.contains("--ntsc-force"){config.videoStandard = .ntsc}
+            if args.contains("--pal"){config.videoStandard = .pal}
+            if let option=args.first(where:{$0.hasPrefix("--fps=")}){
+                guard let fps=Int(option.dropFirst(6)),AmigaGameConfiguration.frameRates.contains(fps) else{throw ConfigurationError.invalidFPS}
+                config.presentationFPS=fps
+            }
+            if args.contains("--show-fps")||displaySmoke{config.showFPS=true}
             if args.contains("--soft-picture"){config.softPicture=true}
             if args.contains("--smooth-motion"){config.smoothMotion=true}
             let engine=try AmigaCPUEngine.resolve(Array(args.dropFirst()),preferred:config.engine,hybridAvailable:PreviewBuild.hybridAvailable,automated:automated)
@@ -631,7 +719,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let directStart=explicitPath==nil && bundledPath != nil && !automated
             let fullscreen=fullscreenSmoke || (!args.contains("--windowed") && (args.contains("--fullscreen") || directStart))
             let app=NSApplication.shared;app.setActivationPolicy(.regular)
-            let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke,configuration:config,activeEngine:engine,defaults:defaults,startFullscreen:fullscreen,fullscreenSmoke:fullscreenSmoke)
+            let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke,configuration:config,activeEngine:engine,defaults:defaults,startFullscreen:fullscreen,fullscreenSmoke:fullscreenSmoke,displaySmoke:displaySmoke)
             app.delegate=delegate
             app.run()
         } catch {fputs("Preview failed: \(error)\n",stderr);exit(1)}

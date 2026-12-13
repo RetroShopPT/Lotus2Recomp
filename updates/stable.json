@@ -1,1 +1,1 @@
-{"schema":1,"channel":"hybrid","version":"0.23","notes":"Optional Soft Picture and experimental Smooth Motion; signed Sparkle updates from a private synced folder, with local ADF preservation."}
+{"schema":1,"channel":"hybrid","version":"0.24","notes":"Independent presentation FPS, optional measured FPS counter, asynchronous Metal rendering, and experimental non-interlaced NTSC Force. PAL remains default; signed private Sparkle updates."}

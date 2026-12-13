@@ -24,7 +24,7 @@ typedef struct {
  PaulaChannel ch[4];
  uint64_t now,next_output,next_event,output_frames,nonzero_frames;
  uint64_t dat_writes,modulation_writes,backward_calls;
- uint32_t output_remainder;
+ uint32_t output_remainder,cpu_hz;
  uint16_t dma,adkcon;
  PaulaSink sink;
  void *sink_ctx;
@@ -37,11 +37,14 @@ static inline void paula_schedule(PaulaDMA *p){
  p->next_event=p->next_output;
  for(unsigned i=0;i<4;i++)if(p->ch[i].active&&p->ch[i].next<p->next_event)p->next_event=p->ch[i].next;
 }
-static inline void paula_init(PaulaDMA *p,PaulaSink sink,void *ctx){
- memset(p,0,sizeof *p);p->sink=sink;p->sink_ctx=ctx;
- p->next_output=PAULA_CPU_HZ/PAULA_OUTPUT_HZ;
- p->output_remainder=PAULA_CPU_HZ%PAULA_OUTPUT_HZ;
+static inline void paula_init_clock(PaulaDMA *p,PaulaSink sink,void *ctx,unsigned cpu_hz){
+ memset(p,0,sizeof *p);p->sink=sink;p->sink_ctx=ctx;p->cpu_hz=cpu_hz;
+ p->next_output=p->cpu_hz/PAULA_OUTPUT_HZ;
+ p->output_remainder=p->cpu_hz%PAULA_OUTPUT_HZ;
  paula_schedule(p);
+}
+static inline void paula_init(PaulaDMA *p,PaulaSink sink,void *ctx){
+ paula_init_clock(p,sink,ctx,PAULA_CPU_HZ);
 }
 static inline void paula_reload(PaulaChannel *c){
  c->ptr=c->location&0x7fffe;
@@ -76,8 +79,8 @@ static inline void paula_advance(PaulaDMA *p,uint64_t cycles,const uint8_t *ram,
   }
   if(p->next_output==at){
    paula_mix(p);
-   p->next_output+=PAULA_CPU_HZ/PAULA_OUTPUT_HZ;
-   p->output_remainder+=PAULA_CPU_HZ%PAULA_OUTPUT_HZ;
+   p->next_output+=p->cpu_hz/PAULA_OUTPUT_HZ;
+   p->output_remainder+=p->cpu_hz%PAULA_OUTPUT_HZ;
    if(p->output_remainder>=PAULA_OUTPUT_HZ){p->output_remainder-=PAULA_OUTPUT_HZ;p->next_output++;}
   }
   paula_schedule(p);
