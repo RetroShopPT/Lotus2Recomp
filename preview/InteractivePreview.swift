@@ -48,11 +48,11 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.11 Hybrid"
-    static let cpu="ARM64 híbrido"
+    static let version="0.12 Hybrid"
+    static let hybridAvailable=true
     #else
     static let version="0.3"
-    static let cpu="Musashi"
+    static let hybridAvailable=false
     #endif
 }
 struct FramePacket {
@@ -69,6 +69,11 @@ struct FramePacket {
 final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDelegate {
     private let worker=DispatchQueue(label:"lotus.preview.engine",qos:.userInitiated)
     private let presenter:Presenter,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,initialPath:String?
+    private let activeEngine:AmigaCPUEngine,defaults:UserDefaults
+    private var configuration:AmigaGameConfiguration
+    private var configurationPanel:AmigaConfigurationWindow?
+    private var resumeAfterConfiguration=false
+    private var pictureLabel:NSTextField?
     private var classicMode=false,hidAvailable=false,swapPorts=false,fireUsage:UInt32=0
     private var raceInputs:UInt32=0
     private var audio:HostPCMOutput?,audioError:String?
@@ -77,7 +82,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var busy=false,paused=false,ready=false,closing=false
     private var status=LotusPreviewStatus()
     private var draws=0,renderErrors=0
-    init(presenter:Presenter,path:String?,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool){self.presenter=presenter;initialPath=path;self.smoke=smoke;self.audioSmoke=audioSmoke;self.raceSmoke=raceSmoke}
+    init(presenter:Presenter,path:String?,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,defaults:UserDefaults){
+        self.presenter=presenter;initialPath=path;self.smoke=smoke;self.audioSmoke=audioSmoke;self.raceSmoke=raceSmoke
+        self.configuration=configuration;self.activeEngine=activeEngine;self.defaults=defaults
+    }
     func applicationDidFinishLaunching(_ notification:Notification) {
         let root=NSView()
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:960,height:680),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
@@ -88,25 +96,21 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         statusLabel=NSTextField(labelWithString:"A carregar o motor de investigação…")
         statusLabel.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
         statusLabel.lineBreakMode = .byTruncatingTail
-        let help=NSTextField(labelWithString:"Setas / WASD • Espaço / Enter = Fire • Esc = Pausa • Gamepad: D-pad / stick + A")
+        let help=NSTextField(labelWithString:"Setas / WASD • Espaço / Enter = Fire • Esc = Pausa • ⌘, = Configuração • Gamepad: D-pad / stick + A")
         help.font=NSFont.systemFont(ofSize:12);help.textColor = .secondaryLabelColor
         game=GameView(frame:.zero,device:presenter.device)
         game.colorPixelFormat = .bgra8Unorm;game.clearColor=MTLClearColorMake(0,0,0,1)
         game.isPaused=true;game.enableSetNeedsDisplay=true;game.delegate=self
-        game.pauseAction={[weak self] in self?.togglePause()}
-        let modes=NSPopUpButton(frame:.zero,pullsDown:false)
-        modes.addItems(withTitles:CRTMode.allCases.map{$0.name})
-        modes.selectItem(at:presenter.mode.rawValue);modes.target=self;modes.action=#selector(crtChanged(_:))
-        let intensity=NSSlider(value:Double(presenter.intensity),minValue:0,maxValue:1,target:self,action:#selector(intensityChanged(_:)))
-        intensity.controlSize = .small;intensity.widthAnchor.constraint(equalToConstant:94).isActive=true
-        intensity.toolTip="Intensidade das scanlines, máscara e brilho CRT"
-        let aspect=NSButton(checkboxWithTitle:"4:3",target:self,action:#selector(aspectChanged(_:)))
-        let backend=NSPopUpButton(frame:.zero,pullsDown:false)
-        backend.addItems(withTitles:["GameController","USB HID clássico"]);backend.target=self;backend.action=#selector(backendChanged(_:))
-        let swap=NSButton(checkboxWithTitle:"Trocar portas",target:self,action:#selector(swapChanged(_:)))
-        let fire=NSPopUpButton(frame:.zero,pullsDown:false)
-        fire.addItems(withTitles:["Fire: qualquer","Fire: 1","Fire: 2","Fire: 3","Fire: 4"]);fire.target=self;fire.action=#selector(fireChanged(_:))
-        let toolbar=NSStackView(views:[modes,intensity,aspect,backend,swap,fire])
+        game.pauseAction={[weak self] in self?.pauseButton()}
+        let settingsButton=NSButton(title:"Configuration…",target:self,action:#selector(showConfiguration))
+        settingsButton.image=NSImage(systemSymbolName:"gearshape",accessibilityDescription:"Configuration")
+        settingsButton.imagePosition = .imageLeading
+        let fullScreen=NSButton(title:"Full Screen",target:self,action:#selector(toggleFullScreen))
+        let pause=NSButton(title:"Pause / Resume",target:self,action:#selector(pauseButton))
+        let engine=NSTextField(labelWithString:activeEngine.title);engine.font=NSFont.systemFont(ofSize:12,weight:.medium)
+        let picture=NSTextField(labelWithString:presenter.mode.name);picture.font=NSFont.systemFont(ofSize:12)
+        picture.textColor = .secondaryLabelColor;pictureLabel=picture
+        let toolbar=NSStackView(views:[settingsButton,fullScreen,pause,engine,picture])
         toolbar.orientation = .horizontal;toolbar.alignment = .centerY;toolbar.spacing=8
         toolbar.distribution = .fill
         for v in [header,toolbar,game,statusLabel!,help] as [NSView] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
@@ -117,7 +121,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             statusLabel.leadingAnchor.constraint(equalTo:header.leadingAnchor),statusLabel.trailingAnchor.constraint(equalTo:header.trailingAnchor),statusLabel.topAnchor.constraint(equalTo:game.bottomAnchor,constant:12),
             help.leadingAnchor.constraint(equalTo:header.leadingAnchor),help.trailingAnchor.constraint(equalTo:header.trailingAnchor),help.topAnchor.constraint(equalTo:statusLabel.bottomAnchor,constant:8),help.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-14)
         ])
-        window.contentView=root;window.makeKeyAndOrderFront(nil);window.makeFirstResponder(game)
+        installMenu()
+        window.contentView=root
+        applyConfiguration(configuration,persist:false)
+        window.makeKeyAndOrderFront(nil);window.makeFirstResponder(game)
         NSApp.activate(ignoringOtherApps:true)
         if let p=initialPath {open(p)}
         else {
@@ -129,31 +136,58 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
         }
     }
-    @objc private func crtChanged(_ sender:NSPopUpButton) {
-        presenter.mode=CRTMode(rawValue:sender.indexOfSelectedItem) ?? .pixel;game.draw();window.makeFirstResponder(game)
+    private func installMenu(){
+        let main=NSMenu()
+        let appItem=NSMenuItem();main.addItem(appItem)
+        let menu=NSMenu(title:"Ultimate Lotus 2");appItem.submenu=menu
+        let item=NSMenuItem(title:"Configuration…",action:#selector(showConfiguration),keyEquivalent:",")
+        item.target=self;menu.addItem(item)
+        menu.addItem(.separator());menu.addItem(withTitle:"Quit Ultimate Lotus 2",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        let viewItem=NSMenuItem();main.addItem(viewItem);let view=NSMenu(title:"View");viewItem.submenu=view
+        let full=NSMenuItem(title:"Toggle Full Screen",action:#selector(toggleFullScreen),keyEquivalent:"f")
+        full.keyEquivalentModifierMask=[.command,.control];full.target=self;view.addItem(full)
+        NSApp.mainMenu=main
     }
-    @objc private func intensityChanged(_ sender:NSSlider) {
-        presenter.intensity=sender.floatValue;game.draw()
+    private func applyConfiguration(_ value:AmigaGameConfiguration,persist:Bool=true){
+        var value=value;value.normalize();configuration=value
+        if persist && !smoke && !audioSmoke {value.save(defaults)}
+        presenter.mode=CRTMode(rawValue:value.displayMode) ?? .arcade
+        presenter.intensity=Float(value.intensity);presenter.aspect43=value.aspect43
+        pictureLabel?.stringValue=presenter.mode.name
+        if classicMode != value.classicHID {
+            classicMode=value.classicHID;game.pressed.removeAll()
+            if classicMode {hidAvailable=classic_hid_open() != 0}
+            else {classic_hid_close();hidAvailable=false}
+        }
+        swapPorts=value.swapPorts;fireUsage=UInt32(value.fireButton)
+        audio?.setVolume(value.volume,muted:value.muted || audioSmoke)
+        game.draw()
     }
-    @objc private func aspectChanged(_ sender:NSButton) {
-        presenter.aspect43=sender.state == .on;game.draw();window.makeFirstResponder(game)
+    @objc private func showConfiguration(){
+        guard ready,!closing else{return}
+        if let panel=configurationPanel {panel.window?.makeKeyAndOrderFront(nil);return}
+        resumeAfterConfiguration = !paused
+        if resumeAfterConfiguration {togglePause()}
+        let panel=AmigaConfigurationWindow(title:"Ultimate Lotus 2",configuration:configuration,activeEngine:activeEngine,
+            hybridAvailable:PreviewBuild.hybridAvailable,displayNames:CRTMode.allCases.map{$0.name},
+            changed:{[weak self] value in self?.applyConfiguration(value)},
+            fullscreen:{[weak self] in self?.window.toggleFullScreen(nil)},
+            closed:{[weak self] in
+                guard let self=self else{return}
+                self.configurationPanel=nil
+                if !self.closing && self.resumeAfterConfiguration && self.paused {self.togglePause()}
+                if !self.closing {self.window.makeKeyAndOrderFront(nil);self.window.makeFirstResponder(self.game)}
+            })
+        configurationPanel=panel;panel.window?.center();panel.showWindow(nil);panel.window?.makeKeyAndOrderFront(nil)
     }
-    @objc private func backendChanged(_ sender:NSPopUpButton) {
-        game.pressed.removeAll();classicMode=sender.indexOfSelectedItem==1
-        if classicMode {
-            hidAvailable=classic_hid_open() != 0
-            if !hidAvailable {statusLabel.stringValue="USB HID indisponível — verificar permissões e adaptador"}
-        } else {classic_hid_close();hidAvailable=false}
-        window.makeFirstResponder(game)
-    }
-    @objc private func swapChanged(_ sender:NSButton) {
-        swapPorts=sender.state == .on;game.pressed.removeAll();window.makeFirstResponder(game)
-    }
-    @objc private func fireChanged(_ sender:NSPopUpButton) {
-        fireUsage=UInt32(max(0,sender.indexOfSelectedItem));window.makeFirstResponder(game)
-    }
+    @objc private func pauseButton(){if ready && configurationPanel==nil {togglePause()}}
+    @objc private func toggleFullScreen(){window.toggleFullScreen(nil)}
     private func open(_ path:String) {
+        let engine=activeEngine
         worker.async { [weak self] in
+            #if LOTUS_HYBRID_PREVIEW
+            lotus_native_set_enabled(engine == .hybrid ? 1:0)
+            #endif
             let code=path.withCString{lotus_preview_open($0)}
             let pcmEnabled=code==0 ? lotus_preview_audio_enable() != 0:false
             DispatchQueue.main.async {
@@ -167,6 +201,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     do {
                         guard pcmEnabled else {throw PCMOutputError.format}
                         self.audio=try HostPCMOutput(muted:self.audioSmoke)
+                        self.audio?.setVolume(self.configuration.volume,muted:self.audioSmoke || self.configuration.muted)
                     } catch {self.audioError=String(describing:error);if self.audioSmoke {print("AUDIO_INIT_FAIL \(error)");exit(5)}}
                 }
                 self.ready=true
@@ -277,15 +312,16 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let controllerStatus=classicMode ? (hidAvailable ? "HID \(classic_hid_count())" : "HID indisponível") : "GC \(GCController.controllers().count)"
         #if LOTUS_HYBRID_PREVIEW
         let ratio=packet.fetchedCount>0 ? Double(packet.nativeCount)*100/Double(packet.fetchedCount):0
-        let cpuStatus=String(format:"ARM64 %.1f%%",ratio)
-        let cpuDiagnostic=" native=\(packet.nativeCount) fetched=\(packet.fetchedCount)"
-        let nativeOK=packet.nativeCount>0 && packet.nativeCount<=packet.fetchedCount
+        let cpuStatus=activeEngine == .hybrid ? String(format:"ARM64 %.1f%%",ratio):"Musashi Compatibility"
+        let cpuDiagnostic=" engine=\(activeEngine.rawValue) native=\(packet.nativeCount) fetched=\(packet.fetchedCount)"
+        let nativeOK=packet.fetchedCount>0 && (activeEngine == .hybrid ? packet.nativeCount>0 && packet.nativeCount<=packet.fetchedCount:packet.nativeCount==0)
         #else
         let cpuStatus="Musashi"
         let cpuDiagnostic=""
         let nativeOK=true
         #endif
         statusLabel.stringValue="\(cpuStatus)  •  PAL experimental  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
+        if !configuration.showDiagnostics {statusLabel.stringValue="\(activeEngine.title) • \(presenter.mode.name)"}
         if audioSmoke && status.frame>=800 && !smokePaused {
             smokePaused=true;togglePause()
             precondition(audio?.budget.pending==0)
@@ -318,13 +354,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll()}
-    func windowWillClose(_ notification:Notification) {closing=true;timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
+    func windowWillClose(_ notification:Notification) {closing=true;configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }
 @main struct PreviewMain {
     static func main() {
         let args=CommandLine.arguments
         do {
+            if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
             if args.contains("--input-test"){Controls.selfTest();exit(0)}
             if args.contains("--audio-test"){try HostPCMOutput.selfTest();exit(0)}
             if args.contains("--hid-test"){exit(classic_hid_self_test() != 0 ? 0:1)}
@@ -333,10 +370,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let raceSmoke=args.contains("--race-smoke-test")
             let smoke=args.contains("--smoke-test")||raceSmoke
             let audioSmoke=args.contains("--audio-smoke-test")
-            if raceSmoke {presenter.mode = .arcade;presenter.intensity=1.0}
+            let defaults=UserDefaults(suiteName:"com.retroshoppt.ultimatelotus2.configuration")!
+            let automated=smoke||audioSmoke
+            let config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.load(defaults)
+            let engine=try AmigaCPUEngine.resolve(Array(args.dropFirst()),preferred:config.engine,hybridAvailable:PreviewBuild.hybridAvailable,automated:automated)
             let path=args.dropFirst().first{!$0.hasPrefix("--")}
             let app=NSApplication.shared;app.setActivationPolicy(.regular)
-            let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke)
+            let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke,configuration:config,activeEngine:engine,defaults:defaults)
             app.delegate=delegate
             app.run()
         } catch {fputs("Preview failed: \(error)\n",stderr);exit(1)}

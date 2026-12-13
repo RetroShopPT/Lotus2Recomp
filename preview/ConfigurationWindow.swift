@@ -1,0 +1,157 @@
+import Cocoa
+
+/// Original AppKit configuration panel, shared by Amiga ports. Unsupported
+/// game-specific functions are deliberately absent. Callbacks run on main.
+final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
+    private var config:AmigaGameConfiguration
+    private let activeEngine:AmigaCPUEngine,hybridAvailable:Bool
+    private let changed:(AmigaGameConfiguration)->Void
+    private let closed:()->Void
+    private let fullscreen:()->Void
+    private let displayNames:[String]
+    private var page=0
+    private let contents=NSStackView()
+    private var engineInfo:NSTextField?
+    init(title:String,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,hybridAvailable:Bool,
+         displayNames:[String],changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,closed:@escaping()->Void) {
+        config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
+        self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.closed=closed
+        let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:620,height:460),
+                          styleMask:[.titled,.closable,.utilityWindow],backing:.buffered,defer:false)
+        panel.title=title+" — Configuration";panel.isReleasedWhenClosed=false
+        super.init(window:panel);panel.delegate=self
+        let root=NSView()
+        let heading=NSTextField(labelWithString:"AMIGA RECOMP KIT")
+        heading.font=NSFont.monospacedSystemFont(ofSize:13,weight:.semibold)
+        heading.textColor = .secondaryLabelColor
+        let subtitle=NSTextField(labelWithString:"Configuration")
+        subtitle.font=NSFont.systemFont(ofSize:27,weight:.semibold)
+        let tabs=NSSegmentedControl(labels:["Game","Display","Sound","Controls"],trackingMode:.selectOne,target:self,action:#selector(tabChanged(_:)))
+        tabs.selectedSegment=0
+        contents.orientation = .vertical;contents.alignment = .leading;contents.spacing=15
+        let footer=NSStackView(views:[NSButton(title:"Restore Defaults",target:self,action:#selector(resetDefaults)),NSView(),NSButton(title:"Done",target:self,action:#selector(done))])
+        footer.orientation = .horizontal
+        (footer.arrangedSubviews.last as? NSButton)?.keyEquivalent="\r"
+        for v in [heading,subtitle,tabs,contents,footer] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
+        NSLayoutConstraint.activate([
+            heading.topAnchor.constraint(equalTo:root.topAnchor,constant:22),heading.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:24),
+            subtitle.topAnchor.constraint(equalTo:heading.bottomAnchor,constant:4),subtitle.leadingAnchor.constraint(equalTo:heading.leadingAnchor),
+            tabs.topAnchor.constraint(equalTo:subtitle.bottomAnchor,constant:18),tabs.leadingAnchor.constraint(equalTo:heading.leadingAnchor),tabs.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-24),
+            contents.topAnchor.constraint(equalTo:tabs.bottomAnchor,constant:24),contents.leadingAnchor.constraint(equalTo:heading.leadingAnchor),contents.trailingAnchor.constraint(equalTo:tabs.trailingAnchor),
+            footer.leadingAnchor.constraint(equalTo:heading.leadingAnchor),footer.trailingAnchor.constraint(equalTo:tabs.trailingAnchor),footer.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-20),
+            contents.bottomAnchor.constraint(lessThanOrEqualTo:footer.topAnchor,constant:-12)
+        ])
+        panel.contentView=root;render()
+    }
+    required init?(coder:NSCoder){fatalError("init(coder:) is not supported")}
+    private func text(_ s:String)->NSTextField {
+        let t=NSTextField(wrappingLabelWithString:s);t.font=NSFont.systemFont(ofSize:12);t.textColor = .secondaryLabelColor
+        t.maximumNumberOfLines=4;return t
+    }
+    private func row(_ title:String,_ control:NSView) {
+        let label=NSTextField(labelWithString:title);label.font=NSFont.systemFont(ofSize:13,weight:.medium)
+        let r=NSStackView(views:[label,NSView(),control]);r.orientation = .horizontal;r.alignment = .centerY;r.spacing=12
+        contents.addArrangedSubview(r);r.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+    }
+    private func note(_ s:String){let t=text(s);contents.addArrangedSubview(t);t.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true}
+    private func pop(_ titles:[String],_ index:Int,_ action:Selector)->NSPopUpButton {
+        let p=NSPopUpButton(frame:.zero,pullsDown:false);p.addItems(withTitles:titles);p.selectItem(at:index);p.target=self;p.action=action;return p
+    }
+    private func slider(_ value:Double,_ action:Selector)->NSSlider {
+        let s=NSSlider(value:value,minValue:0,maxValue:1,target:self,action:action)
+        s.isContinuous=true;s.widthAnchor.constraint(equalToConstant:220).isActive=true;return s
+    }
+    private func toggle(_ state:Bool,_ action:Selector)->NSButton {
+        let b=NSButton(checkboxWithTitle:"",target:self,action:action);b.state=state ? .on:.off;return b
+    }
+    private func update(){config.normalize();changed(config);engineInfo?.stringValue=engineMessage()}
+    private func engineMessage()->String {
+        let next=hybridAvailable ? config.engine:.musashi
+        return "Active: "+activeEngine.title+(next == activeEngine ? "\nCPU selection is applied at launch.":"\nNext launch: "+next.title+". Quit and reopen the game to apply.")
+    }
+    private func render(){
+        engineInfo=nil
+        for v in contents.arrangedSubviews {contents.removeArrangedSubview(v);v.removeFromSuperview()}
+        switch page {
+        case 0:
+            let p=pop(AmigaCPUEngine.allCases.map{$0.title},config.engine == .hybrid && hybridAvailable ? 0:1,#selector(engineChanged(_:)))
+            p.item(at:0)?.isEnabled=hybridAvailable;p.autoenablesItems=false
+            row("CPU engine",p)
+            let info=text(engineMessage());engineInfo=info;contents.addArrangedSubview(info);info.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+            row("Diagnostics",toggle(config.showDiagnostics,#selector(diagnosticsChanged(_:))))
+            note("Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet. Settings are saved for this title.")
+        case 1:
+            row("Picture",pop(displayNames,config.displayMode,#selector(pictureChanged(_:))))
+            row("CRT intensity",slider(config.intensity,#selector(intensityChanged(_:))))
+            row("4:3 aspect ratio",toggle(config.aspect43,#selector(aspectChanged(_:))))
+            row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
+            note("Changes preview directly on the game image. NeoGeo CRT is the default; Pixel Perfect bypasses all filtering.")
+        case 2:
+            row("Master volume",slider(config.volume,#selector(volumeChanged(_:))))
+            row("Mute",toggle(config.muted,#selector(muteChanged(_:))))
+            note("Paula • four channels • 48 kHz stereo. Volume is applied to host playback only; the original game PCM is unchanged.")
+        default:
+            row("Controller backend",pop(["GameController","Classic USB HID"],config.classicHID ? 1:0,#selector(backendChanged(_:))))
+            row("Swap controller ports",toggle(config.swapPorts,#selector(swapChanged(_:))))
+            row("HID Fire button",pop(["Any","1","2","3","4"],config.fireButton,#selector(fireChanged(_:))))
+            note("Move: arrows / WASD or D-pad / stick\nFire: Space / Return or gamepad A\nPause: Esc • Configuration: Command-,")
+        }
+    }
+    @objc private func tabChanged(_ s:NSSegmentedControl){page=s.selectedSegment;render()}
+    @objc private func engineChanged(_ s:NSPopUpButton){config.engine=s.indexOfSelectedItem==0 ? .hybrid:.musashi;update()}
+    @objc private func diagnosticsChanged(_ s:NSButton){config.showDiagnostics=s.state == .on;update()}
+    @objc private func pictureChanged(_ s:NSPopUpButton){config.displayMode=s.indexOfSelectedItem;update()}
+    @objc private func intensityChanged(_ s:NSSlider){config.intensity=s.doubleValue;update()}
+    @objc private func aspectChanged(_ s:NSButton){config.aspect43=s.state == .on;update()}
+    @objc private func volumeChanged(_ s:NSSlider){config.volume=s.doubleValue;update()}
+    @objc private func muteChanged(_ s:NSButton){config.muted=s.state == .on;update()}
+    @objc private func backendChanged(_ s:NSPopUpButton){config.classicHID=s.indexOfSelectedItem==1;update()}
+    @objc private func swapChanged(_ s:NSButton){config.swapPorts=s.state == .on;update()}
+    @objc private func fireChanged(_ s:NSPopUpButton){config.fireButton=s.indexOfSelectedItem;update()}
+    @objc private func toggleFullscreen(){fullscreen()}
+    @objc private func resetDefaults(){config=AmigaGameConfiguration();if !hybridAvailable{config.engine = .musashi};update();render()}
+    @objc private func done(){window?.close()}
+    static func selfTest(){
+        _=NSApplication.shared
+        var state=AmigaGameConfiguration(), updates=0, full=0, closes=0
+        let panel=AmigaConfigurationWindow(title:"Test",configuration:state,activeEngine:.hybrid,
+            hybridAvailable:true,displayNames:["Pixel Perfect","NeoGeo Scanlines","Classic Monitor","NeoGeo CRT"],
+            changed:{state=$0;updates+=1},fullscreen:{full+=1},closed:{closes+=1})
+        func controls(_ root:NSView)->[NSControl]{
+            (root as? NSControl).map{[$0]} ?? root.subviews.flatMap{controls($0)}
+        }
+        func choose(_ action:Selector,_ index:Int){
+            let c=controls(panel.contents).compactMap{$0 as? NSPopUpButton}.first{$0.action==action}!
+            c.selectItem(at:index);precondition(NSApp.sendAction(action,to:c.target,from:c))
+        }
+        func toggle(_ action:Selector,_ value:Bool){
+            let c=controls(panel.contents).compactMap{$0 as? NSButton}.first{$0.action==action}!
+            c.state=value ? .on:.off;precondition(NSApp.sendAction(action,to:c.target,from:c))
+        }
+        func slide(_ action:Selector,_ value:Double){
+            let c=controls(panel.contents).compactMap{$0 as? NSSlider}.first{$0.action==action}!
+            c.doubleValue=value;precondition(NSApp.sendAction(action,to:c.target,from:c))
+        }
+        func tab(_ index:Int){
+            panel.page=index;panel.render();panel.window?.contentView?.layoutSubtreeIfNeeded()
+            precondition(!panel.contents.arrangedSubviews.isEmpty)
+        }
+        tab(0);choose(#selector(engineChanged(_:)),1);toggle(#selector(diagnosticsChanged(_:)),false)
+        precondition(state.engine == .musashi && !state.showDiagnostics)
+        precondition(panel.engineMessage().contains("Next launch: Musashi"))
+        tab(1);choose(#selector(pictureChanged(_:)),1);slide(#selector(intensityChanged(_:)),0.65)
+        toggle(#selector(aspectChanged(_:)),true)
+        precondition(state.displayMode==1 && abs(state.intensity-0.65)<0.001 && state.aspect43)
+        let fs=controls(panel.contents).compactMap{$0 as? NSButton}.first{$0.action==#selector(toggleFullscreen)}!
+        precondition(NSApp.sendAction(fs.action!,to:fs.target,from:fs) && full==1)
+        tab(2);slide(#selector(volumeChanged(_:)),0.42);toggle(#selector(muteChanged(_:)),true)
+        precondition(abs(state.volume-0.42)<0.001 && state.muted)
+        tab(3);choose(#selector(backendChanged(_:)),1);toggle(#selector(swapChanged(_:)),true);choose(#selector(fireChanged(_:)),4)
+        precondition(state.classicHID && state.swapPorts && state.fireButton==4)
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==11)
+        panel.window?.close()
+        precondition(closes==1)
+        print("PASS: AppKit configuration four pages, target/action bindings, live changes, deferred engine, defaults and close")
+    }
+    func windowWillClose(_ notification:Notification){closed()}
+}

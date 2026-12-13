@@ -32,6 +32,10 @@ final class HostPCMOutput {
     private(set) var budget=PCMQueueBudget()
     private(set) var paused=false,started=false
     var running:Bool {engine.isRunning}
+    func setVolume(_ value:Double, muted:Bool) {
+        dispatchPrecondition(condition:.onQueue(.main))
+        player.volume=muted ? 0:Float(value.isFinite ? max(0,min(1,value)):0.35)
+    }
     init(muted:Bool=false) throws {
         guard let f=AVAudioFormat(standardFormatWithSampleRate:Self.sampleRate,channels:2) else {throw PCMOutputError.format}
         format=f

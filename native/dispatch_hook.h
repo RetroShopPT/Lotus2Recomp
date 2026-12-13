@@ -16,6 +16,9 @@
 #if M68K_EMULATE_PREFETCH || M68K_SEPARATE_READS || M68K_EMULATE_FC || M68K_EMULATE_TRACE || M68K_EMULATE_ADDRESS_ERROR || M68K_MONITOR_PC || M68K_INSTRUCTION_HOOK
 #error "Unsupported Musashi execution configuration for native dispatch"
 #endif
+static int n68d_enabled=1;
+/* Configure on the CPU worker before boot; no live frontend mode switch. */
+void lotus_native_set_enabled(int enabled){n68d_enabled=!!enabled;}
 static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_kinds[N68_KIND_COUNT];
 static inline int n68d_plain_ram(uint32_t pc,unsigned words){
  /* Entire opcode and its extensions must remain in one plain-RAM window. */
@@ -35,6 +38,7 @@ static int n68d_fetch(void *ctx,uint32_t ext,unsigned words){
 }
 static int n68_dispatch_after_fetch(void){
  n68d_seen++;
+ if(!n68d_enabled)return 0;
  uint32_t pc=REG_PPC;
  uint16_t op=(uint16_t)REG_IR;
  unsigned kind=n68_kind(op);
@@ -90,6 +94,6 @@ uint64_t lotus_native_fetched(void){return n68d_seen;}
 int lotus_dispatch_report(void){
  printf("dispatch seen=%" PRIu64 " native=%" PRIu64 " interpreted=%" PRIu64 " guard=%" PRIu64 " misses=%" PRIu64 "\n",n68d_seen,n68d_native,n68d_seen-n68d_native,n68d_guard,n68d_miss);
  for(unsigned i=1;i<N68_KIND_COUNT;i++)printf("dispatch_kind %u native=%" PRIu64 "\n",i,n68d_kinds[i]);
- return n68d_native?0:1;
+ return n68d_seen&&(n68d_enabled?n68d_native>0:n68d_native==0)?0:1;
 }
 #endif

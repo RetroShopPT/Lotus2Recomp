@@ -21,6 +21,7 @@ static uint32_t rng=0x5d739a51;
 static uint32_t next(void){rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return rng;}
 uint64_t lotus_native_executions(void);
 int lotus_dispatch_report(void);
+void lotus_native_set_enabled(int enabled);
 int main(void){
  m68k_init();m68k_set_cpu_type(M68K_CPU_TYPE_68000);
  m68k_write_memory_32(0,0x8000);m68k_write_memory_32(4,0x1000);
@@ -186,6 +187,15 @@ int main(void){
  assert(lotus_native_executions()==before);
  assert(m68k_execute(1)==4);
  assert(lotus_native_executions()==before+1);
+ /* A known generated site executes exclusively via Musashi when disabled.
+    Test toggling in the isolated harness, never in the frontend mid-game. */
+ uint64_t count=lotus_native_executions();
+ lotus_native_set_enabled(0);m68k_set_reg(M68K_REG_PC,pc);
+ assert(m68k_execute(1)==4&&m68k_get_reg(NULL,M68K_REG_PC)==pc+2);
+ assert(lotus_native_executions()==count);
+ lotus_native_set_enabled(1);m68k_set_reg(M68K_REG_PC,pc);
+ assert(m68k_execute(1)==4&&lotus_native_executions()==count+1);
+ puts("PASS: compatibility mode bypasses generated handlers");
  assert(lotus_dispatch_report()==0);
  printf("PASS: %u generated native instruction executions; state/cycles and opcode/extension/STOP/HALT/IRQ/reset fallback\n",checked);
 }

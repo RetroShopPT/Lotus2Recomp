@@ -3,6 +3,7 @@
 #include "lotus_preview.h"
 #include "classic_hid.h"
 /* Used only by the separately linked hybrid build. */
+void lotus_native_set_enabled(int enabled);
 uint64_t lotus_native_executions(void);
 uint64_t lotus_native_fetched(void);
 #endif

@@ -219,3 +219,29 @@ one 8-bit channel value of the independent reference. See
 Presentation does not modify the original framebuffer or timing.
 Prior installed builds are preserved. Native coverage is trace-specific,
 not a completion or speed claim.
+
+## Interactive Preview 0.12 Hybrid — common configuration
+
+The original AppKit configuration panel provides Game, Display, Sound and Controls,
+with per-title saved settings, live CRT preview, volume/mute, controller backend,
+port swap, HID fire selection, diagnostics, fullscreen and restore defaults.
+Open via Configuration or Command-comma. The panel pauses gameplay and resumes
+the previous pause state. CPU preference is applied at next launch: Hybrid
+(default) or Musashi Compatibility. The active engine is displayed separately.
+Native-only and save states are not implemented. Shared configuration source:
+AmigaRecompKit commit 8cbef506fb2804babc12a64dc7b20fa0db4dcba0.
+
+Validation (Apple M1 Pro, 2026-12-13):
+- Preference persistence, invalid-data fallback and AppKit control actions on
+  all four pages passed; Metal CRT 2,464,000 pixel comparisons passed.
+- 3,274,800 generated native instruction comparisons passed; synthetic bypass
+  test confirms that disabling translation executes the original handler.
+- Same 48,274,780 fetched instructions in both modes. Hybrid: 46,390,059
+  translated (96.10% of this trace); compatibility: zero translated.
+  Both match the baseline exactly for six raster samples, PCM statistics,
+  CPU/MMIO checkpoint digest and final RAM SHA-256.
+- Automated GUI race smoke: both modes reached frame 3128 with 2008 valid
+  frames, 392 presented frames, zero render errors and zero PCM drops.
+  Hybrid 46,475,506 native of 48,369,906 fetched; Musashi zero native.
+  These are scripted tests, not a manual complete-race playthrough or an
+  assertion of full game compatibility, physical Amiga timing or speedup.
