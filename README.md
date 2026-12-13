@@ -544,3 +544,76 @@ argument: only the Metal surface occupied the content area, frame 1120,
 710 valid frames, 143 presented, zero render errors, game prompt 977;
 leaving fullscreen restored the normal controls. CPU, chipset and
 controller implementation remain unchanged from 0.21.
+
+## Interactive Preview 0.23 Hybrid — signed updates and optional display smoothing
+
+- Display > Soft Picture switches Metal sampling from nearest to linear.
+  Display > Smooth Motion (experimental) blends consecutive PAL frames
+  using a display-paced, 20 ms transition and suppresses blending on
+  large color changes. Discontinuities and pause reset temporal history.
+  This is temporal blending, not scene-aware geometry/motion-vector
+  interpolation. It may add up to one PAL frame of presentation delay.
+  Both options are off by default; original CPU, PAL cadence, input and
+  PCM generation are unchanged. Existing settings migrate without loss.
+- Stable application identity: com.retroshoppt.ultimatelotus2.hybrid.
+  Install under a fixed application name rather than a version-numbered
+  path so Sparkle can replace the same bundle. Previous releases remain
+  separate rollback copies.
+- Sparkle 2.10.1 is pinned; install its official binary distribution in
+  SPARKLE_DIR (see its documentation). Build and link it with the private
+  native profile. The package script copies its framework and validates
+  the resulting application signature.
+- The private update archive contains no ADF or ROM. The supported,
+  user-supplied reference disk is validated by SHA-256 and kept in the
+  user's Application Support/Ultimate Lotus 2 Recomp/reference.adf.
+  A valid bundled disk may bootstrap this location without replacing an
+  existing unrelated file. Direct fullscreen startup remains supported.
+- The installed application discovers appcast.xml in its private,
+  locally synced Google Drive compilation folder (Updates). Sparkle
+  requires HTTP(S) archive URLs; a native HTTP listener serves only a
+  random loopback route and allowlisted signed feed/archive filenames.
+  No public share or unauthenticated external service is created.
+  Signed relative enclosure URLs work on the loopback route. Both the
+  feed and update archives require the pinned Ed25519 key, with archive
+  verification before extraction; the private key stays in Keychain.
+  No proprietary assets or game-derived AOT binaries are public.
+- Check for Updates, Automatically Check for Updates, Install Updates
+  on Quit, and Include Experimental Updates are in the application menu.
+  Scheduled update reminders are deferred in fullscreen; verified
+  automatic downloads are scheduled for normal quit. A manual update
+  requires leaving fullscreen. Stable is the default channel;
+  experimental is opt-in. If the private feed is absent, source-version
+  notification remains available without binary installation.
+- Local personal-use release only: ad-hoc signing, not Developer ID
+  notarization or public distribution. Retain previous signed packages
+  and app copies for manual rollback. Binary deltas, automatic rollback,
+  public HTTPS delivery, and cross-machine setup are not yet qualified.
+
+Build and publish locally (the private folder must already be authorized):
+
+```sh
+make preview-hybrid-check preview-hybrid-app \
+  NATIVE_PROFILE=/private/path/to/profile.log SPARKLE_DIR=/path/to/Sparkle-2.10.1
+preview/publish-private-update.sh \
+  "build/Ultimate Lotus 2 — Interactive Preview 0.23 Hybrid.app" \
+  "/private/synced/Updates" /path/to/Sparkle-2.10.1 stable "Release notes"
+```
+
+The publishing script verifies the bundle, rejects disk/ROM resources,
+signs and verifies the archive and appcast, and publishes the archive
+before atomically replacing the feed. Build numbers increase within
+each channel. Never export the private signing key or commit generated
+game-derived binaries. Use the organization's Keychain signing account.
+
+Qualification: all host update/configuration/controller/HID/Metal/audio
+checks passed; optional linear edge sampling and temporal transition
+reset passed. A private isolated Sparkle test found build 23 from build
+22, downloaded the signed update and installed it on quit; the replaced
+test bundle passed strict deep signature verification. The final package
+with both display options enabled reached the game prompt (977) and
+frame 1120, 710 valid frames, 143 presented, zero render errors,
+fullscreen only contained the Metal surface, and exiting restored
+normal controls. The final signed private feed reported up to date at
+build 23. Long manual racing, image-quality assessment, background
+reminder behavior in a real race and physical controllers remain
+pending.

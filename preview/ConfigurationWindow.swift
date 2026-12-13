@@ -17,7 +17,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
          displayNames:[String],changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,closed:@escaping()->Void) {
         config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
         self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.configureControllers=configureControllers;self.closed=closed
-        let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:620,height:460),
+        let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:620,height:500),
                           styleMask:[.titled,.closable,.utilityWindow],backing:.buffered,defer:false)
         panel.title=title+" — Configuration";panel.isReleasedWhenClosed=false
         super.init(window:panel);panel.delegate=self;AmigaDemosceneTheme.apply(panel)
@@ -83,9 +83,11 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         case 1:
             row("Picture",pop(displayNames,config.displayMode,#selector(pictureChanged(_:))))
             row("CRT intensity",slider(config.intensity,#selector(intensityChanged(_:))))
+            row("Soft Picture",toggle(config.softEnabled,#selector(softChanged(_:))))
+            row("Smooth Motion (experimental)",toggle(config.motionEnabled,#selector(motionChanged(_:))))
             row("4:3 aspect ratio",toggle(config.aspect43,#selector(aspectChanged(_:))))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
-            note("Changes preview directly on the game image. NeoGeo CRT is the default; Pixel Perfect bypasses all filtering.")
+            note("Changes preview directly on the game image. NeoGeo CRT is the default. Soft Picture uses linear sampling; Smooth Motion adds display-paced frame interpolation, with up to one frame of presentation delay.")
         case 2:
             row("Master volume",slider(config.volume,#selector(volumeChanged(_:))))
             row("Mute",toggle(config.muted,#selector(muteChanged(_:))))
@@ -104,6 +106,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func pictureChanged(_ s:NSPopUpButton){config.displayMode=s.indexOfSelectedItem;update()}
     @objc private func intensityChanged(_ s:NSSlider){config.intensity=s.doubleValue;update()}
     @objc private func aspectChanged(_ s:NSButton){config.aspect43=s.state == .on;update()}
+    @objc private func softChanged(_ s:NSButton){config.softPicture=s.state == .on;update()}
+    @objc private func motionChanged(_ s:NSButton){config.smoothMotion=s.state == .on;update()}
     @objc private func volumeChanged(_ s:NSSlider){config.volume=s.doubleValue;update()}
     @objc private func muteChanged(_ s:NSButton){config.muted=s.state == .on;update()}
     @objc private func backendChanged(_ s:NSPopUpButton){config.classicHID=s.indexOfSelectedItem==1;update()}
@@ -143,6 +147,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.engineMessage().contains("Next launch: Musashi"))
         tab(1);choose(#selector(pictureChanged(_:)),1);slide(#selector(intensityChanged(_:)),0.65)
         toggle(#selector(aspectChanged(_:)),true)
+        toggle(#selector(softChanged(_:)),true);toggle(#selector(motionChanged(_:)),true)
+        precondition(state.softEnabled && state.motionEnabled)
         precondition(state.displayMode==1 && abs(state.intensity-0.65)<0.001 && state.aspect43)
         let fs=controls(panel.contents).compactMap{$0 as? NSButton}.first{$0.action==#selector(toggleFullscreen)}!
         precondition(NSApp.sendAction(fs.action!,to:fs.target,from:fs) && full==1)
@@ -150,7 +156,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(abs(state.volume-0.42)<0.001 && state.muted)
         tab(3);choose(#selector(backendChanged(_:)),1);toggle(#selector(swapChanged(_:)),true);choose(#selector(fireChanged(_:)),4)
         precondition(state.classicHID && state.swapPorts && state.fireButton==4)
-        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==11)
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==13)
         panel.window?.close()
         precondition(closes==1)
         print("PASS: AppKit configuration four pages, target/action bindings, live changes, deferred engine, defaults and close")

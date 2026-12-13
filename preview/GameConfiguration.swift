@@ -37,6 +37,11 @@ struct AmigaGameConfiguration: Codable, Equatable {
     var swapPorts=false
     var fireButton:Int=0
     var showDiagnostics=true
+    // Optional persisted values preserve all pre-0.23 settings.
+    var softPicture:Bool?
+    var smoothMotion:Bool?
+    var softEnabled:Bool {softPicture ?? false}
+    var motionEnabled:Bool {smoothMotion ?? false}
     mutating func normalize() {
         displayMode=min(3,max(0,displayMode))
         intensity=intensity.isFinite ? min(1,max(0,intensity)):1
@@ -57,9 +62,14 @@ struct AmigaGameConfiguration: Codable, Equatable {
         let d=UserDefaults(suiteName:key)!
         defer {d.removePersistentDomain(forName:key)}
         precondition(load(d)==Self())
-        var p=Self();p.engine = .musashi;p.intensity=2;p.volume = -1;p.fireButton=22;p.displayMode=99;p.swapPorts=true
+        var p=Self();p.engine = .musashi;p.intensity=2;p.volume = -1;p.fireButton=22;p.displayMode=99;p.swapPorts=true;p.softPicture=true;p.smoothMotion=true
         p.save(d);let q=load(d)
-        precondition(q.engine == .musashi && q.intensity==1 && q.volume==0 && q.fireButton==4 && q.displayMode==3 && q.swapPorts)
+        precondition(q.engine == .musashi && q.intensity==1 && q.volume==0 && q.fireButton==4 && q.displayMode==3 && q.swapPorts && q.softEnabled && q.motionEnabled)
+        var old=try JSONSerialization.jsonObject(with:d.data(forKey:"AmigaGameConfiguration.v1")!) as! [String:Any]
+        old.removeValue(forKey:"softPicture");old.removeValue(forKey:"smoothMotion")
+        d.set(try JSONSerialization.data(withJSONObject:old),forKey:"AmigaGameConfiguration.v1")
+        let migrated=load(d)
+        precondition(migrated.swapPorts && migrated.engine == .musashi && !migrated.softEnabled && !migrated.motionEnabled)
         d.set(Data([0xff]),forKey:"AmigaGameConfiguration.v1")
         precondition(load(d)==Self())
         let preferred=try AmigaCPUEngine.resolve([],preferred:.musashi,hybridAvailable:true,automated:false)

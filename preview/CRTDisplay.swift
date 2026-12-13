@@ -14,9 +14,20 @@ vertex VOut amiga_crt_vertex(uint id [[vertex_id]]) {
 fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[texture(0)]],
                                       constant float4 &crt [[buffer(0)]],
                                       constant float4 &viewport [[buffer(1)]],
-                                      constant uint &style [[buffer(2)]]) {
+                                      constant uint &style [[buffer(2)]],
+                                      texture2d<float> previous [[texture(1)]],
+                                      constant float2 &presentation [[buffer(3)]]) {
     constexpr sampler nearest(coord::normalized,address::clamp_to_edge,filter::nearest);
-    float4 raw=tex.sample(nearest,in.uv);
+    constexpr sampler linear(coord::normalized,address::clamp_to_edge,filter::linear);
+    float4 raw=presentation.x>0.5?tex.sample(linear,in.uv):tex.sample(nearest,in.uv);
+    // Temporal blending only in the experimental display mode. Large
+    // color changes prefer the current frame to limit double images.
+    if(presentation.y<1.0){
+        float4 old=presentation.x>0.5?previous.sample(linear,in.uv):previous.sample(nearest,in.uv);
+        float change=max(abs(raw.r-old.r),max(abs(raw.g-old.g),abs(raw.b-old.b)));
+        float weight=mix(presentation.y,1.0,smoothstep(0.12,0.42,change));
+        raw=mix(old,raw,weight);
+    }
     if(crt.x<=0.0) return raw;
     float2 size=float2(tex.get_width(),tex.get_height());
     // NeoGeo-compatible presentation overlay. The original SDL filter
@@ -81,6 +92,15 @@ final class Presenter {
     var mode:CRTMode = .arcade
     var intensity:Float = 1.0
     var aspect43=false
+    var softPicture=false
+    var smoothMotion=false {didSet{if oldValue != smoothMotion{resetMotion()}}}
+    private let previous:MTLTexture
+    private var lastFrame:Data?
+    private var transitionStart:Double?
+    private var lastSequence:UInt64?
+    func resetMotion(){transitionStart=nil;lastSequence=nil;lastFrame=nil}
+    static func motionPhase(elapsed:Double)->Float {Float(max(0,min(1,elapsed/0.020)))}
+
     init() throws {
         guard let d=MTLCreateSystemDefaultDevice(),let q=d.makeCommandQueue() else {throw PreviewError.metal}
         device=d;queue=q
@@ -92,11 +112,19 @@ final class Presenter {
         pipeline=try d.makeRenderPipelineState(descriptor:desc)
         let td=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
         td.storageMode = .shared;td.usage = .shaderRead
-        guard let t=d.makeTexture(descriptor:td) else {throw PreviewError.texture}
-        image=t
+        guard let t=d.makeTexture(descriptor:td),let prev=d.makeTexture(descriptor:td) else {throw PreviewError.texture}
+        image=t;previous=prev
         upload(Data(repeating:0,count:rgbaBytes))
     }
-    func upload(_ data:Data) {
+    func upload(_ data:Data,sequence:UInt64?=nil) {
+        guard data.count==rgbaBytes else{return}
+        if smoothMotion,let seq=sequence,let last=lastSequence,last<UInt64.max,seq==last+1,let prior=lastFrame {
+            prior.withUnsafeBytes{b in if let p=b.baseAddress{previous.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:p,bytesPerRow:w*4)}}
+            transitionStart=ProcessInfo.processInfo.systemUptime
+        }else{transitionStart=nil}
+        lastFrame=smoothMotion ? data:nil
+        lastSequence=smoothMotion ? sequence:nil
+
         guard data.count==rgbaBytes else{return}
         data.withUnsafeBytes { b in
             if let p=b.baseAddress {
@@ -110,7 +138,10 @@ final class Presenter {
         let vw=min(Double(width),Double(height)*aspect),vh=vw/aspect
         e.setViewport(MTLViewport(originX:(Double(width)-vw)/2,originY:(Double(height)-vh)/2,width:vw,height:vh,znear:0,zfar:1))
         e.setRenderPipelineState(pipeline)
-        e.setFragmentTexture(image,index:0)
+        e.setFragmentTexture(image,index:0);e.setFragmentTexture(previous,index:1)
+        let phase=transitionStart.map{Self.motionPhase(elapsed:ProcessInfo.processInfo.systemUptime-$0)} ?? 1
+        var presentation=SIMD2<Float>(softPicture ? 1:0,smoothMotion ? phase:1)
+        e.setFragmentBytes(&presentation,length:MemoryLayout<SIMD2<Float>>.stride,index:3)
         var settings=mode.parameters(intensity)
         e.setFragmentBytes(&settings,length:MemoryLayout<SIMD4<Float>>.stride,index:0)
         var viewport=SIMD4<Float>(Float((Double(width)-vw)/2),Float((Double(height)-vh)/2),Float(vw),Float(vh))
@@ -219,5 +250,20 @@ final class Presenter {
         output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
         guard rgb(100,0)==[128,128,128],rgb(100,479)==[128,128,128] else {throw PreviewError.mismatch}
         print("PASS: classic monitor RGB mask, NeoGeo/classic zero-intensity bypass, 4:3 viewport")
+        mode = .pixel;aspect43=false;softPicture=true;upload(input)
+        try encode(pass,width:640,height:480)
+        output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        // Red edge at source x=160: linear interpolation at 2x gives
+        // approximately 75% and 25%, instead of nearest 100% and 0%.
+        guard abs(Int(rgb(319,100)[2])-191)<=1,abs(Int(rgb(320,100)[2])-64)<=1 else{throw PreviewError.mismatch}
+        softPicture=false;try encode(pass,width:640,height:480)
+        output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        guard rgb(319,100)[2]==255,rgb(320,100)[2]==0 else{throw PreviewError.mismatch}
+        precondition(Self.motionPhase(elapsed:0)==0 && Self.motionPhase(elapsed:0.01)==0.5 && Self.motionPhase(elapsed:0.020)==1)
+        smoothMotion=true;upload(gray,sequence:1);upload(input,sequence:2)
+        precondition(transitionStart != nil)
+        upload(gray,sequence:4);precondition(transitionStart==nil)
+        smoothMotion=false;precondition(lastFrame==nil && transitionStart==nil)
+        print("PASS: optional Soft Picture edge interpolation, nearest rollback, experimental motion phase and discontinuity reset")
     }
 }

@@ -48,7 +48,7 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.22 Hybrid"
+    static let version="0.23 Hybrid"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -85,9 +85,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var audio:HostPCMOutput?,audioError:String?
     private var epoch:UInt64=0,lastStepTime:Double=0,smokePaused=false
     private var window:NSWindow!, game:GameView!, statusLabel:NSTextField!, timer:Timer?
+    private var motionRendering=false
     private var busy=false,paused=false,ready=false,closing=false
     private var status=LotusPreviewStatus()
     private var draws=0,renderErrors=0
+    #if LOTUS_SPARKLE
+    private lazy var sparkle=UltimateSparkleUpdates(settings:defaults)
+    private var downloadsMenu:NSMenuItem?,experimentalMenu:NSMenuItem?
+    #endif
     private var updateMenu:NSMenuItem?,autoUpdateMenu:NSMenuItem?,updateInFlight=false
     private let updateURL=URL(string:"https://raw.githubusercontent.com/RetroShopPT/Lotus2Recomp/main/updates/stable.json")!
     private let sourceURL=URL(string:"https://github.com/RetroShopPT/Lotus2Recomp")!
@@ -148,9 +153,20 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         NSLayoutConstraint.activate(windowedConstraints)
         installMenu()
         window.contentView=root
-        if !smoke && !audioSmoke && PreviewBuild.hybridAvailable &&
-            AmigaUpdateCheck.shouldCheck(enabled:autoUpdateEnabled,last:defaults.double(forKey:"LastSourceUpdateCheck"),now:Date().timeIntervalSince1970){
-            checkUpdates(manual:false)
+        if !smoke && !audioSmoke && PreviewBuild.hybridAvailable{
+            #if LOTUS_SPARKLE
+            sparkle.deferred=startFullscreen
+            sparkle.notice={[weak self] version in self?.updateMenu?.title=version.map{"Update Available — "+$0} ?? "Check for Updates…"}
+            sparkle.start(folder:UltimateSparkleUpdates.defaultFolder()){[weak self] ok in
+                if ok{self?.refreshSparkleMenu()}
+                else{
+                    self?.updateMenu?.title="Check for Source Updates…"
+                    self?.downloadsMenu?.isHidden=true;self?.experimentalMenu?.isHidden=true
+                }
+            }
+            #else
+            if AmigaUpdateCheck.shouldCheck(enabled:autoUpdateEnabled,last:defaults.double(forKey:"LastSourceUpdateCheck"),now:Date().timeIntervalSince1970){checkUpdates(manual:false)}
+            #endif
         }
         applyConfiguration(configuration,persist:false)
         window.makeKeyAndOrderFront(nil);window.makeFirstResponder(game)
@@ -176,6 +192,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             check.target=self;menu.addItem(check);updateMenu=check
             let auto=NSMenuItem(title:"Automatically Check for Updates",action:#selector(toggleUpdateChecks),keyEquivalent:"")
             auto.target=self;auto.state=autoUpdateEnabled ? .on:.off;menu.addItem(auto);autoUpdateMenu=auto
+            #if LOTUS_SPARKLE
+            let downloads=NSMenuItem(title:"Install Updates on Quit",action:#selector(toggleUpdateDownloads),keyEquivalent:"")
+            downloads.target=self;downloads.state = .on;menu.addItem(downloads);downloadsMenu=downloads
+            let experimental=NSMenuItem(title:"Include Experimental Updates",action:#selector(toggleExperimentalUpdates),keyEquivalent:"")
+            experimental.target=self;experimental.state=sparkle.experimental ? .on:.off;menu.addItem(experimental);experimentalMenu=experimental
+            #endif
         }
         menu.addItem(.separator())
         let item=NSMenuItem(title:"Configuration…",action:#selector(showConfiguration),keyEquivalent:",")
@@ -190,12 +212,30 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let credits=NSAttributedString(string:"Ultimate Lotus 2 for Mac\nAmigaRecompKit • ARM64 / Metal / Paula\nActive engine: "+activeEngine.title+"\n\nRetrobyte / Ultimate MiSTer\nIndependent research port. Private local builds may include user-supplied game data. Source distribution includes none.\nMusashi compatibility remains available.\n\nSource: github.com/RetroShopPT/Lotus2Recomp",attributes:[.font:NSFont.monospacedSystemFont(ofSize:11,weight:.regular)])
         NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"Ultimate Lotus 2 for Mac",.applicationVersion:PreviewBuild.version,.version:"Research preview",.credits:credits])
     }
+    #if LOTUS_SPARKLE
+    private func refreshSparkleMenu(){
+        autoUpdateMenu?.state=sparkle.automatic ? .on:.off
+        downloadsMenu?.state=sparkle.downloads ? .on:.off
+        experimentalMenu?.state=sparkle.experimental ? .on:.off
+    }
+    @objc private func toggleUpdateDownloads(){sparkle.toggleDownloads();refreshSparkleMenu()}
+    @objc private func toggleExperimentalUpdates(){sparkle.toggleExperimental();refreshSparkleMenu()}
+    #endif
     @objc private func toggleUpdateChecks(){
+        #if LOTUS_SPARKLE
+        if sparkle.active{sparkle.toggleAutomatic();refreshSparkleMenu();return}
+        #endif
         let enabled = !autoUpdateEnabled
         defaults.set(enabled,forKey:"CheckSourceUpdates");autoUpdateMenu?.state=enabled ? .on:.off
         if enabled{checkUpdates(manual:false)}
     }
-    @objc private func checkForUpdates(){checkUpdates(manual:true)}
+    @objc private func checkForUpdates(){
+        guard !gameOnly else{return}
+        #if LOTUS_SPARKLE
+        if sparkle.active{sparkle.check();return}
+        #endif
+        checkUpdates(manual:true)
+    }
     private func checkUpdates(manual:Bool){
         guard !updateInFlight,PreviewBuild.hybridAvailable else{return}
         updateInFlight=true;updateMenu?.title="Checking for Updates…"
@@ -223,6 +263,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if persist && !smoke && !audioSmoke {value.save(defaults)}
         presenter.mode=CRTMode(rawValue:value.displayMode) ?? .arcade
         presenter.intensity=Float(value.intensity);presenter.aspect43=value.aspect43
+        presenter.softPicture=value.softEnabled
+        presenter.smoothMotion=value.motionEnabled
+        motionRendering=value.motionEnabled && !smoke && !audioSmoke
+        game.preferredFramesPerSecond=120
+        game.enableSetNeedsDisplay = !motionRendering
+        game.isPaused = !motionRendering || paused
         pictureLabel?.stringValue=presenter.mode.name
         if classicMode != value.classicHID {
             classicMode=value.classicHID;game.pressed.removeAll();resetControllerRuntime()
@@ -259,6 +305,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private func setGameOnly(_ enabled:Bool){
         guard enabled != gameOnly else{return}
         gameOnly=enabled
+        #if LOTUS_SPARKLE
+        sparkle.deferred=enabled
+        if !enabled{sparkle.resumeChecks()}
+        #endif
         NSLayoutConstraint.deactivate(enabled ? windowedConstraints:fullscreenConstraints)
         for view in chromeViews {view.isHidden=enabled}
         NSLayoutConstraint.activate(enabled ? fullscreenConstraints:windowedConstraints)
@@ -380,6 +430,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     private func togglePause() {
         paused.toggle();epoch &+= 1;game.pressed.removeAll();resetControllerRuntime()
+        presenter.resetMotion()
+        game.isPaused = !motionRendering || paused
         if paused {audio?.suspend();statusLabel.stringValue="PAUSA — Esc para continuar"}
         else {audio?.resume();lastStepTime=0}
     }
@@ -464,11 +516,15 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         status=packet.status
         raceInputs |= packet.inputFlags
         if let err=packet.error {
-            paused=true;audio?.suspend();statusLabel.stringValue="Motor interrompido: \(err)"
+            paused=true;game.isPaused=true;presenter.resetMotion();audio?.suspend();statusLabel.stringValue="Motor interrompido: \(err)"
             if smoke || audioSmoke {print("GUI fault: \(err)");exit(3)}
             return
         }
-        if let rgba=packet.rgba {presenter.upload(rgba);game.draw()}
+        if packet.status.valid_image==0 || packet.epoch != epoch {presenter.resetMotion()}
+        if let rgba=packet.rgba {
+            presenter.upload(rgba,sequence:packet.status.valid_image != 0 && packet.epoch==epoch ? packet.status.frame:nil)
+            if !motionRendering || paused{game.draw()}
+        }
         if paused || packet.epoch != epoch {return}
         if let a=audio {
             do {try a.enqueue(packet.pcm)}
@@ -533,7 +589,25 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     static func main() {
         let args=CommandLine.arguments
         do {
-            if args.contains("--update-test"){AmigaUpdateCheck.selfTest();exit(0)}
+            if args.contains("--update-test"){
+                AmigaUpdateCheck.selfTest();PrivateGameData.selfTest()
+                #if LOTUS_SPARKLE
+                UltimateSparkleUpdates.selfTest()
+                #endif
+                exit(0)
+            }
+            #if LOTUS_SPARKLE
+            if args.contains("--sparkle-probe") || args.contains("--sparkle-install-test"){
+                guard let folder=args.dropFirst().first(where:{!$0.hasPrefix("--")}) else{exit(9)}
+                let install=args.contains("--sparkle-install-test")
+                let app=NSApplication.shared;app.setActivationPolicy(.accessory)
+                let updates=UltimateSparkleUpdates(settings:UserDefaults(suiteName:"UltimateLotus2.UpdaterTest")!)
+                updates.start(folder:URL(fileURLWithPath:folder,isDirectory:true),probe:!install,installTest:install){ok in if !ok{exit(9)}}
+                DispatchQueue.main.asyncAfter(deadline:.now()+60){print("SPARKLE_TEST_TIMEOUT");fflush(stdout);exit(9)}
+                withExtendedLifetime(updates){app.run()}
+                exit(0)
+            }
+            #endif
             if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
             if args.contains("--input-test"){Controls.selfTest();AmigaControllerRuntime.selfTest();AmigaControllerMappingWindow.selfTest();exit(0)}
             if args.contains("--audio-test"){try HostPCMOutput.selfTest();exit(0)}
@@ -546,10 +620,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let audioSmoke=args.contains("--audio-smoke-test")
             let defaults=UserDefaults(suiteName:"com.retroshoppt.ultimatelotus2.configuration")!
             let automated=smoke||audioSmoke
-            let config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.load(defaults)
+            var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.load(defaults)
+            if args.contains("--soft-picture"){config.softPicture=true}
+            if args.contains("--smooth-motion"){config.smoothMotion=true}
             let engine=try AmigaCPUEngine.resolve(Array(args.dropFirst()),preferred:config.engine,hybridAvailable:PreviewBuild.hybridAvailable,automated:automated)
             let explicitPath=args.dropFirst().first{!$0.hasPrefix("--")}
-            let bundledPath=Bundle.main.url(forResource:"reference",withExtension:"adf")?.path
+            let bundledPath=PrivateGameData.resolve(bundled:Bundle.main.url(forResource:"reference",withExtension:"adf"),persist:!automated)?.path
             let path=explicitPath ?? bundledPath
             // A private packaged game opens directly, with an explicit windowed override.
             let directStart=explicitPath==nil && bundledPath != nil && !automated

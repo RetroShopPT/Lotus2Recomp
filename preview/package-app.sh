@@ -28,5 +28,11 @@ if [ -n "$private_adf" ]; then
 else
     rm -f "$resource"
 fi
+sparkle_dir=${5:-}
+if [ -n "$sparkle_dir" ]; then
+    test -d "$sparkle_dir/Sparkle.framework"
+    mkdir -p "$app/Contents/Frameworks"
+    ditto "$sparkle_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+fi
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
