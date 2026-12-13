@@ -25,7 +25,7 @@ static void fixture_init(Native68kState *s,uint16_t op,unsigned j){
   if(j<32)for(unsigned k=0;k<512;k++)ram[0x3fff0+k]=(j&8)?0xff:0;
   return;
  }
- if(kind!=N68_TRANSFER&&kind!=N68_EA_ALU&&kind!=N68_IMMEDIATE&&kind!=N68_MEM_UNARY&&kind!=N68_ADDRESS&&kind!=N68_NEGX&&kind!=N68_BIT)return;
+ if(kind!=N68_TRANSFER&&kind!=N68_EA_ALU&&kind!=N68_IMMEDIATE&&kind!=N68_MEM_UNARY&&kind!=N68_ADDRESS&&kind!=N68_NEGX&&kind!=N68_BIT&&kind!=N68_MUL&&kind!=N68_MEM_SHIFT&&kind!=N68_CCR)return;
  unsigned sm=(op>>3)&7,dm=kind==N68_TRANSFER?(op>>6)&7:0;
  if(kind==N68_ADDRESS&&((op>>12)!=9&&(op>>12)!=11&&(op>>12)!=13))return;
  if(sm>=2||dm>=2){

@@ -20,6 +20,10 @@ def extended(op):
     top=op>>12
     sm,sr=(op>>3)&7,op&7
     dm,dr=(op>>6)&7,(op>>9)&7
+    if op&0xf0c0==0xc0c0 and sm!=1 and (sm<7 or sr<=4):return ("n68_mul",ea_words(sm,sr,16,True))
+    if op&0xf8c0==0xe0c0 and sm>=2 and (sm<7 or sr<=1):return ("n68_mem_shift",ea_words(sm,sr,16,False))
+    if op in (0x003c,0x023c,0x0a3c):return ("n68_ccr",1)
+    if op&0xffc0==0x44c0 and sm!=1 and (sm<7 or sr<=4):return ("n68_ccr",ea_words(sm,sr,16,True))
     if op==0x4e75:return ("n68_control",0)
     if op&0xff00==0x6100 and not op&1:return ("n68_control",int((op&255)==0))
     if op&0xffc0 in (0x4e80,0x4ec0) and (sm in (2,5,6) or sm==7 and sr<=3):

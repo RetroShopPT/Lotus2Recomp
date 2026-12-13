@@ -165,9 +165,28 @@ for r,ext in ((2,0x20),(3,0x7004)):
     for bit in (0,7,31):ops.append((0x0838|r,(bit<<16)|ext))
     for src in (0,3,7):ops.append((0x0138|src<<9|r,ext))
 for src in range(8):ops.append((0x013c|src<<9,0x80a5))
+# Variable-cycle 68000 multiplies, eight RAM shifts, user CCR operations.
+for sign in (0,1):
+    for dst in range(8):
+        for src in range(8):ops.append((0xc0c0|sign<<8|dst<<9|src,0))
+        for r in (0,3,7):
+            for m,sr,ext in ((2,r,0),(3,r,0),(4,r,0),(5,r,4),(6,r,0x7004),(7,0,0x200),(7,1,0x40100),(7,2,0x20),(7,3,0x7004)):
+                ops.append((0xc0c0|sign<<8|dst<<9|m<<3|sr,ext))
+        for x in (0,1,0x7fff,0x8000,0xffff,0xaaaa,0x5555,0x1234):
+            ops.append((0xc0fc|sign<<8|dst<<9,x))
+for k in range(8):
+    for r in (0,3,7):
+        for m,sr,ext in ((2,r,0),(3,r,0),(4,r,0),(5,r,4),(6,r,0x7004),(7,0,0x200),(7,1,0x40100)):
+            ops.append((0xe0c0|k<<8|m<<3|sr,ext))
+for r in range(8):ops.append((0x44c0|r,0))
+for r in (0,3,7):
+    for m,sr,ext in ((2,r,0),(3,r,0),(4,r,0),(5,r,4),(6,r,0x7004),(7,0,0x200),(7,1,0x40100),(7,2,0x20),(7,3,0x7004)):
+        ops.append((0x44c0|m<<3|sr,ext))
+for x in (0,1,2,4,8,16,31,0xffff,0x2700,0x8000,0x1234):
+    for op in (0x44fc,0x003c,0x023c,0x0a3c):ops.append((op,x))
 # Remove duplicates while preserving the original fixture ordering.
 ops=list(dict.fromkeys(ops))
-for invalid in (0x4afc,0x4a3a,0x003c,0x007c,0x023c,0x027c,0x0a3c,0x0a7c,0x0c3a,0x50c0,0x7100,0x6101,0x4ed8,0x083c,0x60fe,0x6001,0xe0c0):
+for invalid in (0x4afc,0x4a3a,0x007c,0x027c,0x0a7c,0x46fc,0x44c8,0xc0c8,0xe8d0,0x0c3a,0x50c0,0x7100,0x6101,0x4ed8,0x083c,0x60fe,0x6001,0xe0c0):
     try: decode(invalid,0)
     except ValueError: pass
     else: raise AssertionError("invalid opcode accepted")

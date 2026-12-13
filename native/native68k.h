@@ -17,7 +17,7 @@ typedef struct {
 } Native68kState;
 typedef unsigned (*Native68kFn)(Native68kState *);
 enum { N68_NONE,N68_MOVEQ,N68_DBRA,N68_TST,N68_QUICK,
- N68_MOVE,N68_UNARY,N68_ALU,N68_SHIFT,N68_BRANCH,N68_TRANSFER,N68_ADDRESS,N68_EA_ALU,N68_IMMEDIATE,N68_MEM_UNARY,N68_EXTEND,N68_NEGX,N68_NOP,N68_CONTROL,N68_BIT,N68_KIND_COUNT };
+ N68_MOVE,N68_UNARY,N68_ALU,N68_SHIFT,N68_BRANCH,N68_TRANSFER,N68_ADDRESS,N68_EA_ALU,N68_IMMEDIATE,N68_MEM_UNARY,N68_EXTEND,N68_NEGX,N68_NOP,N68_CONTROL,N68_BIT,N68_MUL,N68_MEM_SHIFT,N68_CCR,N68_KIND_COUNT };
 enum { N68_CLR,N68_NEG,N68_NOT,N68_SWAP,N68_EXTW,N68_EXTL };
 enum { N68_OR,N68_SUB,N68_CMP,N68_AND,N68_ADD,N68_EOR };
 static inline int n68_move_valid(uint16_t op);
@@ -28,11 +28,17 @@ static inline int n68_mem_unary_valid(uint16_t op);
 static inline int n68_negx_valid(uint16_t op);
 static inline int n68_control_valid(uint16_t op);
 static inline int n68_bit_valid(uint16_t op);
+static inline int n68_mul_valid(uint16_t op);
+static inline int n68_mem_shift_valid(uint16_t op);
+static inline int n68_ccr_valid(uint16_t op);
 static inline unsigned n68_extension_count(uint16_t op,unsigned kind);
 static inline unsigned n68_kind(uint16_t op) {
  if(op==0x4e71)return N68_NOP;
  if(n68_control_valid(op))return N68_CONTROL;
  if(n68_bit_valid(op))return N68_BIT;
+ if(n68_mul_valid(op))return N68_MUL;
+ if(n68_mem_shift_valid(op))return N68_MEM_SHIFT;
+ if(n68_ccr_valid(op))return N68_CCR;
  if((op&0xb130)==0x9100&&((op>>6)&3)!=3)return N68_EXTEND;
  if(n68_negx_valid(op))return N68_NEGX;
  if((op&0xf100)==0x7000)return N68_MOVEQ;
@@ -152,9 +158,9 @@ static inline uint32_t n68_extend_value(Native68kState *s,uint32_t dst,uint32_t 
 }
 static inline unsigned n68_nop(Native68kState *s){s->pc+=2;return 4;}
 /* AS/LS/ROX/RO register shifts, with no C undefined oversized shifts. */
-static inline unsigned n68_shift(Native68kState *s,unsigned dst,unsigned width,unsigned type,unsigned left,unsigned reg_count,unsigned arg){
- unsigned count=reg_count?(s->d[arg]&63u):(arg?arg:8u);
- uint32_t mask=n68_mask(width),sign=UINT32_C(1)<<(width-1),v=s->d[dst]&mask;
+static inline uint32_t n68_shift_value(Native68kState *s,uint32_t v,unsigned width,unsigned type,unsigned left,unsigned count){
+ uint32_t mask=n68_mask(width),sign=UINT32_C(1)<<(width-1);
+ v&=mask;
  unsigned x=(s->sr>>4)&1u,c=type==2?x:0,overflow=0;
  for(unsigned i=0;i<count;i++){
   uint32_t previous=v;
@@ -171,8 +177,13 @@ static inline unsigned n68_shift(Native68kState *s,unsigned dst,unsigned width,u
   }
   if(type!=3)x=c;
  }
- s->d[dst]=(s->d[dst]&~mask)|v;
  s->sr=(uint16_t)((s->sr&~31u)|(x<<4)|n68_nz(v,width)|(overflow<<1)|c);
+ return v;
+}
+static inline unsigned n68_shift(Native68kState *s,unsigned dst,unsigned width,unsigned type,unsigned left,unsigned reg_count,unsigned arg){
+ unsigned count=reg_count?(s->d[arg]&63u):(arg?arg:8u);
+ uint32_t v=n68_shift_value(s,s->d[dst],width,type,left,count);
+ s->d[dst]=(s->d[dst]&~n68_mask(width))|v;
  s->pc+=2;return (width==32?8:6)+2*count;
 }
 static inline int n68_condition(uint16_t sr,unsigned cc){

@@ -314,8 +314,69 @@ static inline unsigned n68_bit(Native68kState *s,uint16_t op,uint64_t ext){
  if(m==0)return (k==0?6:k==2?10:8)+4*st;
  return (k==0?4:8)+n68_src_cost(m,r,8)+4*st;
 }
+/* 68000 multiply timing: unsigned popcount or signed Booth transitions
+ * over the sixteen source bits, matching the pinned interpreter. */
+static inline int n68_mul_valid(uint16_t op){
+ unsigned m=(op>>3)&7,r=op&7;
+ return (op&0xf0c0)==0xc0c0&&m!=1&&(m<7||r<=4);
+}
+static inline unsigned n68_mul(Native68kState *s,uint16_t op,uint64_t ext){
+ if(!n68_mul_valid(op))return 0;
+ unsigned m=(op>>3)&7,r=op&7,d=(op>>9)&7,sign=(op>>8)&1,ew=n68_ea_words(m,r,16,1);
+ N68EA e=n68_plan_ea(s,m,r,16,(uint32_t)ext);
+ if(!n68_allowed(s,e,16)||!n68_fetch(s,(uint32_t)ext,ew))return 0;
+ uint32_t x=(m==0?s->d[r]:e.memory?s->read(s->ctx,e.addr,2):(uint32_t)ext)&0xffffu;
+ uint32_t y=s->d[d]&0xffffu;
+ uint32_t bits=sign?(x^(x<<1))&0xffffu:x;
+ unsigned count=0;while(bits){bits&=bits-1;count++;}
+ /* The pinned MULS timing loop stops after the highest set bit.
+  * It does not count the trailing transition to zero for positive x. */
+ if(sign&&x&&!(x&0x8000u))count--;
+ uint32_t out=sign?n68_sign16(x)*n68_sign16(y):x*y;
+ s->d[d]=out;s->sr=(uint16_t)((s->sr&~15u)|n68_nz(out,32));
+ s->pc+=2+2*ew;return 38+2*count+n68_src_cost(m,r,16);
+}
+/* All eight word-sized memory shift/rotate forms shift one bit. */
+static inline int n68_mem_shift_valid(uint16_t op){
+ unsigned m=(op>>3)&7,r=op&7;
+ return (op&0xf8c0)==0xe0c0&&m>=2&&(m<7||r<=1);
+}
+static inline unsigned n68_mem_shift(Native68kState *s,uint16_t op,uint64_t ext){
+ if(!n68_mem_shift_valid(op))return 0;
+ unsigned m=(op>>3)&7,r=op&7,ew=n68_ea_words(m,r,16,0);
+ N68EA e=n68_plan_ea(s,m,r,16,(uint32_t)ext);
+ if(!n68_allowed(s,e,16)||!n68_fetch(s,(uint32_t)ext,ew))return 0;
+ uint32_t v=s->read(s->ctx,e.addr,2);
+ s->store_addr=e.addr;s->store_size=2;s->store_value=n68_shift_value(s,v,16,(op>>9)&3,(op>>8)&1,1);
+ s->pc+=2+2*ew;return 8+n68_src_cost(m,r,16);
+}
+/* Only user-accessible CCR bits; no writes to the privileged SR,
+ * supervisor stack selection, trace state or interrupt mask. */
+static inline int n68_ccr_valid(uint16_t op){
+ if(op==0x003c||op==0x023c||op==0x0a3c)return 1;
+ unsigned m=(op>>3)&7,r=op&7;
+ return (op&0xffc0)==0x44c0&&m!=1&&(m<7||r<=4);
+}
+static inline unsigned n68_ccr(Native68kState *s,uint16_t op,uint64_t ext){
+ if(!n68_ccr_valid(op))return 0;
+ if(op==0x003c||op==0x023c||op==0x0a3c){
+  if(!n68_fetch(s,(uint32_t)ext,1))return 0;
+  unsigned v=s->sr&31u,imm=(unsigned)ext&31u;
+  v=op==0x003c?v|imm:op==0x023c?v&imm:v^imm;
+  s->sr=(uint16_t)((s->sr&~31u)|v);s->pc+=4;return 20;
+ }
+ unsigned m=(op>>3)&7,r=op&7,ew=n68_ea_words(m,r,16,1);
+ N68EA e=n68_plan_ea(s,m,r,16,(uint32_t)ext);
+ if(!n68_allowed(s,e,16)||!n68_fetch(s,(uint32_t)ext,ew))return 0;
+ unsigned v=m==0?s->d[r]:e.memory?s->read(s->ctx,e.addr,2):(uint32_t)ext;
+ s->sr=(uint16_t)((s->sr&~31u)|(v&31u));s->pc+=2+2*ew;
+ return 12+n68_src_cost(m,r,16);
+}
 static inline unsigned n68_extension_count(uint16_t op,unsigned kind){
  unsigned m=(op>>3)&7,r=op&7,mode=(op>>6)&7,top=op>>12;
+ if(kind==N68_MUL)return n68_ea_words(m,r,16,1);
+ if(kind==N68_MEM_SHIFT)return n68_ea_words(m,r,16,0);
+ if(kind==N68_CCR)return op==0x003c||op==0x023c||op==0x0a3c?1:n68_ea_words(m,r,16,1);
  if(kind==N68_CONTROL){if(op==0x4e75)return 0;if((op&0xff00)==0x6100)return (op&255)==0;return n68_ea_words(m,r,32,1);}
  if(kind==N68_BIT)return ((op&0xff00)==0x0800)+n68_ea_words(m,r,m==0?32:8,((op>>6)&3)==0);
  if(kind==N68_TRANSFER){

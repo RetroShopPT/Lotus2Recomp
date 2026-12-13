@@ -48,7 +48,7 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.10 Hybrid"
+    static let version="0.11 Hybrid"
     static let cpu="ARM64 híbrido"
     #else
     static let version="0.3"
@@ -333,7 +333,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let raceSmoke=args.contains("--race-smoke-test")
             let smoke=args.contains("--smoke-test")||raceSmoke
             let audioSmoke=args.contains("--audio-smoke-test")
-            if raceSmoke {presenter.mode = .arcade;presenter.intensity=0.85}
+            if raceSmoke {presenter.mode = .arcade;presenter.intensity=1.0}
             let path=args.dropFirst().first{!$0.hasPrefix("--")}
             let app=NSApplication.shared;app.setActivationPolicy(.regular)
             let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke)

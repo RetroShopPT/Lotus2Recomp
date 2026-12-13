@@ -55,7 +55,7 @@ static int n68_dispatch_after_fetch(void){
  Native68kState s={0};
  s.pc=pc;s.sr=(uint16_t)m68ki_get_sr();
  for(unsigned i=0;i<8;i++)s.d[i]=REG_D[i];
- if(kind==N68_TRANSFER||kind==N68_ADDRESS||kind==N68_EA_ALU||kind==N68_IMMEDIATE||kind==N68_MEM_UNARY||kind==N68_NEGX||kind==N68_CONTROL||kind==N68_BIT||(kind==N68_EXTEND&&(op&8))){
+ if(kind==N68_TRANSFER||kind==N68_ADDRESS||kind==N68_EA_ALU||kind==N68_IMMEDIATE||kind==N68_MEM_UNARY||kind==N68_NEGX||kind==N68_CONTROL||kind==N68_BIT||kind==N68_MUL||kind==N68_MEM_SHIFT||kind==N68_CCR||(kind==N68_EXTEND&&(op&8))){
   for(unsigned i=0;i<8;i++)s.a[i]=REG_A[i];
   s.allow=n68d_data_allow;s.read=n68d_data_read;s.fetch=n68d_fetch;
  }
@@ -69,7 +69,7 @@ static int n68_dispatch_after_fetch(void){
   if(actual!=ext){n68d_guard++;return 0;}
  }
  for(unsigned i=0;i<8;i++)REG_D[i]=s.d[i];
- if(kind==N68_TRANSFER||kind==N68_ADDRESS||kind==N68_EA_ALU||kind==N68_IMMEDIATE||kind==N68_MEM_UNARY||kind==N68_NEGX||kind==N68_CONTROL||kind==N68_BIT||(kind==N68_EXTEND&&(op&8))){
+ if(kind==N68_TRANSFER||kind==N68_ADDRESS||kind==N68_EA_ALU||kind==N68_IMMEDIATE||kind==N68_MEM_UNARY||kind==N68_NEGX||kind==N68_CONTROL||kind==N68_BIT||kind==N68_MUL||kind==N68_MEM_SHIFT||kind==N68_CCR||(kind==N68_EXTEND&&(op&8))){
   for(unsigned i=0;i<8;i++)REG_A[i]=s.a[i];
   if(s.store_size==1)m68ki_write_8(s.store_addr,s.store_value);
   else if(s.store_size==2)m68ki_write_16(s.store_addr,s.store_value);

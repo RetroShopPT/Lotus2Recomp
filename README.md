@@ -2,7 +2,7 @@
 
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 
-**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.10 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
+**Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.11 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
 ## Current milestone — 12 December 2026
 
@@ -194,3 +194,28 @@ The 2,130,003 remaining interpreter dispatches include 1,665,777 guards
 and 558 site misses. This is coverage of one trace, not completion of the
 game or a measured performance gain. Original media and generated code
 remain private. Previous local previews are retained.
+
+## Interactive Preview 0.11 Hybrid (local build only)
+
+MULU/MULS, all eight word-sized memory shifts/rotates and user CCR
+operations extend the qualified native subset. Signed multiply timing
+matches the pinned Musashi reference, including its positive-operand
+loop behavior; no physical CPU cycle-accuracy claim. 10,916 synthetic
+sites x 300 states = 3,274,800 comparisons passed per test mode.
+On the existing private 3,122-checkpoint trace, 46,390,059 of 48,274,780
+fetched opcodes executed natively (96.10%); zero shadow mismatches.
+All six raster checks, complete PCM/channel statistics, CPU/MMIO checkpoint
+digest and final RAM SHA-256 matched the earlier baseline. Original
+ADF hash unchanged. The remaining 1,884,721 interpreter dispatches
+include 1,665,777 guards and 558 site misses.
+
+Presentation now defaults to NeoGeo CRT at 100%, matching the shared
+Metal Slug/Neo Drift Out scanline attenuation (18%), RGB mask (6%)
+and vignette (10%) formula. NeoGeo Scanlines, Pixel Perfect and the
+previous classic CRT Monitor remain selectable. The viewport-aware
+Metal port passed 2,464,000 pixel comparisons at 2x/2.5x/3x, within
+one 8-bit channel value of the independent reference. See
+[NeoGeo presentation compatibility](preview/NEOGEO-CRT.md).
+Presentation does not modify the original framebuffer or timing.
+Prior installed builds are preserved. Native coverage is trace-specific,
+not a completion or speed claim.
