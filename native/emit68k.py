@@ -5,7 +5,6 @@ Generated game-specific output is private and belongs in ignored build/.
 No proprietary instructions or ROM data are shipped with this tool.
 """
 import argparse
-from collections import defaultdict
 from pathlib import Path
 
 def ea_words(mode,reg,width,source):
@@ -141,22 +140,56 @@ def parse(path):
         sites[key]=sites.get(key,0)+count
     return sorted(((count,*key) for key,count in sites.items()),reverse=True)
 
+def site_hash(pc,op,ext):
+    h=((pc>>1)*2654435761 ^ op*40503 ^ (ext&0xffffffff) ^ (ext>>32))&0xffffffff
+    return h^(h>>16)
+
 def emit(sites):
+    """Deduplicate identical specialized bodies; bounded, exact-key lookup."""
+    if not sites or len(sites)>16384:raise ValueError("invalid site count")
     out=["/* Generated locally; do not commit game-specific output. */",
          "#ifndef LOTUS_NATIVE_GENERATED_H","#define LOTUS_NATIVE_GENERATED_H",
          '#include "native68k.h"']
-    groups=defaultdict(list)
-    for i,(_,pc,op,ext) in enumerate(sites):
-        name=f"n68_site_{i}"
-        out.append(f"static unsigned {name}(Native68kState *s){{return {decode(op,ext)};}}")
-        groups[pc].append((op,ext,name))
-    out.append("static Native68kFn n68_lookup(uint32_t pc,uint16_t op,uint64_t ext){switch(pc){")
-    for pc,items in sorted(groups.items()):
-        out.append(f"case 0x{pc:06x}:")
-        for op,ext,name in items:
-            out.append(f" if(op==0x{op:04x}&&ext==UINT64_C(0x{ext:016x}))return {name};")
-        out.append(" break;")
-    out+=["default:break;}return (Native68kFn)0;}","#endif"]
+    bodies={}
+    entries=[]
+    cap=1
+    while cap<len(sites)*2:cap*=2
+    slots=[0]*cap
+    keys=set()
+    for _,pc,op,ext in sites:
+        key=(pc,op,ext)
+        if key in keys:raise ValueError("duplicate site")
+        keys.add(key)
+        body=decode(op,ext)
+        if body not in bodies:
+            name=f"n68_site_{len(bodies)}"
+            bodies[body]=name
+            out.append(f"static unsigned {name}(Native68kState *s){{return {body};}}")
+        name=bodies[body]
+        entries.append((pc,op,ext,name))
+        k=site_hash(pc,op,ext)&(cap-1)
+        while slots[k]:k=(k+1)&(cap-1)
+        slots[k]=len(entries)
+    out.append("typedef struct {uint64_t ext;Native68kFn fn;uint32_t pc;uint16_t op;} N68GeneratedSite;")
+    out.append("static const N68GeneratedSite n68_generated_sites[]={")
+    for pc,op,ext,name in entries:
+        out.append(f" {{UINT64_C(0x{ext:016x}),{name},0x{pc:06x},0x{op:04x}}},")
+    out.append("};")
+    out.append(f"enum {{N68_LOOKUP_CAP={cap}}};")
+    out.append("static const uint16_t n68_generated_slots[N68_LOOKUP_CAP]={")
+    for i in range(0,cap,16):
+        out.append(" "+",".join(map(str,slots[i:i+16]))+",")
+    out.append("};")
+    out += [
+        "static inline Native68kFn n68_lookup(uint32_t pc,uint16_t op,uint64_t ext){",
+        " uint32_t h=((pc>>1)*UINT32_C(2654435761))^((uint32_t)op*40503u)^(uint32_t)ext^(uint32_t)(ext>>32);",
+        " unsigned k=(h^(h>>16))&(N68_LOOKUP_CAP-1);",
+        " for(unsigned n=0;n<N68_LOOKUP_CAP;n++,k=(k+1)&(N68_LOOKUP_CAP-1)){",
+        "  unsigned i=n68_generated_slots[k];if(!i)return (Native68kFn)0;",
+        "  const N68GeneratedSite *s=&n68_generated_sites[i-1];",
+        "  if(s->pc==pc&&s->op==op&&s->ext==ext)return s->fn;",
+        " }return (Native68kFn)0;",
+        "}","#endif"]
     return "\n".join(out)+"\n"
 
 def main():

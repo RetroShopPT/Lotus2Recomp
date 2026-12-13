@@ -27,6 +27,10 @@ typedef struct {
     invoke its existing interrupt machinery before deducting RTE cycles. */
  int (*allow_btst_bus)(void *,uint32_t);
  unsigned used_btst_bus,rte_irq_commit,rte_irq_transition;
+ /* A host may authorize CLR's single write-only data-bus access.
+    This never extends the general read-modify-write RAM permission. */
+ int (*allow_clr_bus)(void *,uint32_t,unsigned);
+ unsigned used_clr_bus;
 } Native68kState;
 typedef unsigned (*Native68kFn)(Native68kState *);
 enum { N68_NONE,N68_MOVEQ,N68_DBRA,N68_TST,N68_QUICK,

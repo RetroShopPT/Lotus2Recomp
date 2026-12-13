@@ -109,7 +109,7 @@ preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
 	$(BUILD)/InteractivePreviewHybrid --audio-test
 	$(BUILD)/InteractivePreviewHybrid --hid-test
 preview-hybrid-app: $(BUILD)/InteractivePreviewHybrid
-	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.15 Hybrid.app" preview/Info-Hybrid.plist
+	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.16 Hybrid.app" preview/Info-Hybrid.plist
 
 .PHONY: native-decode-check
 native-decode-check:
@@ -126,3 +126,9 @@ $(BUILD)/bit_irq_test: native/bit_irq_test.c native/native68k.h native/native_ea
 	$(CC) $(CFLAGS) -Werror -I native $< -o $@
 native-bit-irq-check: $(BUILD)/bit_irq_test
 	$(BUILD)/bit_irq_test
+
+.PHONY: native-clr-bus-check
+$(BUILD)/clr_bus_test: native/clr_bus_test.c native/native68k.h native/native_ea.h | $(BUILD)
+	$(CC) $(CFLAGS) -Werror -I native $< -o $@
+native-clr-bus-check: $(BUILD)/clr_bus_test
+	$(BUILD)/clr_bus_test

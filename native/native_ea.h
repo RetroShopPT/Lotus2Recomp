@@ -213,7 +213,11 @@ static inline unsigned n68_mem_unary(Native68kState *s,uint16_t op,uint32_t ext)
  unsigned base=op&0xff00,m=(op>>3)&7,r=op&7,w=8u<<((op>>6)&3);
  unsigned ew=n68_ea_words(m,r,w,0);
  N68EA e=n68_plan_ea(s,m,r,w,ext);
- if(!n68_allowed(s,e,w)||!n68_fetch(s,ext,ew))return 0;
+ int ordinary=n68_allowed(s,e,w);
+ int bus=!ordinary&&base==0x4200&&e.memory&&s->allow_clr_bus&&
+         (w==8||!(e.addr&1))&&s->allow_clr_bus(s->ctx,e.addr,w/8);
+ if((!ordinary&&!bus)||!n68_fetch(s,ext,ew))return 0;
+ s->used_clr_bus=(unsigned)bus;
  uint32_t out=0,v=base==0x4200?0:s->read(s->ctx,e.addr,w/8);
  if(base==0x4200)s->sr=(uint16_t)((s->sr&~15u)|4u);
  else if(base==0x4400)out=n68_alu_value(s,0,v,w,N68_SUB);

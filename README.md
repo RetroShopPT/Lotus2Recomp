@@ -339,3 +339,37 @@ qualification builds active): 16.34 s Musashi, 17.83 s Hybrid wall time,
 10.14/11.59 s user CPU. No controlled performance advantage demonstrated.
 Next: guard-safe CLR/MOVE byte operations, miss classification, efficient
 native blocks, independent exception engine and broader trajectories.
+
+## Interactive Preview 0.16 Hybrid — compact AOT lookup and profile completion
+
+The generated lookup now uses a dense immutable table and a bounded
+open-addressed index, deduplicating identical specialized function bodies.
+Exact PC, opcode and extension matching is retained. The dispatcher
+precomputes decoder metadata for all 65,536 opcodes. Optional write-only
+CLR bus permission is separate from RMW; the pinned reference does not
+read the CLR operand. The adapter also allows byte MOVE in the modeled
+custom window and explicit CIA-A input/DDRA directions. No general MMIO
+or exception guard was removed. Bounded miss diagnostics recovered three
+actually fetched sites; a validated private profile merge adds those
+keys without publishing game-specific data. Shared kit
+e79bcdc7630682612d8c1f6955dd5d2d3fd21cb1.
+
+3,824,787 differential comparisons per mode, decoder audit 589,824
+candidates, CLR/MOVE/BTST/RTE contract checks passed. Reference trace:
+8,725 sites; 48,274,763/48,274,780 native (99.99996%), 17 interpreted,
+15 guard fallbacks, two unsupported TRAP instructions, zero lookup misses.
+1,125 CLR bus and 1,627,458 MOVE bus executions. Six raster samples,
+PCM/channel counts, CPU/MMIO checkpoint digest, RAM SHA-256, ordered
+custom word-bus and custom/CIA byte-bus digests match the reference.
+This is one bounded trace, not full game coverage or an independent CPU.
+
+Two sequential paired rounds (old Hybrid, new Hybrid, Musashi; reversed
+order in round two, no competing qualification builds or GUI detected):
+0.15 wall 16.99/17.39 s, median 17.19 s; 0.16 16.51/16.72 s,
+median 16.615 s; Musashi 15.53/15.77 s, median 15.65 s.
+All six diagnostics matched. The instrumented regression executable
+decreased from 2,371,392 to 1,627,888 bytes (31.35%). Wall time decreased
+3.35% relative to 0.15 but remains 6.17% above Musashi in this limited
+benchmark. Not a game frame-pacing or sustained speedup claim.
+Next: reduce per-instruction scheduling/dispatch overhead with guarded
+blocks and independent exception handling; expand trajectories.

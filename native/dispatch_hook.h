@@ -20,7 +20,7 @@ static int n68d_enabled=1;
 /* Configure on the CPU worker before boot; no live frontend mode switch. */
 void lotus_native_set_enabled(int enabled){n68d_enabled=!!enabled;}
 static uint64_t n68d_guard_op[65536],n68d_unsupported_op[65536];
-static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_bus,n68d_btst_bus,n68d_rte_irq,n68d_kinds[N68_KIND_COUNT];
+static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_bus,n68d_btst_bus,n68d_rte_irq,n68d_clr_bus,n68d_kinds[N68_KIND_COUNT];
 static inline int n68d_plain_ram(uint32_t pc,unsigned words){
  /* Entire opcode and its extensions must remain in one plain-RAM window. */
  unsigned n=2+2*words;
@@ -37,6 +37,8 @@ static int n68d_data_allow(void *ctx,uint32_t a,unsigned n){
 static int n68d_move_bus_allow(void *ctx,uint32_t a,unsigned n,int write){
  (void)ctx;(void)write;
 #ifndef LOTUS_NATIVE_SYNTHETIC
+ if(n==1)return (a>=0xdff000u&&a<0xdff200u)||
+                      (write?a==0xbfe201u:a==0xbfe001u);
  return (n==2||n==4)&&!(a&1)&&a>=0xdff000u&&a<=0xdff200u-n;
 #else
  /* Synthetic dispatch tests continue using plain-RAM policy. */
@@ -53,6 +55,48 @@ static int n68d_btst_bus_allow(void *ctx,uint32_t a){
  (void)a;return 0;
 #endif
 }
+static int n68d_clr_bus_allow(void *ctx,uint32_t a,unsigned n){
+ (void)ctx;
+#ifndef LOTUS_NATIVE_SYNTHETIC
+ return (n==1||n==2||n==4)&&(n==1||!(a&1))&&
+        a>=0xdff000u&&a<=0xdff200u-n;
+#else
+ (void)a;(void)n;return 0;
+#endif
+}
+/* Immutable decoder metadata; calculate once, not once per dispatch. */
+_Static_assert(N68_KIND_COUNT<=32,"decode metadata kind exceeds five bits");
+static uint16_t n68d_decode[65536];
+static int n68d_decode_ready;
+static unsigned n68d_needs_bus(unsigned kind,uint16_t op){
+ return kind==N68_TRANSFER||kind==N68_ADDRESS||kind==N68_EA_ALU||
+        kind==N68_IMMEDIATE||kind==N68_MEM_UNARY||kind==N68_NEGX||
+        kind==N68_CONTROL||kind==N68_BIT||kind==N68_MUL||
+        kind==N68_MEM_SHIFT||kind==N68_CCR||kind==N68_MOVEM||
+        kind==N68_DIV||kind==N68_EXG||kind==N68_CMPM||
+        kind==N68_SCC||kind==N68_RTE||kind==N68_AN_ALU||
+        (kind==N68_EXTEND&&(op&8));
+}
+static void n68d_init_decode(void){
+ for(unsigned op=0;op<65536;op++){
+  unsigned k=n68_kind((uint16_t)op),w=k?n68_extension_count((uint16_t)op,k):0;
+  n68d_decode[op]=(uint16_t)(k|(w<<5)|(n68d_needs_bus(k,(uint16_t)op)<<8));
+ }
+ n68d_decode_ready=1;
+}
+enum { N68_MISS_CAP=2048 };
+typedef struct {uint32_t pc;uint16_t op;uint64_t ext,count;} N68Miss;
+static N68Miss n68d_miss_sites[N68_MISS_CAP];
+static uint64_t n68d_miss_overflow;
+static void n68d_record_miss(uint32_t pc,uint16_t op,uint64_t ext){
+ unsigned k=((pc>>1)^(unsigned)op^(uint32_t)ext^(uint32_t)(ext>>32))&(N68_MISS_CAP-1);
+ for(unsigned i=0;i<N68_MISS_CAP;i++,k=(k+1)&(N68_MISS_CAP-1)){
+  N68Miss *m=&n68d_miss_sites[k];
+  if(!m->count){*m=(N68Miss){pc,op,ext,1};return;}
+  if(m->pc==pc&&m->op==op&&m->ext==ext){m->count++;return;}
+ }
+ n68d_miss_overflow++;
+}
 static uint32_t n68d_data_read(void *ctx,uint32_t a,unsigned n){
  (void)ctx;
  return n==1?m68ki_read_8(a):n==2?m68ki_read_16(a):m68ki_read_32(a);
@@ -65,9 +109,10 @@ static int n68_dispatch_after_fetch(void){
  if(!n68d_enabled)return 0;
  uint32_t pc=REG_PPC;
  uint16_t op=(uint16_t)REG_IR;
- unsigned kind=n68_kind(op);
+ if(!n68d_decode_ready)n68d_init_decode();
+ unsigned meta=n68d_decode[op],kind=meta&31u,needs_bus=meta&256u;
  if(!kind){n68d_unsupported_op[op]++;return 0;}
- unsigned words=n68_extension_count(op,kind);
+ unsigned words=(meta>>5)&7u;
  if(CPU_TYPE!=CPU_TYPE_000||CPU_STOPPED||RESET_CYCLES||FLAG_T1||FLAG_T0||
     m68ki_cpu.nmi_pending||CPU_INT_LEVEL>FLAG_INT_MASK||
     !n68d_plain_ram(pc,words)||REG_PC!=pc+2){
@@ -79,16 +124,17 @@ static int n68_dispatch_after_fetch(void){
  for(unsigned i=0;i<words;i++)ext=(ext<<16)|(uint16_t)m68k_read_disassembler_16(pc+2+2*i);
  if(!n68_words_valid(op,kind,ext)){n68d_guard++;n68d_guard_op[op]++;return 0;}
  Native68kFn fn=n68_lookup(pc,op,ext);
- if(!fn){n68d_miss++;return 0;}
+ if(!fn){n68d_miss++;n68d_record_miss(pc,op,ext);return 0;}
  N68Store stores[16];Native68kState s={0};
  s.stores=stores;s.irq=CPU_INT_LEVEL>>8;
  s.pc=pc;s.sr=(uint16_t)m68ki_get_sr();
  for(unsigned i=0;i<8;i++)s.d[i]=REG_D[i];
- if(kind==N68_TRANSFER||kind==N68_ADDRESS||kind==N68_EA_ALU||kind==N68_IMMEDIATE||kind==N68_MEM_UNARY||kind==N68_NEGX||kind==N68_CONTROL||kind==N68_BIT||kind==N68_MUL||kind==N68_MEM_SHIFT||kind==N68_CCR||kind==N68_MOVEM||kind==N68_DIV||kind==N68_EXG||kind==N68_CMPM||kind==N68_SCC||kind==N68_RTE||kind==N68_AN_ALU||(kind==N68_EXTEND&&(op&8))){
+ if(needs_bus){
   for(unsigned i=0;i<8;i++)s.a[i]=REG_A[i];
   s.allow=n68d_data_allow;s.read=n68d_data_read;s.fetch=n68d_fetch;
   if(kind==N68_TRANSFER)s.allow_move_bus=n68d_move_bus_allow;
   if(kind==N68_BIT)s.allow_btst_bus=n68d_btst_bus_allow;
+  if(kind==N68_MEM_UNARY)s.allow_clr_bus=n68d_clr_bus_allow;
   if(kind==N68_RTE)s.rte_irq_commit=1;
  }
  unsigned cycles=fn(&s);
@@ -101,7 +147,7 @@ static int n68_dispatch_after_fetch(void){
   if(actual!=ext){n68d_guard++;n68d_guard_op[op]++;return 0;}
  }
  for(unsigned i=0;i<8;i++)REG_D[i]=s.d[i];
- if(kind==N68_TRANSFER||kind==N68_ADDRESS||kind==N68_EA_ALU||kind==N68_IMMEDIATE||kind==N68_MEM_UNARY||kind==N68_NEGX||kind==N68_CONTROL||kind==N68_BIT||kind==N68_MUL||kind==N68_MEM_SHIFT||kind==N68_CCR||kind==N68_MOVEM||kind==N68_DIV||kind==N68_EXG||kind==N68_CMPM||kind==N68_SCC||kind==N68_RTE||kind==N68_AN_ALU||(kind==N68_EXTEND&&(op&8))){
+ if(needs_bus){
   for(unsigned i=0;i<8;i++)REG_A[i]=s.a[i];
   for(unsigned i=0;i<s.store_count;i++){
    N68Store v=s.stores[i];
@@ -126,7 +172,7 @@ static int n68_dispatch_after_fetch(void){
  }
  else if(kind!=N68_DBRA&&kind!=N68_BRANCH&&kind!=N68_NOP&&kind!=N68_CONTROL&&kind!=N68_MOVEM&&kind!=N68_EXG&&kind!=N68_SCC)m68ki_set_ccr(s.sr);
  USE_CYCLES(cycles);
- n68d_native++;n68d_kinds[kind]++;n68d_bus+=s.used_move_bus;n68d_btst_bus+=s.used_btst_bus;n68d_rte_irq+=s.rte_irq_transition;
+ n68d_native++;n68d_kinds[kind]++;n68d_bus+=s.used_move_bus;n68d_btst_bus+=s.used_btst_bus;n68d_rte_irq+=s.rte_irq_transition;n68d_clr_bus+=s.used_clr_bus;
  return 1;
 }
 uint64_t lotus_native_executions(void){return n68d_native;}
@@ -136,6 +182,12 @@ int lotus_dispatch_report(void){
  printf("dispatch_bus_moves=%" PRIu64 "\n",n68d_bus);
  printf("dispatch_bus_btst=%" PRIu64 "\n",n68d_btst_bus);
  printf("dispatch_rte_irq=%" PRIu64 "\n",n68d_rte_irq);
+ printf("dispatch_clr_bus=%" PRIu64 "\n",n68d_clr_bus);
+ printf("dispatch_miss_overflow=%" PRIu64 "\n",n68d_miss_overflow);
+ for(unsigned i=0;i<N68_MISS_CAP;i++){
+  const N68Miss *m=&n68d_miss_sites[i];
+  if(m->count)printf("dispatch_miss_site %06x %04x %016" PRIx64 " %" PRIu64 "\n",m->pc,m->op,m->ext,m->count);
+ }
  for(unsigned i=1;i<N68_KIND_COUNT;i++)printf("dispatch_kind %u native=%" PRIu64 "\n",i,n68d_kinds[i]);
  for(unsigned i=0;i<65536;i++){if(n68d_guard_op[i])printf("dispatch_guard_op %04x %" PRIu64 "\n",i,n68d_guard_op[i]);if(n68d_unsupported_op[i])printf("dispatch_unsupported_op %04x %" PRIu64 "\n",i,n68d_unsupported_op[i]);}
  return n68d_seen&&(n68d_enabled?n68d_native>0:n68d_native==0)?0:1;
