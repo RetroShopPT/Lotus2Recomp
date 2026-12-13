@@ -27,6 +27,11 @@ def main():
     if text.count(marker)!=1 or text.count(old)!=1:
         raise SystemExit("Unexpected dispatcher")
     text=text.replace(marker, '#include "dispatch_hook.h"\n\n'+marker)
+    entry=marker+"{\n"
+    if text.count(entry)!=1:
+        raise SystemExit("Unexpected execute entry")
+    text=text.replace(entry,entry+"\tif(num_cycles==1){int direct=n68d_try_direct_step();if(direct)return direct;}\n",1)
+
     text=text.replace(old, "\t\t\tREG_IR = m68ki_read_imm_16();\n\t\t\tif(!n68_dispatch_after_fetch()) {\n\t\t\t\tm68ki_instruction_jump_table[REG_IR]();\n\t\t\t\tUSE_CYCLES(CYC_INSTRUCTION[REG_IR]);\n\t\t\t}")
     args.output.write_text(text)
     print("Pinned CPU dispatcher generated; upstream untouched")

@@ -20,6 +20,7 @@ unsigned m68k_read_disassembler_32(unsigned a){return m68k_read_memory_32(a);}
 static uint32_t rng=0x5d739a51;
 static uint32_t next(void){rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return rng;}
 uint64_t lotus_native_executions(void);
+uint64_t lotus_native_direct_steps(void);
 int lotus_dispatch_report(void);
 void lotus_native_set_enabled(int enabled);
 int main(void){
@@ -63,6 +64,8 @@ int main(void){
  }
  assert(!n68_lookup(0,0x7000,0));
  assert(lotus_native_executions()-native_start==checked);
+ assert(lotus_native_direct_steps()>0);
+ printf("PASS: %llu direct single-step executions in differential suite\n",(unsigned long long)lotus_native_direct_steps());
  /* A known PC with a changed opcode must fall back. */
  uint32_t pc=fixtures[0].pc;
  m68k_write_memory_16(pc,0x7001);

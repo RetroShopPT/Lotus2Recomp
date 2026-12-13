@@ -401,3 +401,31 @@ One sequential timed regression round (no competing GUI/builds detected):
 All three diagnostics match. Single-round measurement is not a
 sustained speedup claim. Full manual gameplay, independent CPU scheduler,
 exception engine and guarded native blocks remain future work.
+
+## Interactive Preview 0.18 Hybrid — guarded direct single-step
+
+Expanded register-only fast paths and a guarded direct entry before
+the pinned execute(1) loop avoid repeated full interpreter setup.
+No emulated instruction boundary is skipped: the machine scheduler
+still advances after each instruction. Exact AOT key, plain RAM fetch,
+normal CPU mode and interrupt/reset/trace/STOP guards remain mandatory.
+Complex instructions, MMIO and exceptional states retain the previous
+paths. The --legacy-step regression option disables the early entry.
+Shared integration contract: AmigaRecompKit 1e6a41d935f7866e0864fd854932ff6ea2041aeb.
+
+3,824,787 synthetic differential comparisons, including 992,400 direct
+steps, 2,000,162 ASM/portable comparisons and 589,824 decoder candidates
+passed. Reference trace 48,274,763/48,274,780 native (99.99996%),
+30,227,364 direct steps, 17 interpreted and zero misses; six rasters,
+PCM, CPU/MMIO checkpoint digest, RAM SHA-256 and ordered byte/word
+bus digests match reference. Hardware and host checks pass. Both GUI
+scripted driving modes reach frame 3128, valid 2008, presented 392,
+errors and PCM drops zero, 31 scripted inputs.
+
+Sequential benchmark on M1 Pro: 0.17 16.51 s; 0.18 legacy step 16.25 s;
+0.18 direct 7.53 s; Musashi 15.42 s. Reverse pair Musashi 15.21 s,
+0.18 7.40 s. Median 7.465 vs 15.315 s, 2.05x reference throughput.
+All six diagnostic traces match. Limited benchmark, not a sustained
+game FPS or latency claim. No independent scheduler/exception engine
+or native basic blocks; full manual race and additional trajectories
+remain to be qualified.

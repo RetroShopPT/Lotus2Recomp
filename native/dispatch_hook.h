@@ -16,11 +16,12 @@
 #if M68K_EMULATE_PREFETCH || M68K_SEPARATE_READS || M68K_EMULATE_FC || M68K_EMULATE_TRACE || M68K_EMULATE_ADDRESS_ERROR || M68K_MONITOR_PC || M68K_INSTRUCTION_HOOK
 #error "Unsupported Musashi execution configuration for native dispatch"
 #endif
-static int n68d_enabled=1;
+static int n68d_enabled=1,n68d_direct_step_enabled=1;
+void lotus_native_set_direct_step(int enabled){n68d_direct_step_enabled=!!enabled;}
 /* Configure on the CPU worker before boot; no live frontend mode switch. */
 void lotus_native_set_enabled(int enabled){n68d_enabled=!!enabled;}
 static uint64_t n68d_guard_op[65536],n68d_unsupported_op[65536];
-static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_bus,n68d_btst_bus,n68d_rte_irq,n68d_clr_bus,n68d_fast,n68d_kinds[N68_KIND_COUNT];
+static uint64_t n68d_seen,n68d_native,n68d_guard,n68d_miss,n68d_bus,n68d_btst_bus,n68d_rte_irq,n68d_clr_bus,n68d_fast,n68d_direct_steps,n68d_kinds[N68_KIND_COUNT];
 static inline int n68d_plain_ram(uint32_t pc,unsigned words){
  /* Entire opcode and its extensions must remain in one plain-RAM window. */
  unsigned n=2+2*words;
@@ -77,10 +78,23 @@ static unsigned n68d_needs_bus(unsigned kind,uint16_t op){
         kind==N68_SCC||kind==N68_RTE||kind==N68_AN_ALU||
         (kind==N68_EXTEND&&(op&8));
 }
+/* Only instructions with no data-bus access, no exception path, and
+ * known fixed instruction boundary behavior may bypass execute(1).
+ * Word branch extensions retain their real fetch on the taken path. */
+static unsigned n68d_fast_eligible(unsigned k,uint16_t op){
+ switch(k){
+ case N68_NOP:case N68_MOVEQ:case N68_TST:case N68_MOVE:
+ case N68_DBRA:case N68_BRANCH:case N68_QUICK:case N68_ALU:
+ case N68_UNARY:case N68_SHIFT:return 1;
+ case N68_EXTEND:return !(op&8);
+ case N68_NEGX:return (op&0x38)==0;
+ default:return 0;
+ }
+}
 static void n68d_init_decode(void){
  for(unsigned op=0;op<65536;op++){
   unsigned k=n68_kind((uint16_t)op),w=k?n68_extension_count((uint16_t)op,k):0;
-  n68d_decode[op]=(uint16_t)(k|(w<<5)|(n68d_needs_bus(k,(uint16_t)op)<<8));
+  n68d_decode[op]=(uint16_t)(k|(w<<5)|(n68d_needs_bus(k,(uint16_t)op)<<8)|(n68d_fast_eligible(k,(uint16_t)op)<<9));
  }
  n68d_decode_ready=1;
 }
@@ -124,6 +138,16 @@ static inline void n68d_arith_flags(N68Arithmetic32 r,unsigned cmp){
  FLAG_V=(r.flags&2u)<<6;FLAG_C=(r.flags&1u)<<8;
  if(!cmp)FLAG_X=FLAG_C;
 }
+static inline N68Arithmetic32 n68d_arith(uint32_t a,uint32_t b,unsigned w,unsigned sub){
+ if(w==32)return n68_arith32(a,b,sub);
+ uint32_t mask=n68_mask(w),sign=1u<<(w-1),v=(sub?a-b:a+b)&mask;
+ unsigned c=sub?a<b:a+b>mask;
+ unsigned ov=!!((sub?(a^b)&(a^v):~(a^b)&(a^v))&sign);
+ return (N68Arithmetic32){v,n68_nz(v,w)|ov*2u|c};
+}
+static inline void n68d_write_d(unsigned r,unsigned w,uint32_t value){
+ uint32_t mask=n68_mask(w);REG_D[r]=(REG_D[r]&~mask)|(value&mask);
+}
 static inline int n68d_fast_register(unsigned kind,uint16_t op,uint64_t ext,unsigned words){
  unsigned src=op&7,dst=(op>>9)&7,sz=(op>>6)&3;
  switch(kind){
@@ -154,24 +178,91 @@ static inline int n68d_fast_register(unsigned kind,uint16_t op,uint64_t ext,unsi
   }else REG_PC+=n68_sign8(op);
   return 10;
  }
- case N68_QUICK:
-  if(sz==2){
-   N68Arithmetic32 r=n68_arith32(REG_D[src],dst?dst:8,(op>>8)&1u);
-   REG_D[src]=r.value;n68d_arith_flags(r,0);return 8;
-  }
-  return 0;
+ case N68_QUICK:{
+  unsigned w=8u<<sz;uint32_t a=REG_D[src]&n68_mask(w);
+  N68Arithmetic32 r=n68d_arith(a,dst?dst:8,w,(op>>8)&1u);
+  n68d_write_d(src,w,r.value);n68d_arith_flags(r,0);return w==32?8:4;
+ }
  case N68_ALU:{
-  unsigned top=op>>12,mode=(op>>6)&7;
-  if(mode==2&&(top==9||top==11||top==13)){
-   unsigned cmp=top==11;N68Arithmetic32 r=n68_arith32(REG_D[dst],REG_D[src],top!=13);
-   if(!cmp)REG_D[dst]=r.value;
-   n68d_arith_flags(r,cmp);return 6;
+  unsigned top=op>>12,mode=(op>>6)&7,w=8u<<(mode&3);
+  unsigned target=dst,source=src;
+  if(mode>=4){target=src;source=dst;}
+  uint32_t mask=n68_mask(w),a=REG_D[target]&mask,b=REG_D[source]&mask;
+  if(mode>=4||top==8||top==12){
+   uint32_t v=mode>=4?a^b:top==8?a|b:a&b;
+   n68d_write_d(target,w,v);n68d_logic_flags(v,w);
+   return w==32?(mode>=4?8:6):4;
   }
-  return 0;
+  unsigned cmp=top==11;N68Arithmetic32 r=n68d_arith(a,b,w,top!=13);
+  if(!cmp)n68d_write_d(target,w,r.value);
+  n68d_arith_flags(r,cmp);return w==32?6:4;
+ }
+ case N68_UNARY:{
+  unsigned w=8u<<sz,base=op&0xff00u;uint32_t v;
+  if((op&0xfff8)==0x4840){w=32;v=REG_D[src];v=(v<<16)|(v>>16);}
+  else if((op&0xfff8)==0x4880){w=16;v=n68_sign8(REG_D[src])&0xffffu;}
+  else if((op&0xfff8)==0x48c0){w=32;v=n68_sign16(REG_D[src]);}
+  else{
+   uint32_t a=REG_D[src]&n68_mask(w);
+   if(base==0x4400){N68Arithmetic32 r=n68d_arith(0,a,w,1);n68d_write_d(src,w,r.value);n68d_arith_flags(r,0);return w==32?6:4;}
+   v=base==0x4200?0:(~a)&n68_mask(w);
+  }
+  n68d_write_d(src,w,v);n68d_logic_flags(v,w);
+  return w==32&&(base==0x4200||base==0x4600)?6:4;
+ }
+ case N68_EXTEND:case N68_NEGX:{
+  if(kind==N68_EXTEND&&(op&8))return 0;
+  if(kind==N68_NEGX&&(op&0x38))return 0;
+  unsigned w=8u<<sz,target=kind==N68_NEGX?src:dst;
+  Native68kState local={.sr=(uint16_t)m68ki_get_sr()};
+  uint32_t v=n68_extend_value(&local,kind==N68_NEGX?0:REG_D[target],REG_D[src],w,kind==N68_NEGX||(op>>12)==9);
+  n68d_write_d(target,w,v);m68ki_set_ccr(local.sr);
+  return w==32?(kind==N68_NEGX?6:8):4;
+ }
+ case N68_SHIFT:{
+  unsigned w=8u<<sz,type=(op>>3)&3,left=(op>>8)&1;
+  unsigned count=(op&0x20)?REG_D[dst]&63u:dst?dst:8;
+  Native68kState local={.sr=(uint16_t)m68ki_get_sr()};
+  uint32_t v=n68_shift_value(&local,REG_D[src],w,type,left,count);
+  n68d_write_d(src,w,v);m68ki_set_ccr(local.sr);
+  return (w==32?8:6)+2*count;
  }
  default:return 0;
  }
 }
+/* Pure single-step fast path, called before the pinned execute loop.
+ * Never skips an emulated instruction boundary: the caller still advances
+ * Copper/Paula/beam by the returned cycles and re-samples IRQ. No setjmp
+ * is needed here because the only bus operations are verified RAM fetches.
+ * Everything else retains the original scheduler/exception behavior. */
+static inline int n68d_try_direct_step(void){
+ if(!n68d_enabled||!n68d_direct_step_enabled||CPU_TYPE!=CPU_TYPE_000||
+    CPU_STOPPED||RESET_CYCLES||FLAG_T1||FLAG_T0||m68ki_cpu.nmi_pending||
+    CPU_INT_LEVEL>FLAG_INT_MASK||CPU_RUN_MODE!=RUN_MODE_NORMAL)return 0;
+ uint32_t pc=REG_PC;
+ if(!n68d_plain_ram(pc,0))return 0;
+ uint16_t op=(uint16_t)m68k_read_disassembler_16(pc);
+ if(!n68d_decode_ready)n68d_init_decode();
+ unsigned meta=n68d_decode[op];
+ if(!(meta&512u))return 0;
+ unsigned kind=meta&31u,words=(meta>>5)&7u;
+ if(!n68d_plain_ram(pc,words))return 0;
+ uint64_t ext=0;
+ for(unsigned i=0;i<words;i++)ext=(ext<<16)|(uint16_t)m68k_read_disassembler_16(pc+2+2*i);
+ if(!n68_words_valid(op,kind,ext)||!n68_lookup(pc,op,ext))return 0;
+ uint32_t old_ppc=REG_PPC,old_ir=REG_IR;
+ REG_PPC=pc;
+ for(unsigned i=0;i<16;i++)REG_DA_SAVE[i]=REG_DA[i];
+ REG_IR=m68ki_read_imm_16();
+ if(REG_IR!=op){REG_PC=pc;REG_PPC=old_ppc;REG_IR=old_ir;return 0;}
+ int cycles=n68d_fast_register(kind,op,ext,words);
+ if(cycles<=0){REG_PC=pc;REG_PPC=old_ppc;REG_IR=old_ir;return 0;}
+ SET_CYCLES(1);m68ki_initial_cycles=1;USE_CYCLES(cycles);
+ REG_PPC=REG_PC;
+ n68d_seen++;n68d_native++;n68d_kinds[kind]++;n68d_fast++;n68d_direct_steps++;
+ return cycles;
+}
+uint64_t lotus_native_direct_steps(void){return n68d_direct_steps;}
 static int n68_dispatch_after_fetch(void){
  n68d_seen++;
  if(!n68d_enabled)return 0;
@@ -257,6 +348,7 @@ int lotus_dispatch_report(void){
  printf("dispatch_rte_irq=%" PRIu64 "\n",n68d_rte_irq);
  printf("dispatch_clr_bus=%" PRIu64 "\n",n68d_clr_bus);
  printf("dispatch_fast_register=%" PRIu64 "\n",n68d_fast);
+ printf("dispatch_direct_steps=%" PRIu64 "\n",n68d_direct_steps);
  printf("dispatch_miss_overflow=%" PRIu64 "\n",n68d_miss_overflow);
  for(unsigned i=0;i<N68_MISS_CAP;i++){
   const N68Miss *m=&n68d_miss_sites[i];
