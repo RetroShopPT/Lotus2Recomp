@@ -116,6 +116,26 @@ uint32_t classic_hid_directions(unsigned index){return index<count?devices[index
 uint32_t classic_hid_vendor_id(unsigned index){return index<count?devices[index].vendor:0;}
 uint32_t classic_hid_product_id(unsigned index){return index<count?devices[index].product:0;}
 uint64_t classic_hid_connection_id(unsigned index){return index<count?devices[index].connection:0;}
+static int blissbox_port(uint32_t vendor,uint32_t product){
+ return vendor==0x16d0&&product>=0x0d04&&product<=0x0d07?(int)(product-0x0d03):0;
+}
+int classic_hid_blissbox_parse(uint32_t vendor,uint32_t product,const uint8_t *report,unsigned length,uint8_t *out){
+ int port=blissbox_port(vendor,product);
+ if(!port||!report||!out)return 0;
+ /* Some host APIs preserve the report ID prefix, others return payload. */
+ if(length==6&&report[0]==17){report++;length--;}
+ if(length!=5||report[3]!=(uint8_t)(port+3)||report[2]<2||report[2]>4)return 0;
+ memcpy(out,report,5);return 1;
+}
+int classic_hid_blissbox_status(unsigned index,uint8_t *out,unsigned capacity){
+ if(index>=count||!out||capacity<5)return 0;
+ ClassicDevice *d=&devices[index];
+ if(!blissbox_port(d->vendor,d->product))return 0;
+ uint8_t bytes[64]={0};CFIndex length=sizeof bytes;
+ IOReturn result=IOHIDDeviceGetReport(d->ref,kIOHIDReportTypeFeature,17,bytes,&length);
+ if(result!=kIOReturnSuccess||length<0||length>(CFIndex)sizeof bytes)return 0;
+ return classic_hid_blissbox_parse(d->vendor,d->product,bytes,(unsigned)length,out);
+}
 void classic_hid_fire_button(unsigned index,unsigned usage){if(index<count)devices[index].fire=usage<=64?usage:0;}
 uint32_t classic_hid_read(unsigned index){
  if(index>=count)return 0;
@@ -138,6 +158,16 @@ int classic_hid_self_test(void){
  assert(normalized(LEFT|RIGHT|UP)==UP&&normalized(UP|DOWN)==0);
  assert(classic_hid_read(999)==0);
  assert(!classic_hid_buttons(999)&&!classic_hid_directions(999)&&!classic_hid_vendor_id(999)&&!classic_hid_product_id(999)&&!classic_hid_connection_id(999));
+ uint8_t info[5],raw[]={7,0x10,4,4,86},prefixed[]={17,7,0x10,4,4,86};
+ assert(classic_hid_blissbox_parse(0x16d0,0x0d04,raw,5,info)&&!memcmp(info,raw,5));
+ assert(classic_hid_blissbox_parse(0x16d0,0x0d04,prefixed,6,info)&&!memcmp(info,raw,5));
+ assert(!classic_hid_blissbox_parse(0x16d0,0x0d05,raw,5,info));
+ assert(!classic_hid_blissbox_parse(0x16d0,0x04fb,raw,5,info)); // bootloader
+ assert(!classic_hid_blissbox_parse(0x1234,0x0d04,raw,5,info));
+ assert(!classic_hid_blissbox_parse(0x16d0,0x0d04,raw,4,info));
+ raw[2]=0xff;assert(!classic_hid_blissbox_parse(0x16d0,0x0d04,raw,5,info));
+ assert(!classic_hid_blissbox_status(999,info,5));
+ puts("PASS: Bliss-Box read-only report parser, port and VID/PID checks, short/foreign/bootloader reply rejection");
  puts("PASS: classic HID signed/unsigned axes, hats (4/8 positions), diagonals, neutral and opposite-direction handling");
  return 1;
 }

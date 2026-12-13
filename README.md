@@ -455,3 +455,29 @@ use scripted game inputs, not attached physical devices. Physical GamerPro
 and DaemonBite qualification is pending. No firmware changes, independent
 per-serial maps, explicit player assignment, analog calibration or NTSC
 timing are claimed. CPU and chipset code are unchanged from 0.18.
+
+## Interactive Preview 0.20 Hybrid — LLAPI autofire and Bliss-Box HID
+
+Adds LLAPI Hold and the three-on/three-off frame cadence, behaviorally
+adapted from the Contra Enhanced v0.8.0 LLAPI implementation. Toggle,
+separate manual fire, neutral rearm and independent player state are
+preserved. Timed Hold and adjustable 1–25 Hz remain available.
+Automation is disabled by default. Existing v1 profiles migrate to
+a separate v2 store on save without overwriting the original settings.
+
+Classic USB HID recognizes Bliss-Box VID/PID ports 1–4 (not a unique
+GPA model identity). The paused mapping editor can request an
+experimental read-only Feature Report 17 for firmware, raw controller
+type and selected status flags. Unsupported or malformed reports fail
+closed. No firmware/EEPROM writes, background feature-report polling
+or automatic hardware turbo configuration. Adapter turbo only bypasses
+host macros; users must separately disable hardware turbo when using
+host autofire. Shared implementation: AmigaRecompKit 19d3e5fb561e2cfc73438930d9659ccae1453f46.
+
+Host tests pass, including cadence, manual override, independent ports,
+toggle/reset, migration, mapping editor, HID parser, CRT and offline
+audio. Scripted GUI tests of the input changes in both engines reach
+frame 3128, valid 2008, presented 392, errors/drops zero. Final build
+also passes the separate v1/v2 migration tests. Physical GPA and
+DaemonBite tests remain pending. CPU/chipset unchanged from 0.18;
+no new performance measurement or independent CPU claim.

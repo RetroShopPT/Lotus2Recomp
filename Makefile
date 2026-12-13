@@ -109,7 +109,7 @@ preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
 	$(BUILD)/InteractivePreviewHybrid --audio-test
 	$(BUILD)/InteractivePreviewHybrid --hid-test
 preview-hybrid-app: $(BUILD)/InteractivePreviewHybrid
-	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.19 Hybrid.app" preview/Info-Hybrid.plist
+	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.20 Hybrid.app" preview/Info-Hybrid.plist
 
 .PHONY: native-decode-check
 native-decode-check:

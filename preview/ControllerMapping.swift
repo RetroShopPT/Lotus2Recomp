@@ -9,13 +9,25 @@ enum AmigaInputAction:Int,CaseIterable {
     var title:String {["Left","Right","Up","Down","Fire"][rawValue]}
 }
 enum AmigaButtonMode:String,Codable,CaseIterable {
-    case normal,hold,toggle
-    var title:String {rawValue.capitalized}
+    case normal,hold,toggle,llapiHold
+    var title:String {
+        switch self{case .hold:return "Timed Hold";case .llapiHold:return "LLAPI Hold";default:return rawValue.capitalized}
+    }
 }
 struct AmigaControllerSample:Equatable {
     let model:String, connection:String, name:String
     let buttons:UInt64, directions:UInt32
     let gameController:Bool
+    var blissBoxPort:Int? {
+        let parts=model.split(separator:":")
+        guard !gameController,parts.count>=3,parts[0]=="HID",Int(parts[1],radix:16)==0x16d0,
+              let pid=Int(parts[2],radix:16),(0x0d04...0x0d07).contains(pid) else{return nil}
+        return pid-0x0d03
+    }
+    var adapterTitle:String {
+        guard let port=blissBoxPort else{return name}
+        return "Bliss-Box / GPA • USB port "+String(port)
+    }
     var active:Set<Int> {
         var result=Set<Int>()
         var b=buttons
@@ -35,6 +47,8 @@ struct AmigaControllerSample:Equatable {
         if gameController && (1...12).contains(code) {
             return ["A","B","X","Y","L1","R1","L2","R2","L3","R3","Menu","Options"][code-1]
         }
+        if blissBoxPort != nil && code==5{return "Select (5)"}
+        if blissBoxPort != nil && code==6{return "Start (6)"}
         return "Button "+String(code)
     }
 }
@@ -43,19 +57,23 @@ struct AmigaInputBinding:Codable,Equatable {
     var mode:AmigaButtonMode = .normal
     var autoFireHz:Int=0
     var holdMs:Int=250
+    // Optional keys preserve decoding of all v0.19 profiles.
+    var llapiCadence:Bool?
     mutating func normalize(){
         sources=Array(Set(sources.filter{(0...68).contains($0)})).sorted()
         autoFireHz=min(25,max(0,autoFireHz))
+        if llapiCadence==true{autoFireHz=0}
         holdMs=min(5000,max(20,holdMs))
     }
 }
 struct AmigaControllerProfile:Codable,Equatable {
     // Primary and alternate bindings, independently configurable.
     var bindings=[AmigaInputBinding](repeating:AmigaInputBinding(),count:10)
+    var adapterManagedTurbo:Bool?
     static func defaults(for sample:AmigaControllerSample,hidFire:Int)->Self {
         var p=Self()
         for i in 0..<4 {p.bindings[i].sources=[65+i]}
-        p.bindings[4].sources=sample.gameController ? [1,3,8]:[min(64,max(0,hidFire))]
+        p.bindings[4].sources=sample.gameController ? [1,3,8]:(sample.blissBoxPort != nil && hidFire==0 ? [1,2,3,4]:[min(64,max(0,hidFire))])
         return p
     }
     mutating func normalize(){
@@ -67,9 +85,11 @@ struct AmigaControllerProfile:Codable,Equatable {
 struct AmigaControllerProfiles:Codable,Equatable {
     var models:[String:AmigaControllerProfile]=[:]
     static func load(_ defaults:UserDefaults)->Self {
-        guard let data=defaults.data(forKey:"AmigaControllerProfiles.v1"),data.count<2_000_000,
-            var p=try? JSONDecoder().decode(Self.self,from:data) else{return Self()}
-        p.normalize();return p
+        for key in ["AmigaControllerProfiles.v2","AmigaControllerProfiles.v1"]{
+            if let data=defaults.data(forKey:key),data.count<2_000_000,
+               var p=try? JSONDecoder().decode(Self.self,from:data){p.normalize();return p}
+        }
+        return Self()
     }
     mutating func normalize(){
         models=Dictionary(uniqueKeysWithValues:models.keys.sorted().prefix(128).compactMap{key in
@@ -79,7 +99,7 @@ struct AmigaControllerProfiles:Codable,Equatable {
     }
     func save(_ defaults:UserDefaults){
         var p=self;p.normalize()
-        if let data=try? JSONEncoder().encode(p){defaults.set(data,forKey:"AmigaControllerProfiles.v1")}
+        if let data=try? JSONEncoder().encode(p){defaults.set(data,forKey:"AmigaControllerProfiles.v2")}
     }
 }
 struct AmigaInputCapture {
@@ -121,6 +141,12 @@ struct AmigaControllerRuntime {
             return 0
         }
         var flags:UInt32=0
+        // Explicit adapter-owned mode forwards raw assignments, without
+        // host latches, timed hold or pulses. It cannot change firmware.
+        if incoming.adapterManagedTurbo==true && sample.blissBoxPort != nil{
+            for i in 0..<min(10,incoming.bindings.count) where incoming.bindings[i].sources.contains(where:{sample.pressed($0)}){flags |= 1<<UInt32(i%5)}
+            return Self.neutralize(flags)
+        }
         for i in 0..<min(10,incoming.bindings.count) {
             let b=incoming.bindings[i]
             var s=states[i]
@@ -132,7 +158,7 @@ struct AmigaControllerRuntime {
             }
             let active:Bool
             switch b.mode{
-            case .normal:active=down
+            case .normal,.llapiHold:active=down
             case .hold:active=down || frame<s.holdUntil
             case .toggle:active=s.toggled
             }
@@ -140,7 +166,10 @@ struct AmigaControllerRuntime {
             let hz=max(0,min(25,b.autoFireHz))
             // The game advances at nominal 50 Hz PAL. Phase uses emulated
             // frames, not host poll frequency. Pulse starts high, <=25 Hz.
-            let on=active && (hz==0 || (((frame &- s.phaseStart)%50)*UInt64(hz))%50<25)
+            // Behavioral adaptation of the LLAPI three-on/three-off frame cadence.
+            // Independent bindings OR together, preserving separate manual fire.
+            let elapsed=frame &- s.phaseStart
+            let on=active && (b.llapiCadence==true ? elapsed%6<3 : (hz==0 || ((elapsed%50)*UInt64(hz))%50<25))
             if on{flags |= 1<<UInt32(i%5)}
             s.pressed=down;s.active=active;states[i]=s
         }
@@ -189,6 +218,39 @@ struct AmigaControllerRuntime {
         precondition(p1.output(with(1),profile:p,frame:45)==0)
         _=p1.output(with(0),profile:p,frame:46)
         precondition(p1.output(with(0),profile:p,frame:47)==0)
+        // LLAPI behavior: 3 frames on / 3 off, release stops, manual
+        // fire remains independent, toggle on edge, neutral after reset.
+        let gpa=AmigaControllerSample(model:"HID:16D0:0D04",connection:"GPA1",name:"GPA.1",buttons:0,directions:0,gameController:false)
+        func gp(_ buttons:UInt64,_ port:Int=1)->AmigaControllerSample{
+            AmigaControllerSample(model:"HID:16D0:0D0"+String(port+3),connection:"GPA"+String(port),name:"GPA",buttons:buttons,directions:0,gameController:false)
+        }
+        precondition(gpa.blissBoxPort==1 && gp(0,4).blissBoxPort==4 && sample.blissBoxPort==nil)
+        precondition(AmigaControllerProfile.defaults(for:gpa,hidFire:0).bindings[4].sources==[1,2,3,4])
+        var ll=AmigaControllerProfile.defaults(for:gpa,hidFire:1)
+        ll.bindings[9].sources=[2];ll.bindings[9].mode = .llapiHold;ll.bindings[9].llapiCadence=true
+        var a=Self(),b=Self()
+        _=a.output(gp(0),profile:ll,frame:0);_=b.output(gp(0,2),profile:ll,frame:0)
+        let sequence=(1...12).map{a.output(gp(2),profile:ll,frame:UInt64($0)) != 0}
+        precondition(sequence == [true,true,true,false,false,false,true,true,true,false,false,false])
+        precondition(b.output(gp(0,2),profile:ll,frame:12)==0)
+        precondition(a.output(gp(0),profile:ll,frame:13)==0)
+        precondition(a.output(gp(2),profile:ll,frame:14)==16)
+        precondition(a.output(gp(3),profile:ll,frame:17)==16)
+        ll.bindings[9].mode = .toggle
+        _=a.output(gp(0),profile:ll,frame:18)
+        precondition(a.output(gp(2),profile:ll,frame:19)==16)
+        precondition(a.output(gp(0),profile:ll,frame:22)==0)
+        precondition(a.output(gp(0),profile:ll,frame:25)==16)
+        precondition(a.output(gp(2),profile:ll,frame:26)==0)
+        a.reset();precondition(a.output(gp(2),profile:ll,frame:27)==0)
+        ll.adapterManagedTurbo=true
+        _=a.output(gp(0),profile:ll,frame:28)
+        precondition(a.output(gp(2),profile:ll,frame:29)==16)
+        precondition(a.output(gp(0),profile:ll,frame:30)==0)
+        // Explicitly check old JSON without any new optional keys.
+        let legacy=try! JSONDecoder().decode(AmigaInputBinding.self,from:Data("{\"sources\":[2],\"mode\":\"hold\",\"autoFireHz\":10,\"holdMs\":100}".utf8))
+        precondition(legacy.mode == .hold && legacy.llapiCadence==nil)
+        print("PASS: LLAPI 3/3 cadence, manual override, independent ports, toggle reset, GPA USB IDs and adapter-owned turbo")
         var capture=AmigaInputCapture()
         precondition(capture.next([1])==nil && capture.next([])==nil)
         precondition(capture.next([1,2])==nil && capture.next([1])==nil)
@@ -201,7 +263,13 @@ struct AmigaControllerRuntime {
         store.models[sample.model]?.bindings[4].sources=[-1,1,1,69]
         store.save(d);let repaired=AmigaControllerProfiles.load(d).models[sample.model]!
         precondition(repaired.bindings[4].autoFireHz==25 && repaired.bindings[4].sources==[1])
-        d.set(Data([0xff]),forKey:"AmigaControllerProfiles.v1");precondition(AmigaControllerProfiles.load(d)==AmigaControllerProfiles())
+        d.set(Data([0xff]),forKey:"AmigaControllerProfiles.v2");precondition(AmigaControllerProfiles.load(d)==AmigaControllerProfiles())
+        let oldData=try! JSONEncoder().encode(store)
+        d.set(oldData,forKey:"AmigaControllerProfiles.v1")
+        precondition(AmigaControllerProfiles.load(d).models[sample.model] != nil)
+        var newStore=AmigaControllerProfiles();newStore.models[gpa.model]=ll
+        newStore.save(d);precondition(AmigaControllerProfiles.load(d)==newStore && d.data(forKey:"AmigaControllerProfiles.v1")==oldData)
+        print("PASS: v1 profile migration, separate v2 persistence and older-version rollback")
         print("PASS: controller profiles, assignment release guard, primary/alternate, normal/hold/toggle, PAL autofire, neutralization, reconnect and invalid persistence")
     }
 }

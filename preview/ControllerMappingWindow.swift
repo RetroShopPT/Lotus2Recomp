@@ -6,6 +6,10 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
     private var draft:AmigaControllerProfiles
     private let sampler:()->[AmigaControllerSample],saved:(AmigaControllerProfiles)->Void,closed:()->Void
     private let hidFire:Int
+    private let diagnose:((AmigaControllerSample)->String)?
+    private let adapterInfo=NSTextField(labelWithString:"")
+    private let adapterControls=NSStackView()
+    private var adapterReports:[String:String]=[:]
     private var samples:[AmigaControllerSample]=[],selected:String?
     private var populated=false
     private var slot=0,captureIndex:Int?,wizard=false,capture=AmigaInputCapture()
@@ -13,9 +17,9 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
     private var timer:Timer?
     private let devices=NSPopUpButton(),rows=NSStackView(),live=NSTextField(labelWithString:"Connect a controller"),prompt=NSTextField(labelWithString:"Select a controller.")
     private var labels:[NSButton]=[]
-    init(profiles:AmigaControllerProfiles,hidFire:Int,sampler:@escaping()->[AmigaControllerSample],saved:@escaping(AmigaControllerProfiles)->Void,closed:@escaping()->Void){
-        draft=profiles;self.hidFire=hidFire;self.sampler=sampler;self.saved=saved;self.closed=closed
-        let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:850,height:490),styleMask:[.titled,.closable,.utilityWindow],backing:.buffered,defer:false)
+    init(profiles:AmigaControllerProfiles,hidFire:Int,sampler:@escaping()->[AmigaControllerSample],saved:@escaping(AmigaControllerProfiles)->Void,diagnose:((AmigaControllerSample)->String)?=nil,closed:@escaping()->Void){
+        draft=profiles;self.hidFire=hidFire;self.sampler=sampler;self.saved=saved;self.diagnose=diagnose;self.closed=closed
+        let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:940,height:555),styleMask:[.titled,.closable,.utilityWindow],backing:.buffered,defer:false)
         panel.title="AmigaRecompKit — Controller Mapping";panel.isReleasedWhenClosed=false
         super.init(window:panel);panel.delegate=self
         let title=NSTextField(labelWithString:"Define Joystick Buttons")
@@ -29,15 +33,18 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
         prompt.font=NSFont.systemFont(ofSize:13,weight:.medium)
         live.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
         live.lineBreakMode = .byTruncatingTail
-        let info=NSTextField(wrappingLabelWithString:"Normal: while pressed. Hold: minimum on-time after a tap. Toggle: tap on/off. AutoFire can be combined with any mode. Primary and alternate bindings are independent. Identical controller models share a layout for this game.")
+        let info=NSTextField(wrappingLabelWithString:"LLAPI Hold: press to repeat, release to stop; LLAPI cadence = 3 on / 3 off frames. Toggle: tap on/off. Timed Hold: minimum on-time after a tap. Use separate manual and turbo bindings. For Bliss-Box host turbo, disable adapter turbo separately; adapter-owned mode bypasses all host macros.")
         info.font=NSFont.systemFont(ofSize:11);info.textColor = .secondaryLabelColor
         let footer=NSStackView(views:[NSButton(title:"Reset this model",target:self,action:#selector(resetModel)),NSView(),NSButton(title:"Cancel",target:self,action:#selector(cancel)),NSButton(title:"Save",target:self,action:#selector(save))])
         footer.orientation = .horizontal
         (footer.arrangedSubviews.last as? NSButton)?.keyEquivalent="\r"
-        let root=NSStackView(views:[title,devices,tools,rows,prompt,live,info,NSView(),footer])
+        adapterControls.orientation = .horizontal;adapterControls.spacing=8
+        adapterInfo.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
+        adapterInfo.lineBreakMode = .byTruncatingTail
+        let root=NSStackView(views:[title,devices,adapterControls,adapterInfo,tools,rows,prompt,live,info,NSView(),footer])
         root.orientation = .vertical;root.alignment = .leading;root.spacing=11;root.edgeInsets=NSEdgeInsets(top:20,left:22,bottom:20,right:22)
         panel.contentView=root
-        for v in [tools,rows,prompt,live,info,footer]{v.widthAnchor.constraint(equalTo:root.widthAnchor,constant:-44).isActive=true}
+        for v in [adapterControls,adapterInfo,tools,rows,prompt,live,info,footer]{v.widthAnchor.constraint(equalTo:root.widthAnchor,constant:-44).isActive=true}
         poll()
         let t=Timer(timeInterval:1.0/30,repeats:true){[weak self] _ in self?.poll()}
         RunLoop.main.add(t,forMode:.common);timer=t
@@ -60,19 +67,31 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
     }
     private func render(){
         for v in rows.arrangedSubviews{rows.removeArrangedSubview(v);v.removeFromSuperview()};labels=[]
+        for v in adapterControls.arrangedSubviews{adapterControls.removeArrangedSubview(v);v.removeFromSuperview()}
+        adapterControls.isHidden=true;adapterInfo.isHidden=true
         guard let sample=current else{
             rows.addArrangedSubview(NSTextField(labelWithString:"No controller detected on the selected backend."));return
         }
         let p=profile(sample)
+        if let port=sample.blissBoxPort {
+            adapterControls.isHidden=false;adapterInfo.isHidden=false
+            let read=NSButton(title:"Read adapter status",target:self,action:#selector(readAdapter))
+            read.isEnabled=diagnose != nil
+            let owner=NSButton(checkboxWithTitle:"Adapter turbo only (disable host macros)",target:self,action:#selector(ownerChanged(_:)))
+            owner.state=p.adapterManagedTurbo==true ? .on:.off
+            adapterControls.addArrangedSubview(read);adapterControls.addArrangedSubview(owner)
+            adapterInfo.stringValue=adapterReports[sample.connection] ?? "Bliss-Box USB port "+String(port)+" • status not read; use HID mode"
+        }
+        let bypass=p.adapterManagedTurbo==true && sample.blissBoxPort != nil
         for action in AmigaInputAction.allCases {
             let i=action.rawValue+slot*5,b=p.bindings[i]
             let name=NSTextField(labelWithString:action.title);name.widthAnchor.constraint(equalToConstant:58).isActive=true
             let source=b.sources.isEmpty ? "Unassigned":b.sources.map{sample.label($0)}.joined(separator:" / ")
             let assign=button(source,index:i,action:#selector(assign(_:)),width:185);assign.toolTip="Press to assign a physical input";labels.append(assign)
-            let mode=menu(AmigaButtonMode.allCases.map{$0.title},index:AmigaButtonMode.allCases.firstIndex(of:b.mode)!,tag:i,action:#selector(modeChanged(_:)),width:108)
-            let rate=menu(["AutoFire off"]+(1...25).map{"\($0) Hz"},index:b.autoFireHz,tag:i,action:#selector(rateChanged(_:)),width:120)
+            let mode=menu(AmigaButtonMode.allCases.map{$0.title},index:AmigaButtonMode.allCases.firstIndex(of:b.mode)!,tag:i,action:#selector(modeChanged(_:)),width:125)
+            let rate=menu(["AutoFire off"]+(1...25).map{"\($0) Hz"}+["LLAPI 3+3 frames"],index:b.llapiCadence==true ? 26:b.autoFireHz,tag:i,action:#selector(rateChanged(_:)),width:157)
             let duration=menu(Self.holdChoices.map{"Hold \($0) ms"},index:Self.holdChoices.firstIndex(of:b.holdMs) ?? 2,tag:i,action:#selector(durationChanged(_:)),width:125)
-            duration.isEnabled=b.mode == .hold
+            mode.isEnabled = !bypass;rate.isEnabled = !bypass;duration.isEnabled = !bypass && b.mode == .hold
             let line=NSStackView(views:[name,assign,button("Clear",index:i,action:#selector(clear(_:)),width:65),mode,rate,duration])
             line.orientation = .horizontal;line.alignment = .centerY;line.spacing=8
             rows.addArrangedSubview(line)
@@ -96,6 +115,7 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
             populated=true
             let previous=selected
             samples=next
+            adapterReports=adapterReports.filter{pair in samples.contains{$0.connection==pair.key}}
             if !samples.contains(where:{$0.connection==previous}){selected=samples.first?.connection;captureIndex=nil;wizard=false;tester.reset()}
             devices.removeAllItems()
             if samples.isEmpty{devices.addItem(withTitle:"No controller connected");devices.isEnabled=false}
@@ -129,8 +149,31 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
     @objc private func skip(){advance()}
     @objc private func cancelAssign(){captureIndex=nil;wizard=false;prompt.stringValue="Choose an action or Define all."}
     @objc private func clear(_ b:NSButton){edit(b.tag){$0.sources=[]};render()}
-    @objc private func modeChanged(_ p:NSPopUpButton){edit(p.tag){$0.mode=AmigaButtonMode.allCases[p.indexOfSelectedItem]};render()}
-    @objc private func rateChanged(_ p:NSPopUpButton){edit(p.tag){$0.autoFireHz=p.indexOfSelectedItem}}
+    @objc private func modeChanged(_ p:NSPopUpButton){
+        guard AmigaButtonMode.allCases.indices.contains(p.indexOfSelectedItem) else{return}
+        edit(p.tag){$0.mode=AmigaButtonMode.allCases[p.indexOfSelectedItem];if $0.mode == .llapiHold{$0.llapiCadence=true;$0.autoFireHz=0}}
+        render()
+    }
+    @objc private func rateChanged(_ p:NSPopUpButton){
+        let n=p.indexOfSelectedItem;guard (0...26).contains(n) else{return}
+        edit(p.tag){b in
+            b.llapiCadence=n==26 ? true:nil
+            b.autoFireHz=n==26 ? 0:n
+            if n==26 && b.mode == .normal{b.mode = .llapiHold}
+            if n==0 && b.mode == .llapiHold{b.mode = .normal}
+        };render()
+    }
+    @objc private func ownerChanged(_ button:NSButton){
+        guard let sample=current,sample.blissBoxPort != nil else{return}
+        var p=profile(sample);p.adapterManagedTurbo=button.state == .on
+        draft.models[sample.model]=p;tester.reset();cancelAssign();render()
+    }
+    @objc private func readAdapter(){
+        guard let sample=current,sample.blissBoxPort != nil,let diagnose=diagnose else{return}
+        cancelAssign();tester.reset()
+        let result=diagnose(sample);adapterReports[sample.connection]=result
+        adapterInfo.stringValue=result
+    }
     @objc private func durationChanged(_ p:NSPopUpButton){edit(p.tag){$0.holdMs=Self.holdChoices[p.indexOfSelectedItem]}}
     @objc private func resetModel(){guard let sample=current else{return};draft.models.removeValue(forKey:sample.model);cancelAssign();tester.reset();render()}
     @objc private func cancel(){window?.close()}
@@ -159,6 +202,14 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
         let absent=AmigaControllerMappingWindow(profiles:AmigaControllerProfiles(),hidFire:1,sampler:{[]},saved:{_ in cancelledSave=true},closed:{})
         precondition(absent.current==nil && absent.devices.numberOfItems==1 && !absent.devices.isEnabled)
         absent.cancel();precondition(!cancelledSave)
+        let gpa=AmigaControllerSample(model:"HID:16D0:0D04",connection:"GPA",name:"GPA.1",buttons:0,directions:0,gameController:false)
+        var calls=0,gpaSaved:AmigaControllerProfiles?
+        let adapter=AmigaControllerMappingWindow(profiles:AmigaControllerProfiles(),hidFire:0,sampler:{[gpa]},saved:{gpaSaved=$0},diagnose:{_ in calls+=1;return "GPA-class • FW 4.86 • type 07"},closed:{})
+        precondition(!adapter.adapterInfo.isHidden && calls==0)
+        adapter.readAdapter();precondition(calls==1 && adapter.adapterInfo.stringValue.contains("4.86"))
+        let owner=NSButton();owner.state = .on;adapter.ownerChanged(owner)
+        adapter.save();precondition(gpaSaved?.models[gpa.model]?.adapterManagedTurbo==true)
+        print("PASS: GPA status UI, explicit read callback and adapter turbo ownership")
         print("PASS: AppKit controller editor, physical-input capture, draft, wizard, skip/cancel, alternate, no-device and save")
     }
 }

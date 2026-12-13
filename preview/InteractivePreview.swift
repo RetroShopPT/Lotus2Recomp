@@ -48,7 +48,7 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.19 Hybrid"
+    static let version="0.20 Hybrid"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -235,6 +235,20 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             return AmigaControllerSample(model:"GC:"+name+":"+c.productCategory,connection:"GC:"+String(describing:ObjectIdentifier(c)),name:name,buttons:mask,directions:dirs,gameController:true)
         }
     }
+    private func readBlissBoxStatus(_ sample:AmigaControllerSample)->String{
+        // Explicit read in a paused editor only. Never poll a feature
+        // report in the frame loop; never transmit vendor write commands.
+        guard paused,classicMode,hidAvailable,sample.blissBoxPort != nil else{return "Select USB HID and pause before reading adapter status"}
+        guard let index=(0..<classic_hid_count()).first(where:{"HID:"+String(classic_hid_connection_id($0))==sample.connection}) else{return "Adapter disconnected"}
+        var bytes=[UInt8](repeating:0,count:5)
+        let ok=bytes.withUnsafeMutableBufferPointer{classic_hid_blissbox_status(index,$0.baseAddress,5)}
+        guard ok==1 else{return "Status unavailable / unsupported report • ordinary HID mapping remains available"}
+        let family=bytes[2]==4 ? "GPA/4-Play Advanced class":"Bliss-Box legacy"
+        let flags=bytes[1]
+        let mode=(flags&1 != 0 ? "Searching":"Type "+String(format:"0x%02X",bytes[0])) +
+            (flags&8 != 0 ? " • hot swap off":"")+(flags&16 != 0 ? " • UDLR":"")+(flags&64 != 0 ? " • auto-pause off":"")+(flags&128 != 0 ? " • D-pad only":"")
+        return family+" • FW "+String(bytes[2])+"."+String(format:"%02d",Int(bytes[4]))+" • Port "+String(Int(bytes[3])-3)+" • "+mode
+    }
     private func showControllerMapping(){
         guard !closing,configurationPanel != nil else{return}
         if let panel=mappingPanel{panel.window?.makeKeyAndOrderFront(nil);return}
@@ -245,6 +259,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 guard let self=self else{return};self.controllerProfiles=profiles;self.resetControllerRuntime()
                 if !self.smoke && !self.audioSmoke{profiles.save(self.defaults)}
             },
+            diagnose:{[weak self] sample in self?.readBlissBoxStatus(sample) ?? "Adapter unavailable"},
             closed:{[weak self] in self?.mappingPanel=nil;self?.resetControllerRuntime()})
         mappingPanel=panel;panel.window?.center();panel.showWindow(nil);panel.window?.makeKeyAndOrderFront(nil)
     }
