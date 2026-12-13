@@ -48,7 +48,7 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.24 Hybrid"
+    static let version="0.25 Hybrid"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -277,7 +277,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         presenter.mode=CRTMode(rawValue:value.displayMode) ?? .arcade
         presenter.intensity=Float(value.intensity);presenter.aspect43=value.aspect43
         presenter.softPicture=value.softEnabled
-        presenter.smoothMotion=value.motionEnabled
+        presenter.enhancedMotion=activeVideo == .enhanced
+        presenter.smoothMotion=value.motionEnabled(for:activeVideo)
         presenter.motionInterval=activeVideo.interval
         // Presentation timing is independent of CPU/audio time. Normal
         // gameplay draws on the display clock, not the emulation worker.
@@ -298,7 +299,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.draw()
     }
     private func updatePresentationRate(){
-        game.preferredFramesPerSecond=configuration.preferredFPS(screenMaximum:window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60)
+        game.preferredFramesPerSecond=configuration.preferredFPS(screenMaximum:window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60,activeVideo:activeVideo)
     }
     @objc private func toggleFPSCounter(){
         var value=configuration;value.showFPS = !value.fpsVisible
@@ -607,19 +608,24 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             DispatchQueue.main.asyncAfter(deadline:.now()+0.12){[weak self] in self?.togglePause()}
             return
         }
-        if audioSmoke && status.frame>=(activeVideo == .ntsc ? 1300:1120) {
+        if audioSmoke && status.frame>=(raceSmoke ? (activeVideo == .ntsc ? 3600:3122):(activeVideo == .ntsc ? 1300:1120)) {
             guard let a=audio else{exit(5)}
             let q=a.budget
             print("AUDIO_GUI_SMOKE frame=\(status.frame) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) coreDrops=\(packet.audioStatus.dropped_frames) scheduled=\(q.scheduled) completed=\(q.completed) peak=\(q.peak) rejected=\(q.rejected) flushed=\(q.flushed) pause=\(smokePaused)\(cpuDiagnostic)")
             fflush(stdout)
             let ok=draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && q.completed>0 && q.rejected==0 && q.peak<=q.limit && smokePaused && nativeOK
+            if raceSmoke{
+                print("REALTIME_RACE valid=\(status.valid_frames) inputs=\(raceInputs) timing=\(activeVideo.rawValue)")
+                guard status.valid_frames>1500,raceInputs==31 else{exit(7)}
+            }
             if displaySmoke{
                 guard recentFPS.count>=3 else{exit(8)}
                 let rates=(recentFPS.map{$0.0}.reduce(0,+)/Double(recentFPS.count),recentFPS.map{$0.1}.reduce(0,+)/Double(recentFPS.count))
                 let target=Double(game.preferredFramesPerSecond)
-                print("REALTIME_DISPLAY timing=\(activeVideo.rawValue) target=\(target) render=\(rates.0) fields=\(rates.1) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden)")
+                print("REALTIME_DISPLAY timing=\(activeVideo.rawValue) target=\(target) render=\(rates.0) fields=\(rates.1) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden) motionPairs=\(presenter.compensatedPairs)")
                 let rateOK=abs(rates.1-1/activeVideo.interval)<3 && rates.0>5 && rates.0<=target+5
                 guard rateOK,fpsSamples>0,!fpsLabel.isHidden else{exit(8)}
+                if activeVideo == .enhanced && configuration.motionEnabled(for:activeVideo){guard presenter.compensatedPairs>20 else{exit(8)}}
             }
             a.shutdown();exit(ok ? 0:6)
         }
@@ -634,7 +640,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let ok=status.valid_frames>0 && draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && nativeOK
             if displaySmoke{
                 print("DISPLAY_SMOKE timing=\(activeVideo.rawValue) target=\(game.preferredFramesPerSecond) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden) \(fpsLabel.stringValue)")
-                guard fpsSamples>0,configuration.fpsVisible,!fpsLabel.isHidden,game.preferredFramesPerSecond==configuration.preferredFPS(screenMaximum:window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60) else{exit(8)}
+                guard fpsSamples>0,configuration.fpsVisible,!fpsLabel.isHidden,game.preferredFramesPerSecond==configuration.preferredFPS(screenMaximum:window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60,activeVideo:activeVideo) else{exit(8)}
             }
             if fullscreenSmoke && ok {
                 guard window.styleMask.contains(.fullScreen),gameOnly else{exit(8)}
@@ -692,18 +698,21 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if args.contains("--hid-test"){exit(classic_hid_self_test() != 0 ? 0:1)}
             let presenter=try Presenter()
             if args.contains("--metal-test"){try presenter.selfTest();exit(0)}
-            let raceSmoke=args.contains("--race-smoke-test")
+            let realtimeRace=args.contains("--realtime-race-test")
+            let raceSmoke=args.contains("--race-smoke-test")||realtimeRace
             let fullscreenSmoke=args.contains("--fullscreen-smoke-test")
-            let realtimeDisplay=args.contains("--realtime-display-test")
+            let realtimeDisplay=args.contains("--realtime-display-test")||realtimeRace
             let displaySmoke=args.contains("--display-smoke-test")||realtimeDisplay
-            let smoke=args.contains("--smoke-test")||raceSmoke||fullscreenSmoke||args.contains("--display-smoke-test")
+            let smoke=args.contains("--smoke-test")||args.contains("--race-smoke-test")||fullscreenSmoke||args.contains("--display-smoke-test")
             let audioSmoke=args.contains("--audio-smoke-test")||realtimeDisplay
             let defaults=UserDefaults(suiteName:"com.retroshoppt.ultimatelotus2.configuration")!
             let automated=smoke||audioSmoke
             var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.load(defaults)
-            if args.contains("--ntsc-force") && args.contains("--pal"){throw ConfigurationError.conflictingTiming}
-            if args.contains("--ntsc-force"){config.videoStandard = .ntsc}
-            if args.contains("--pal"){config.videoStandard = .pal}
+            let timingFlags=["--pal","--ntsc-force","--ntsc-enhanced"].filter{args.contains($0)}
+            if timingFlags.count>1{throw ConfigurationError.conflictingTiming}
+            if args.contains("--ntsc-force"){config.selectVideo(.ntsc)}
+            if args.contains("--ntsc-enhanced"){config.selectVideo(.enhanced)}
+            if args.contains("--pal"){config.selectVideo(.pal)}
             if let option=args.first(where:{$0.hasPrefix("--fps=")}){
                 guard let fps=Int(option.dropFirst(6)),AmigaGameConfiguration.frameRates.contains(fps) else{throw ConfigurationError.invalidFPS}
                 config.presentationFPS=fps
@@ -711,6 +720,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if args.contains("--show-fps")||displaySmoke{config.showFPS=true}
             if args.contains("--soft-picture"){config.softPicture=true}
             if args.contains("--smooth-motion"){config.smoothMotion=true}
+            if args.contains("--no-smooth-motion"){config.smoothMotion=false}
             let engine=try AmigaCPUEngine.resolve(Array(args.dropFirst()),preferred:config.engine,hybridAvailable:PreviewBuild.hybridAvailable,automated:automated)
             let explicitPath=args.dropFirst().first{!$0.hasPrefix("--")}
             let bundledPath=PrivateGameData.resolve(bundled:Bundle.main.url(forResource:"reference",withExtension:"adf"),persist:!automated)?.path

@@ -6,6 +6,48 @@ private let shader="""
 #include <metal_stdlib>
 using namespace metal;
 struct VOut { float4 position [[position]]; float2 uv; };
+// Motion estimation runs once per used adjacent source pair, at 40x25
+// tiles. Search an 8-pixel radius, coarse then refine, using sampled RGB
+// absolute differences and a small preference for short motion vectors.
+float lotus_motion_cost(texture2d<float,access::read> a,texture2d<float,access::read> b,
+                        int2 origin,int2 shift) {
+    int2 size=int2(a.get_width(),a.get_height());
+    if(any(origin+shift<int2(0)) || any(origin+shift+int2(7)>=size)) return 8.0;
+    float cost=0.0;
+    for(int y=1;y<8;y+=2) for(int x=1;x<8;x+=2){
+        int2 p=origin+int2(x,y);
+        float3 diff=abs(a.read(uint2(p)).rgb-b.read(uint2(p+shift)).rgb);
+        cost+=(diff.r+diff.g+diff.b)/3.0;
+    }
+    return cost/16.0+0.0008*float(abs(shift.x)+abs(shift.y));
+}
+float4 lotus_motion_vector(texture2d<float,access::read> a,texture2d<float,access::read> b,int2 origin){
+    float zero=lotus_motion_cost(a,b,origin,int2(0)),best=zero;
+    int2 vector=int2(0);
+    for(int y=-8;y<=8;y+=4)for(int x=-8;x<=8;x+=4){
+        int2 d=int2(x,y);float cost=lotus_motion_cost(a,b,origin,d);
+        if(cost<best){best=cost;vector=d;}
+    }
+    int2 coarse=vector;
+    for(int y=-3;y<=3;y++)for(int x=-3;x<=3;x++){
+        int2 d=clamp(coarse+int2(x,y),int2(-8),int2(8));
+        float cost=lotus_motion_cost(a,b,origin,d);
+        if(cost<best){best=cost;vector=d;}
+    }
+    float confidence=(zero-best>0.025 && best<0.095)?1.0:0.0;
+    return float4(float2(vector),confidence,best);
+}
+kernel void lotus_motion_tiles(texture2d<float,access::read> old [[texture(0)]],
+                               texture2d<float,access::read> current [[texture(1)]],
+                               texture2d<half,access::write> forward [[texture(2)]],
+                               texture2d<half,access::write> backward [[texture(3)]],
+                               uint2 tile [[thread_position_in_grid]]){
+    if(tile.x>=forward.get_width()||tile.y>=forward.get_height())return;
+    int2 origin=int2(tile)*8;
+    forward.write(half4(lotus_motion_vector(old,current,origin)),tile);
+    backward.write(half4(lotus_motion_vector(current,old,origin)),tile);
+}
+
 vertex VOut amiga_crt_vertex(uint id [[vertex_id]]) {
     constexpr float2 pos[]={{-1,1},{-1,-1},{1,1},{1,-1}};
     constexpr float2 uv[]={{0,0},{0,1},{1,0},{1,1}};
@@ -16,17 +58,51 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
                                       constant float4 &viewport [[buffer(1)]],
                                       constant uint &style [[buffer(2)]],
                                       texture2d<float> previous [[texture(1)]],
-                                      constant float2 &presentation [[buffer(3)]]) {
+                                      constant float4 &presentation [[buffer(3)]],
+                                      texture2d<half> forward [[texture(2)]],
+                                      texture2d<half> backward [[texture(3)]]) {
     constexpr sampler nearest(coord::normalized,address::clamp_to_edge,filter::nearest);
     constexpr sampler linear(coord::normalized,address::clamp_to_edge,filter::linear);
     float4 raw=presentation.x>0.5?tex.sample(linear,in.uv):tex.sample(nearest,in.uv);
     // Temporal blending only in the experimental display mode. Large
     // color changes prefer the current frame to limit double images.
     if(presentation.y<1.0){
+        float phase=presentation.y;
         float4 old=presentation.x>0.5?previous.sample(linear,in.uv):previous.sample(nearest,in.uv);
-        float change=max(abs(raw.r-old.r),max(abs(raw.g-old.g),abs(raw.b-old.b)));
-        float weight=mix(presentation.y,1.0,smoothstep(0.12,0.42,change));
-        raw=mix(old,raw,weight);
+        if(presentation.z>0.5){
+            // Preserve endpoints exactly. At uncertain/occluded pixels
+            // choose the closer source field rather than crossfading.
+            if(phase<=0.0)raw=old;
+            else{
+                float2 size=float2(tex.get_width(),tex.get_height());
+                float2 location=in.uv*size;
+                int2 tile=clamp(int2(location/8.0),int2(0),int2(forward.get_width()-1,forward.get_height()-1));
+                float4 f=float4(forward.read(uint2(tile))),b=float4(backward.read(uint2(tile)));
+                float2 displacement=f.xy;
+                if(f.z<0.5 && b.z>0.5)displacement=-b.xy;
+                float2 from=location-phase*displacement;
+                float2 to=location+(1.0-phase)*displacement;
+                int2 maxTile=int2(forward.get_width()-1,forward.get_height()-1);
+                int2 fromTile=clamp(int2(from/8.0),int2(0),maxTile);
+                int2 toTile=clamp(int2(to/8.0),int2(0),maxTile);
+                float4 mf=float4(forward.read(uint2(fromTile))),mb=float4(backward.read(uint2(toTile)));
+                bool trusted=mf.z>0.5 && mb.z>0.5 && length(mf.xy+mb.xy)<=1.5 &&
+                    length(mf.xy-displacement)<=1.5 && all(from>=float2(0.0)) && all(to>=float2(0.0)) &&
+                    all(from<size) && all(to<size);
+                if(trusted){
+                    float2 u=from/size,v=to/size;
+                    float4 p=presentation.x>0.5?previous.sample(linear,u):previous.sample(nearest,u);
+                    float4 q=presentation.x>0.5?tex.sample(linear,v):tex.sample(nearest,v);
+                    float3 diff=abs(p.rgb-q.rgb);
+                    if(max(diff.r,max(diff.g,diff.b))<0.15)raw=mix(p,q,phase);
+                    else raw=phase<0.5?old:raw;
+                }else raw=phase<0.5?old:raw;
+            }
+        }else{
+            float change=max(abs(raw.r-old.r),max(abs(raw.g-old.g),abs(raw.b-old.b)));
+            float weight=mix(phase,1.0,smoothstep(0.12,0.42,change));
+            raw=mix(old,raw,weight);
+        }
     }
     if(crt.x<=0.0) return raw;
     float2 size=float2(tex.get_width(),tex.get_height());
@@ -97,10 +173,18 @@ final class Presenter {
     var aspect43=false
     var softPicture=false
     var smoothMotion=false {didSet{if oldValue != smoothMotion{resetMotion()}}}
+    var enhancedMotion=false {didSet{if oldValue != enhancedMotion{resetMotion()}}}
+    private let motionPipeline:MTLComputePipelineState
+    private let emptyFlow:MTLTexture
+    private struct Field {let sequence:UInt64,texture:MTLTexture}
+    private var timeline=AmigaPresentationTimeline()
+    private var history=[Field]()
+    private var flowCache:(older:UInt64,newer:UInt64,forward:MTLTexture,backward:MTLTexture)?
+    private(set) var compensatedPairs=0
     private var previous:MTLTexture?
     private var transitionStart:Double?
     private var lastSequence:UInt64?
-    func resetMotion(){transitionStart=nil;lastSequence=nil;previous=nil}
+    func resetMotion(){transitionStart=nil;lastSequence=nil;previous=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil}
     var motionInterval:Double=0.020
     static func motionPhase(elapsed:Double,interval:Double=0.020)->Float {Float(max(0,min(1,elapsed/max(0.001,interval))))}
 
@@ -113,6 +197,12 @@ final class Presenter {
         desc.fragmentFunction=lib.makeFunction(name:"amiga_crt_fragment")
         desc.colorAttachments[0].pixelFormat = .bgra8Unorm
         pipeline=try d.makeRenderPipelineState(descriptor:desc)
+        guard let motion=lib.makeFunction(name:"lotus_motion_tiles") else{throw PreviewError.pipeline}
+        motionPipeline=try d.makeComputePipelineState(function:motion)
+        let flow=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:40,height:25,mipmapped:false)
+        flow.usage=[.shaderRead,.shaderWrite];flow.storageMode = .private
+        guard let zero=d.makeTexture(descriptor:flow) else{throw PreviewError.texture}
+        emptyFlow=zero
         let td=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
         td.storageMode = .shared;td.usage = .shaderRead
         guard let t=d.makeTexture(descriptor:td) else {throw PreviewError.texture}
@@ -133,19 +223,58 @@ final class Presenter {
             previous=image;transitionStart=ProcessInfo.processInfo.systemUptime
         }else{previous=nil;transitionStart=nil}
         image=t;lastSequence=smoothMotion ? sequence:nil
+        if enhancedMotion && smoothMotion,let seq=sequence{
+            if let last=timeline.fields.last,seq != last && (last==UInt64.max || seq != last+1){flowCache=nil}
+            timeline.push(seq,now:ProcessInfo.processInfo.systemUptime)
+            if !history.contains(where:{$0.sequence==seq}){history.append(Field(sequence:seq,texture:t))}
+            history.removeAll{!timeline.fields.contains($0.sequence)}
+        }else{timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil}
         return true
     }
-    @discardableResult func encode(_ pass:MTLRenderPassDescriptor,width:Int,height:Int,present:MTLDrawable?=nil,completion:((Bool)->Void)?=nil) throws->Bool {
+    private func flow(for older:Field,newer:Field,command:MTLCommandBuffer)throws->(MTLTexture,MTLTexture){
+        if let cached=flowCache,cached.older==older.sequence,cached.newer==newer.sequence{return(cached.forward,cached.backward)}
+        let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:40,height:25,mipmapped:false)
+        d.storageMode = .private;d.usage=[.shaderRead,.shaderWrite]
+        guard let f=device.makeTexture(descriptor:d),let b=device.makeTexture(descriptor:d),
+              let compute=command.makeComputeCommandEncoder() else{throw PreviewError.texture}
+        compute.setComputePipelineState(motionPipeline)
+        compute.setTexture(older.texture,index:0);compute.setTexture(newer.texture,index:1)
+        compute.setTexture(f,index:2);compute.setTexture(b,index:3)
+        compute.dispatchThreads(MTLSize(width:40,height:25,depth:1),threadsPerThreadgroup:MTLSize(width:8,height:4,depth:1))
+        compute.endEncoding()
+        flowCache=(older.sequence,newer.sequence,f,b);compensatedPairs+=1
+        return(f,b)
+    }
+    @discardableResult func encode(_ pass:MTLRenderPassDescriptor,width:Int,height:Int,present:MTLDrawable?=nil,testPhase:Double?=nil,completion:((Bool)->Void)?=nil) throws->Bool {
         if present != nil && !canSubmit{return false}
-        guard width>0,height>0,let cmd=queue.makeCommandBuffer(),let e=cmd.makeRenderCommandEncoder(descriptor:pass) else {throw PreviewError.command}
+        guard width>0,height>0,let cmd=queue.makeCommandBuffer() else {throw PreviewError.command}
+        var current=image,prior=previous ?? image,phase=transitionStart.map{Self.motionPhase(elapsed:ProcessInfo.processInfo.systemUptime-$0,interval:motionInterval)} ?? 1
+        var motion=false,forward=emptyFlow,backward=emptyFlow
+        if enhancedMotion && smoothMotion{
+            phase=1
+            if let selection=timeline.select(now:ProcessInfo.processInfo.systemUptime),
+               let older=history.first(where:{$0.sequence==selection.older}),
+               let newer=history.first(where:{$0.sequence==selection.newer}) {
+                current=newer.texture;prior=older.texture
+                phase=Float(selection.phase)
+                if let p=testPhase,history.count>=2{
+                    let a=history[history.count-2],b=history[history.count-1]
+                    current=b.texture;prior=a.texture;phase=Float(max(0,min(1,p)))
+                    if phase<1{(forward,backward)=try flow(for:a,newer:b,command:cmd);motion=true}
+                }else if selection.older != selection.newer && phase<1 {
+                    (forward,backward)=try flow(for:older,newer:newer,command:cmd);motion=true
+                }
+            }
+        }
+        guard let e=cmd.makeRenderCommandEncoder(descriptor:pass) else{flowCache=nil;throw PreviewError.command}
         let aspect=aspect43 ? 4.0/3.0:Double(w)/Double(h)
         let vw=min(Double(width),Double(height)*aspect),vh=vw/aspect
         e.setViewport(MTLViewport(originX:(Double(width)-vw)/2,originY:(Double(height)-vh)/2,width:vw,height:vh,znear:0,zfar:1))
         e.setRenderPipelineState(pipeline)
-        e.setFragmentTexture(image,index:0);e.setFragmentTexture(previous ?? image,index:1)
-        let phase=transitionStart.map{Self.motionPhase(elapsed:ProcessInfo.processInfo.systemUptime-$0,interval:motionInterval)} ?? 1
-        var presentation=SIMD2<Float>(softPicture ? 1:0,smoothMotion ? phase:1)
-        e.setFragmentBytes(&presentation,length:MemoryLayout<SIMD2<Float>>.stride,index:3)
+        e.setFragmentTexture(current,index:0);e.setFragmentTexture(prior,index:1)
+        e.setFragmentTexture(forward,index:2);e.setFragmentTexture(backward,index:3)
+        var presentation=SIMD4<Float>(softPicture ? 1:0,smoothMotion ? phase:1,motion ? 1:0,0)
+        e.setFragmentBytes(&presentation,length:MemoryLayout<SIMD4<Float>>.stride,index:3)
         var settings=mode.parameters(intensity)
         e.setFragmentBytes(&settings,length:MemoryLayout<SIMD4<Float>>.stride,index:0)
         var viewport=SIMD4<Float>(Float((Double(width)-vw)/2),Float((Double(height)-vh)/2),Float(vw),Float(vh))
@@ -160,7 +289,7 @@ final class Presenter {
             cmd.addCompletedHandler{[weak self] result in
                 let ok=result.status == .completed
                 DispatchQueue.main.async{
-                    if let self=self{self.inFlight-=1}
+                    if let self=self{self.inFlight-=1;if !ok{self.flowCache=nil}}
                     completion?(ok)
                 }
             }
@@ -284,5 +413,51 @@ final class Presenter {
         upload(gray,sequence:4);precondition(transitionStart==nil)
         smoothMotion=false;precondition(previous==nil && transitionStart==nil)
         print("PASS: optional Soft Picture edge interpolation, nearest rollback, experimental motion phase and discontinuity reset")
+        mode = .pixel;aspect43=false;softPicture=false;enhancedMotion=true;smoothMotion=true
+        var before=Data(count:rgbaBytes)
+        before.withUnsafeMutableBytes{raw in
+            let px=raw.bindMemory(to:UInt8.self)
+            for y in 0..<h{for x in 0..<w{
+                let i=(y*w+x)*4
+                let seed=UInt32(x)&*73856093 ^ UInt32(y)&*19349663
+                let v=seed ^ (seed>>11) ^ (seed>>19)
+                px[i]=UInt8(truncatingIfNeeded:v);px[i+1]=UInt8(truncatingIfNeeded:v>>8)
+                px[i+2]=UInt8(truncatingIfNeeded:v>>16);px[i+3]=255
+            }}
+        }
+        var after=before
+        for y in 0..<h{for x in 0..<w{
+            let i=(y*w+x)*4,j=(y*w+max(0,x-4))*4
+            after[i..<(i+4)]=before[j..<(j+4)]
+        }}
+        upload(before,sequence:1);upload(after,sequence:2)
+        try encode(pass,width:640,height:480,testPhase:0.5)
+        output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        var equal=0,total=0
+        for y in 16..<184{for x in 16..<304{
+            let j=(y*w+x-2)*4
+            let sample=rgb(x*2,y*2+40)
+            if sample==[before[j+2],before[j+1],before[j]]{equal+=1}
+            total+=1
+        }}
+        guard equal*100>=total*95 else{print("Motion midpoint match \(equal)/\(total)");throw PreviewError.mismatch}
+        let pairs=compensatedPairs
+        try encode(pass,width:640,height:480,testPhase:0.5)
+        precondition(compensatedPairs==pairs)
+        try encode(pass,width:640,height:480,testPhase:0)
+        output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        let j=(90*w+80)*4
+        guard rgb(160,220)==[before[j+2],before[j+1],before[j]] else{throw PreviewError.mismatch}
+        try encode(pass,width:640,height:480,testPhase:1)
+        output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        guard rgb(160,220)==[after[j+2],after[j+1],after[j]] else{throw PreviewError.mismatch}
+        var black=Data(repeating:0,count:rgbaBytes),white=Data(repeating:255,count:rgbaBytes)
+        for i in stride(from:3,to:rgbaBytes,by:4){black[i]=255;white[i]=255}
+        upload(black,sequence:4);upload(white,sequence:5)
+        try encode(pass,width:640,height:480,testPhase:0.5)
+        output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        guard rgb(160,220)==[255,255,255] else{throw PreviewError.mismatch}
+        resetMotion();precondition(history.isEmpty && flowCache==nil)
+        print("PASS: bidirectional tile motion midpoint \(equal)/\(total), exact endpoints, pair cache, scene-cut fallback and reset")
     }
 }

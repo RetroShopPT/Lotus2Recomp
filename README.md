@@ -688,3 +688,37 @@ For realtime GUI tests use --realtime-display-test with the desired
 timing/FPS/filter arguments. These scripted tests do not persist settings.
 The existing Sparkle signed private update channel, ADF storage and
 rollback packages are preserved.
+
+## Interactive Preview 0.25 Hybrid — NTSC Enhanced
+
+Enhanced retains PAL CPU, Copper, VBlank, Paula, game and controller
+timing, while Auto requests 60 Hz host presentation. Explicit FPS
+choices override this target. It is not a rewritten 60 Hz simulation
+or a cycle-exact NTSC chipset. NTSC Force remains available.
+
+Enhanced's optional Smooth Motion uses a bounded six-field history
+and independent presentation clock with nominal one-field delay.
+Metal estimates bidirectional displacement on 40 x 25 tiles within
+an eight-source-pixel radius. Confidence, vector consistency and
+color agreement gate the warp; uncertain motion selects the nearer
+original field. Gaps, pause, invalid fields and large stalls reset
+or rebase history. Soft Picture and CRT remain independent.
+
+Smooth Motion defaults on for Enhanced only if never explicitly set.
+PAL remains the default. The stored legacy PAL value plus optional
+Enhanced flag preserves rollback readability. Restart to apply video
+mode; CLI override --ntsc-enhanced or --no-smooth-motion.
+
+Qualification: all host tests passed, including fixed-clock resampling,
+48,384/48,384 correct synthetic midpoint pixels, exact endpoints,
+scene-cut fallback and pair reuse. PAL and Enhanced scripted runs
+matched all measured core/audio counters (3,128 fields, 2,008 valid,
+prompt 977, all input bits 31, 2,998,058 PCM frames, zero errors/drops).
+Realtime Enhanced driving test: 3,122 fields, 2,002 valid, 3,687
+presentations, 1,958 motion-vector pairs, 2,992,307 PCM frames,
+zero PCM drops/rejections or GPU errors. Recent five one-second
+samples: 58.99 render FPS and 49.89 emulated fields/s (60 requested).
+The audio output was muted in this automated test. Run with
+--realtime-race-test --ntsc-enhanced --show-fps --fullscreen.
+Manual image quality and complete race qualification remain pending;
+no independent 60 Hz game physics claim.

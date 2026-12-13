@@ -86,7 +86,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Diagnostics",toggle(config.showDiagnostics,#selector(diagnosticsChanged(_:))))
             note("Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet. Settings are saved for this title.")
         case 1:
-            row("Video standard",pop(AmigaVideoStandard.allCases.map{$0.title},config.video == .pal ? 0:1,#selector(videoChanged(_:))))
+            row("Video standard",pop(AmigaVideoStandard.allCases.map{$0.title},AmigaVideoStandard.allCases.firstIndex(of:config.video) ?? 0,#selector(videoChanged(_:))))
             let timing=text(videoMessage());videoInfo=timing;contents.addArrangedSubview(timing);timing.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
             row("Frame rate",pop(AmigaGameConfiguration.frameRateTitles,AmigaGameConfiguration.frameRates.firstIndex(of:config.fpsLimit) ?? 0,#selector(fpsChanged(_:))))
             row("Show FPS counter",toggle(config.fpsVisible,#selector(fpsCounterChanged(_:))))
@@ -96,7 +96,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Smooth Motion (experimental)",toggle(config.motionEnabled,#selector(motionChanged(_:))))
             row("4:3 aspect ratio",toggle(config.aspect43,#selector(aspectChanged(_:))))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
-            note("Frame rate requests Metal presentation only; the display may select a nearby rate. NTSC changes chipset timing and may change game speed. Smooth Motion may add one field of visual delay.")
+            note("Enhanced keeps PAL game/Paula timing and reconstructs display frames at 60 Hz. Force uses experimental NTSC chipset timing. Smooth Motion is optional; the display may select a nearby rate.")
         case 2:
             row("Master volume",slider(config.volume,#selector(volumeChanged(_:))))
             row("Mute",toggle(config.muted,#selector(muteChanged(_:))))
@@ -112,7 +112,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func tabChanged(_ s:NSSegmentedControl){page=s.selectedSegment;render()}
     @objc private func engineChanged(_ s:NSPopUpButton){config.engine=s.indexOfSelectedItem==0 ? .hybrid:.musashi;update()}
     @objc private func diagnosticsChanged(_ s:NSButton){config.showDiagnostics=s.state == .on;update()}
-    @objc private func videoChanged(_ s:NSPopUpButton){config.videoStandard=AmigaVideoStandard.allCases[s.indexOfSelectedItem];update()}
+    @objc private func videoChanged(_ s:NSPopUpButton){config.selectVideo(AmigaVideoStandard.allCases[s.indexOfSelectedItem]);update();render()}
     @objc private func fpsChanged(_ s:NSPopUpButton){config.presentationFPS=AmigaGameConfiguration.frameRates[s.indexOfSelectedItem];update()}
     @objc private func fpsCounterChanged(_ s:NSButton){config.showFPS=s.state == .on;update()}
     @objc private func pictureChanged(_ s:NSPopUpButton){config.displayMode=s.indexOfSelectedItem;update()}
@@ -159,6 +159,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.engineMessage().contains("Next launch: Musashi"))
         tab(1);choose(#selector(videoChanged(_:)),1);choose(#selector(fpsChanged(_:)),3);toggle(#selector(fpsCounterChanged(_:)),true)
         precondition(state.video == .ntsc && state.fpsLimit==90 && state.fpsVisible && panel.videoMessage().contains("Restart to apply"))
+        choose(#selector(videoChanged(_:)),2);precondition(state.video == .enhanced && state.videoStandard == .pal && state.motionEnabled)
+        choose(#selector(videoChanged(_:)),1)
         choose(#selector(pictureChanged(_:)),1);slide(#selector(intensityChanged(_:)),0.65)
         toggle(#selector(aspectChanged(_:)),true)
         toggle(#selector(softChanged(_:)),true);toggle(#selector(motionChanged(_:)),true)
@@ -170,7 +172,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(abs(state.volume-0.42)<0.001 && state.muted)
         tab(3);choose(#selector(backendChanged(_:)),1);toggle(#selector(swapChanged(_:)),true);choose(#selector(fireChanged(_:)),4)
         precondition(state.classicHID && state.swapPorts && state.fireButton==4)
-        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==16)
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==18)
         panel.window?.close()
         precondition(closes==1)
         print("PASS: AppKit configuration four pages, target/action bindings, live changes, deferred engine, defaults and close")

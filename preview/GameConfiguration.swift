@@ -26,12 +26,14 @@ enum AmigaCPUEngine: String, Codable, CaseIterable {
     }
 }
 enum AmigaVideoStandard:String,Codable,CaseIterable {
-    case pal,ntsc
-    var title:String {self == .pal ? "PAL — Original":"NTSC Force — Experimental"}
-    var shortName:String {self == .pal ? "PAL":"NTSC EXP"}
-    var nominalHz:Int {self == .pal ? 50:60}
-    var cpuHz:Double {self == .pal ? 7093790:7159090}
-    var frameCycles:Double {self == .pal ? 141648:119210}
+    case pal,ntsc,enhanced
+    var title:String {
+        switch self{case .pal:return "PAL — Original";case .ntsc:return "NTSC Force — Experimental";case .enhanced:return "NTSC Enhanced — PAL-accurate 60 Hz"}
+    }
+    var shortName:String {self == .ntsc ? "NTSC EXP":self == .enhanced ? "PAL CORE / 60":"PAL"}
+    var nominalHz:Int {self == .ntsc ? 60:50}
+    var cpuHz:Double {self == .ntsc ? 7159090:7093790}
+    var frameCycles:Double {self == .ntsc ? 119210:141648}
     var interval:Double {frameCycles/cpuHz}
 }
 enum ConfigurationError:Error {case conflictingEngines,unknownEngine,unavailableEngine,conflictingTiming,invalidFPS}
@@ -78,19 +80,25 @@ struct AmigaGameConfiguration: Codable, Equatable {
     var softPicture:Bool?
     var smoothMotion:Bool?
     var videoStandard:AmigaVideoStandard?
+    var enhancedNTSC:Bool?
     var presentationFPS:Int?
     var showFPS:Bool?
     static let frameRates=[0,50,60,90,120]
     static let frameRateTitles=["Auto — Display Refresh","50 FPS","60 FPS","90 FPS","120 FPS"]
-    var video:AmigaVideoStandard {videoStandard ?? .pal}
+    var video:AmigaVideoStandard {enhancedNTSC==true ? .enhanced:(videoStandard ?? .pal)}
+    mutating func selectVideo(_ mode:AmigaVideoStandard){
+        videoStandard=mode == .ntsc ? .ntsc:.pal
+        enhancedNTSC=mode == .enhanced ? true:nil
+    }
     var fpsLimit:Int {Self.frameRates.contains(presentationFPS ?? 0) ? (presentationFPS ?? 0):0}
     var fpsVisible:Bool {showFPS ?? false}
-    func preferredFPS(screenMaximum:Int)->Int {
+    func preferredFPS(screenMaximum:Int,activeVideo:AmigaVideoStandard?=nil)->Int {
         let maximum=screenMaximum>0 ? screenMaximum:60
-        return fpsLimit==0 ? maximum:min(maximum,fpsLimit)
+        return fpsLimit==0 ? min(maximum,(activeVideo ?? video) == .enhanced ? 60:maximum):min(maximum,fpsLimit)
     }
     var softEnabled:Bool {softPicture ?? false}
-    var motionEnabled:Bool {smoothMotion ?? false}
+    var motionEnabled:Bool {motionEnabled(for:video)}
+    func motionEnabled(for standard:AmigaVideoStandard)->Bool {smoothMotion ?? (standard == .enhanced)}
     mutating func normalize() {
         displayMode=min(3,max(0,displayMode))
         intensity=intensity.isFinite ? min(1,max(0,intensity)):1
@@ -136,6 +144,16 @@ struct AmigaGameConfiguration: Codable, Equatable {
         precondition(Self().preferredFPS(screenMaximum:120)==120 && Self().preferredFPS(screenMaximum:0)==60)
         precondition(q.preferredFPS(screenMaximum:60)==60 && q.preferredFPS(screenMaximum:120)==90)
         var invalid=Self();invalid.presentationFPS=77;invalid.normalize();precondition(invalid.fpsLimit==0)
+        var enhanced=Self();enhanced.selectVideo(.enhanced)
+        precondition(enhanced.video == .enhanced && enhanced.videoStandard == .pal)
+        precondition(enhanced.video.cpuHz==AmigaVideoStandard.pal.cpuHz && enhanced.video.frameCycles==AmigaVideoStandard.pal.frameCycles && enhanced.video.nominalHz==50)
+        precondition(enhanced.motionEnabled && enhanced.preferredFPS(screenMaximum:120)==60)
+        enhanced.save(d);let recovered=load(d)
+        precondition(recovered.video == .enhanced && recovered.motionEnabled)
+        enhanced.smoothMotion=false;precondition(!enhanced.motionEnabled)
+        enhanced.presentationFPS=120;precondition(enhanced.preferredFPS(screenMaximum:120)==120)
+        enhanced.selectVideo(.ntsc);precondition(enhanced.video == .ntsc && enhanced.enhancedNTSC==nil)
+        AmigaPresentationTimeline.selfTest()
         AmigaFPSMeter.selfTest()
         print("PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy")
     }
