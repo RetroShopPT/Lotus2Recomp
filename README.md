@@ -481,3 +481,32 @@ frame 3128, valid 2008, presented 392, errors/drops zero. Final build
 also passes the separate v1/v2 migration tests. Physical GPA and
 DaemonBite tests remain pending. CPU/chipset unchanged from 0.18;
 no new performance measurement or independent CPU claim.
+
+## Interactive Preview 0.21 Hybrid — macOS presentation
+
+Original multi-resolution AppIcon (vector-generated sports car,
+perspective road, Copper-style sunset) and navy/cyan/magenta demoscene
+chrome for the game, configuration and controller mapping panels.
+Game pixels, Metal CRT renderer, CPU, timing and PCM are unchanged.
+About identifies the active engine, version, project and independent
+research status. The controller UI uses Hold, Timed Hold, Toggle and
+Classic AutoFire; old serialized keys remain compatible. LLAPI inspired
+the cadence only, not a transport used by the Mac.
+
+The application checks the fixed public HTTPS source-version feed
+updates/stable.json on launch, at most daily after successful checks.
+The menu permits opt-out and manual checks. Numeric version comparison,
+schema/channel validation, bounded parsing, network timeouts and
+fail-closed handling are included. A newer version is indicated in
+the menu; manual checks can open the project for release notes.
+This is source-version notification, not automatic binary installation.
+No private game data, credentials, executable assets or user profile
+data are sent by the check. A trusted private binary delivery channel
+and signing/rollback policy are required before enabling installation.
+Shared theme and update helper: AmigaRecompKit 6d15ba3c273d8262568e82491c6bf971361a60fb.
+
+Host tests pass, including profile compatibility, update parser,
+configuration/editor, HID, Metal CRT and offline PCM. Both scripted
+GUI driving regressions reach frame 3128, valid 2008, presented 392,
+errors and PCM drops zero. Icon bundle is ad-hoc signed and verified.
+No new CPU benchmark or physical controller certification.

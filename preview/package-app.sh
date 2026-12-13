@@ -11,5 +11,11 @@ minos=$(vtool -show-build "$binary" | awk '/minos/{print $2;exit}')
 test -n "$minos"
 /usr/bin/plutil -replace LSMinimumSystemVersion -string "$minos" "$app/Contents/Info.plist"
 /usr/bin/plutil -lint "$app/Contents/Info.plist"
+# Build original vector artwork as a multi-resolution AppIcon.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+/usr/bin/swift "$src/MakeAppIcon.swift" "$tmp/AppIcon.iconset"
+/usr/bin/iconutil -c icns "$tmp/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
+/usr/bin/plutil -replace CFBundleIconFile -string AppIcon "$app/Contents/Info.plist" 2>/dev/null || /usr/bin/plutil -insert CFBundleIconFile -string AppIcon "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

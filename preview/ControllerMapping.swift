@@ -9,9 +9,11 @@ enum AmigaInputAction:Int,CaseIterable {
     var title:String {["Left","Right","Up","Down","Fire"][rawValue]}
 }
 enum AmigaButtonMode:String,Codable,CaseIterable {
-    case normal,hold,toggle,llapiHold
+    case normal,hold,toggle
+    // Serialized value retained for v0.20 compatibility.
+    case classicHold = "llapiHold"
     var title:String {
-        switch self{case .hold:return "Timed Hold";case .llapiHold:return "LLAPI Hold";default:return rawValue.capitalized}
+        switch self{case .hold:return "Timed Hold";case .classicHold:return "Hold";default:return rawValue.capitalized}
     }
 }
 struct AmigaControllerSample:Equatable {
@@ -58,11 +60,15 @@ struct AmigaInputBinding:Codable,Equatable {
     var autoFireHz:Int=0
     var holdMs:Int=250
     // Optional keys preserve decoding of all v0.19 profiles.
-    var llapiCadence:Bool?
+    var classicCadence:Bool?
+    private enum CodingKeys:String,CodingKey {
+        case sources,mode,autoFireHz,holdMs
+        case classicCadence = "llapiCadence"
+    }
     mutating func normalize(){
         sources=Array(Set(sources.filter{(0...68).contains($0)})).sorted()
         autoFireHz=min(25,max(0,autoFireHz))
-        if llapiCadence==true{autoFireHz=0}
+        if classicCadence==true{autoFireHz=0}
         holdMs=min(5000,max(20,holdMs))
     }
 }
@@ -158,7 +164,7 @@ struct AmigaControllerRuntime {
             }
             let active:Bool
             switch b.mode{
-            case .normal,.llapiHold:active=down
+            case .normal,.classicHold:active=down
             case .hold:active=down || frame<s.holdUntil
             case .toggle:active=s.toggled
             }
@@ -169,7 +175,7 @@ struct AmigaControllerRuntime {
             // Behavioral adaptation of the LLAPI three-on/three-off frame cadence.
             // Independent bindings OR together, preserving separate manual fire.
             let elapsed=frame &- s.phaseStart
-            let on=active && (b.llapiCadence==true ? elapsed%6<3 : (hz==0 || ((elapsed%50)*UInt64(hz))%50<25))
+            let on=active && (b.classicCadence==true ? elapsed%6<3 : (hz==0 || ((elapsed%50)*UInt64(hz))%50<25))
             if on{flags |= 1<<UInt32(i%5)}
             s.pressed=down;s.active=active;states[i]=s
         }
@@ -227,7 +233,7 @@ struct AmigaControllerRuntime {
         precondition(gpa.blissBoxPort==1 && gp(0,4).blissBoxPort==4 && sample.blissBoxPort==nil)
         precondition(AmigaControllerProfile.defaults(for:gpa,hidFire:0).bindings[4].sources==[1,2,3,4])
         var ll=AmigaControllerProfile.defaults(for:gpa,hidFire:1)
-        ll.bindings[9].sources=[2];ll.bindings[9].mode = .llapiHold;ll.bindings[9].llapiCadence=true
+        ll.bindings[9].sources=[2];ll.bindings[9].mode = .classicHold;ll.bindings[9].classicCadence=true
         var a=Self(),b=Self()
         _=a.output(gp(0),profile:ll,frame:0);_=b.output(gp(0,2),profile:ll,frame:0)
         let sequence=(1...12).map{a.output(gp(2),profile:ll,frame:UInt64($0)) != 0}
@@ -249,7 +255,14 @@ struct AmigaControllerRuntime {
         precondition(a.output(gp(0),profile:ll,frame:30)==0)
         // Explicitly check old JSON without any new optional keys.
         let legacy=try! JSONDecoder().decode(AmigaInputBinding.self,from:Data("{\"sources\":[2],\"mode\":\"hold\",\"autoFireHz\":10,\"holdMs\":100}".utf8))
-        precondition(legacy.mode == .hold && legacy.llapiCadence==nil)
+        precondition(legacy.mode == .hold && legacy.classicCadence==nil)
+        let from020=try! JSONDecoder().decode(AmigaInputBinding.self,from:Data(#"{"sources":[2],"mode":"llapiHold","autoFireHz":0,"holdMs":250,"llapiCadence":true}"#.utf8))
+        precondition(from020.mode == .classicHold && from020.classicCadence==true)
+        let encoded=try! JSONEncoder().encode(from020)
+        let oldKeys=try! JSONSerialization.jsonObject(with:encoded) as! [String:Any]
+        precondition(oldKeys["mode"] as? String=="llapiHold" && oldKeys["llapiCadence"] as? Bool==true)
+        precondition(AmigaButtonMode.classicHold.title=="Hold")
+        print("PASS: Classic AutoFire naming, v0.20 serialized keys preserved")
         print("PASS: LLAPI 3/3 cadence, manual override, independent ports, toggle reset, GPA USB IDs and adapter-owned turbo")
         var capture=AmigaInputCapture()
         precondition(capture.next([1])==nil && capture.next([])==nil)

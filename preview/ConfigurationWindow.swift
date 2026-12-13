@@ -20,13 +20,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:620,height:460),
                           styleMask:[.titled,.closable,.utilityWindow],backing:.buffered,defer:false)
         panel.title=title+" — Configuration";panel.isReleasedWhenClosed=false
-        super.init(window:panel);panel.delegate=self
+        super.init(window:panel);panel.delegate=self;AmigaDemosceneTheme.apply(panel)
         let root=NSView()
         let heading=NSTextField(labelWithString:"AMIGA RECOMP KIT")
-        heading.font=NSFont.monospacedSystemFont(ofSize:13,weight:.semibold)
-        heading.textColor = .secondaryLabelColor
+        AmigaDemosceneTheme.eyebrow(heading)
         let subtitle=NSTextField(labelWithString:"Configuration")
-        subtitle.font=NSFont.systemFont(ofSize:27,weight:.semibold)
+        AmigaDemosceneTheme.heading(subtitle,size:27)
         let tabs=NSSegmentedControl(labels:["Game","Display","Sound","Controls"],trackingMode:.selectOne,target:self,action:#selector(tabChanged(_:)))
         tabs.selectedSegment=0
         contents.orientation = .vertical;contents.alignment = .leading;contents.spacing=15

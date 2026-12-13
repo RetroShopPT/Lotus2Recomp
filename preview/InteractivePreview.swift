@@ -48,7 +48,7 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.20 Hybrid"
+    static let version="0.21 Hybrid"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -85,6 +85,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var busy=false,paused=false,ready=false,closing=false
     private var status=LotusPreviewStatus()
     private var draws=0,renderErrors=0
+    private var updateMenu:NSMenuItem?,autoUpdateMenu:NSMenuItem?,updateInFlight=false
+    private let updateURL=URL(string:"https://raw.githubusercontent.com/RetroShopPT/Lotus2Recomp/main/updates/stable.json")!
+    private let sourceURL=URL(string:"https://github.com/RetroShopPT/Lotus2Recomp")!
+    private var autoUpdateEnabled:Bool{defaults.object(forKey:"CheckSourceUpdates") as? Bool ?? true}
     init(presenter:Presenter,path:String?,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,defaults:UserDefaults){
         self.presenter=presenter;initialPath=path;self.smoke=smoke;self.audioSmoke=audioSmoke;self.raceSmoke=raceSmoke
         self.configuration=configuration;self.activeEngine=activeEngine;self.defaults=defaults
@@ -93,13 +97,18 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     func applicationDidFinishLaunching(_ notification:Notification) {
         let root=NSView()
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:960,height:680),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
-        window.title="Ultimate Lotus 2 — Interactive Preview \(PreviewBuild.version)"
+        window.title="Ultimate Lotus 2 for Mac — \(PreviewBuild.version)"
+        AmigaDemosceneTheme.apply(window)
         window.minSize=NSSize(width:840,height:440);window.center();window.delegate=self
-        let header=NSTextField(labelWithString:"ULTIMATE LOTUS 2   /   INTERACTIVE PREVIEW \(PreviewBuild.version.uppercased())")
-        header.font=NSFont.monospacedSystemFont(ofSize:14,weight:.semibold)
+        let header=NSTextField(labelWithString:"ULTIMATE LOTUS 2  //  MAC")
+        AmigaDemosceneTheme.heading(header,size:26)
+        let stripe=AmigaDemosceneTheme.rule()
+        let buildLabel=NSTextField(labelWithString:"AMIGA RECOMP KIT   /   \(PreviewBuild.version.uppercased())   /   ARM64 • METAL")
+        AmigaDemosceneTheme.eyebrow(buildLabel)
         statusLabel=NSTextField(labelWithString:"A carregar o motor de investigação…")
         statusLabel.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
         statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.textColor=AmigaDemosceneTheme.cyan
         let help=NSTextField(labelWithString:"Setas / WASD • Espaço / Enter = Fire • Esc = Pausa • ⌘, = Configuração • Gamepad: D-pad / stick + A")
         help.font=NSFont.systemFont(ofSize:12);help.textColor = .secondaryLabelColor
         game=GameView(frame:.zero,device:presenter.device)
@@ -117,16 +126,22 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let toolbar=NSStackView(views:[settingsButton,fullScreen,pause,engine,picture])
         toolbar.orientation = .horizontal;toolbar.alignment = .centerY;toolbar.spacing=8
         toolbar.distribution = .fill
-        for v in [header,toolbar,game,statusLabel!,help] as [NSView] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
+        for v in [header,buildLabel,stripe,toolbar,game,statusLabel!,help] as [NSView] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
         NSLayoutConstraint.activate([
             header.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:20),header.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-20),header.topAnchor.constraint(equalTo:root.topAnchor,constant:16),
-            toolbar.leadingAnchor.constraint(equalTo:header.leadingAnchor),toolbar.trailingAnchor.constraint(lessThanOrEqualTo:header.trailingAnchor),toolbar.topAnchor.constraint(equalTo:header.bottomAnchor,constant:10),
+            toolbar.leadingAnchor.constraint(equalTo:header.leadingAnchor),toolbar.trailingAnchor.constraint(lessThanOrEqualTo:header.trailingAnchor),buildLabel.leadingAnchor.constraint(equalTo:header.leadingAnchor),buildLabel.trailingAnchor.constraint(equalTo:header.trailingAnchor),buildLabel.topAnchor.constraint(equalTo:header.bottomAnchor,constant:4),
+            stripe.leadingAnchor.constraint(equalTo:header.leadingAnchor),stripe.trailingAnchor.constraint(equalTo:header.trailingAnchor),stripe.topAnchor.constraint(equalTo:buildLabel.bottomAnchor,constant:9),
+            toolbar.topAnchor.constraint(equalTo:stripe.bottomAnchor,constant:10),
             game.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:16),game.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-16),game.topAnchor.constraint(equalTo:toolbar.bottomAnchor,constant:10),
             statusLabel.leadingAnchor.constraint(equalTo:header.leadingAnchor),statusLabel.trailingAnchor.constraint(equalTo:header.trailingAnchor),statusLabel.topAnchor.constraint(equalTo:game.bottomAnchor,constant:12),
             help.leadingAnchor.constraint(equalTo:header.leadingAnchor),help.trailingAnchor.constraint(equalTo:header.trailingAnchor),help.topAnchor.constraint(equalTo:statusLabel.bottomAnchor,constant:8),help.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-14)
         ])
         installMenu()
         window.contentView=root
+        if !smoke && !audioSmoke && PreviewBuild.hybridAvailable &&
+            AmigaUpdateCheck.shouldCheck(enabled:autoUpdateEnabled,last:defaults.double(forKey:"LastSourceUpdateCheck"),now:Date().timeIntervalSince1970){
+            checkUpdates(manual:false)
+        }
         applyConfiguration(configuration,persist:false)
         window.makeKeyAndOrderFront(nil);window.makeFirstResponder(game)
         NSApp.activate(ignoringOtherApps:true)
@@ -144,6 +159,15 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let main=NSMenu()
         let appItem=NSMenuItem();main.addItem(appItem)
         let menu=NSMenu(title:"Ultimate Lotus 2");appItem.submenu=menu
+        let about=NSMenuItem(title:"About Ultimate Lotus 2",action:#selector(showAbout),keyEquivalent:"")
+        about.target=self;menu.addItem(about)
+        if PreviewBuild.hybridAvailable{
+            let check=NSMenuItem(title:"Check for Updates…",action:#selector(checkForUpdates),keyEquivalent:"")
+            check.target=self;menu.addItem(check);updateMenu=check
+            let auto=NSMenuItem(title:"Automatically Check for Updates",action:#selector(toggleUpdateChecks),keyEquivalent:"")
+            auto.target=self;auto.state=autoUpdateEnabled ? .on:.off;menu.addItem(auto);autoUpdateMenu=auto
+        }
+        menu.addItem(.separator())
         let item=NSMenuItem(title:"Configuration…",action:#selector(showConfiguration),keyEquivalent:",")
         item.target=self;menu.addItem(item)
         menu.addItem(.separator());menu.addItem(withTitle:"Quit Ultimate Lotus 2",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
@@ -151,6 +175,38 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let full=NSMenuItem(title:"Toggle Full Screen",action:#selector(toggleFullScreen),keyEquivalent:"f")
         full.keyEquivalentModifierMask=[.command,.control];full.target=self;view.addItem(full)
         NSApp.mainMenu=main
+    }
+    @objc private func showAbout(){
+        let credits=NSAttributedString(string:"Ultimate Lotus 2 for Mac\nAmigaRecompKit • ARM64 / Metal / Paula\nActive engine: "+activeEngine.title+"\n\nRetrobyte / Ultimate MiSTer\nIndependent research port. Original Amiga game data is not included.\nMusashi compatibility remains available.\n\nSource: github.com/RetroShopPT/Lotus2Recomp",attributes:[.font:NSFont.monospacedSystemFont(ofSize:11,weight:.regular)])
+        NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"Ultimate Lotus 2 for Mac",.applicationVersion:PreviewBuild.version,.version:"Research preview",.credits:credits])
+    }
+    @objc private func toggleUpdateChecks(){
+        let enabled = !autoUpdateEnabled
+        defaults.set(enabled,forKey:"CheckSourceUpdates");autoUpdateMenu?.state=enabled ? .on:.off
+        if enabled{checkUpdates(manual:false)}
+    }
+    @objc private func checkForUpdates(){checkUpdates(manual:true)}
+    private func checkUpdates(manual:Bool){
+        guard !updateInFlight,PreviewBuild.hybridAvailable else{return}
+        updateInFlight=true;updateMenu?.title="Checking for Updates…"
+        AmigaUpdateCheck.fetch(from:updateURL){[weak self] feed in
+            DispatchQueue.main.async{
+                guard let self=self,!self.closing else{return}
+                self.updateInFlight=false;self.updateMenu?.title="Check for Updates…"
+                if feed != nil{self.defaults.set(Date().timeIntervalSince1970,forKey:"LastSourceUpdateCheck")}
+                let current=AmigaUpdateVersion(String(PreviewBuild.version.split(separator:" ").first ?? "0.0"))
+                let available=feed.flatMap{AmigaUpdateVersion($0.version)}
+                let newer=available.map{v in current.map{$0<v} ?? false} ?? false
+                if newer,let f=feed{self.updateMenu?.title="Update Available — "+f.version}
+                guard manual,let w=self.window else{return}
+                let alert=NSAlert()
+                alert.messageText=feed==nil ? "Unable to check for updates":newer ? "Source version "+(feed?.version ?? "")+" is available":"You're up to date"
+                alert.informativeText=feed==nil ? "The version feed could not be verified. No changes were made.":newer ? (feed?.notes ?? "")+"\n\nOpen the GitHub project for release notes. The private game build is installed separately.":"The published source version matches or precedes this build. No binary is downloaded or installed automatically."
+                alert.addButton(withTitle:"OK")
+                if newer{alert.addButton(withTitle:"Open GitHub")}
+                alert.beginSheetModal(for:w){response in if response == .alertSecondButtonReturn{NSWorkspace.shared.open(self.sourceURL)}}
+            }
+        }
     }
     private func applyConfiguration(_ value:AmigaGameConfiguration,persist:Bool=true){
         var value=value;value.normalize();configuration=value
@@ -412,6 +468,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     static func main() {
         let args=CommandLine.arguments
         do {
+            if args.contains("--update-test"){AmigaUpdateCheck.selfTest();exit(0)}
             if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
             if args.contains("--input-test"){Controls.selfTest();AmigaControllerRuntime.selfTest();AmigaControllerMappingWindow.selfTest();exit(0)}
             if args.contains("--audio-test"){try HostPCMOutput.selfTest();exit(0)}

@@ -21,9 +21,9 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
         draft=profiles;self.hidFire=hidFire;self.sampler=sampler;self.saved=saved;self.diagnose=diagnose;self.closed=closed
         let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:940,height:555),styleMask:[.titled,.closable,.utilityWindow],backing:.buffered,defer:false)
         panel.title="AmigaRecompKit — Controller Mapping";panel.isReleasedWhenClosed=false
-        super.init(window:panel);panel.delegate=self
+        super.init(window:panel);panel.delegate=self;AmigaDemosceneTheme.apply(panel)
         let title=NSTextField(labelWithString:"Define Joystick Buttons")
-        title.font=NSFont.systemFont(ofSize:24,weight:.semibold)
+        AmigaDemosceneTheme.heading(title)
         devices.target=self;devices.action=#selector(deviceChanged(_:))
         devices.widthAnchor.constraint(greaterThanOrEqualToConstant:380).isActive=true
         let tabs=NSSegmentedControl(labels:["Primary","Alternate"],trackingMode:.selectOne,target:self,action:#selector(slotChanged(_:)));tabs.selectedSegment=0
@@ -33,7 +33,7 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
         prompt.font=NSFont.systemFont(ofSize:13,weight:.medium)
         live.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
         live.lineBreakMode = .byTruncatingTail
-        let info=NSTextField(wrappingLabelWithString:"LLAPI Hold: press to repeat, release to stop; LLAPI cadence = 3 on / 3 off frames. Toggle: tap on/off. Timed Hold: minimum on-time after a tap. Use separate manual and turbo bindings. For Bliss-Box host turbo, disable adapter turbo separately; adapter-owned mode bypasses all host macros.")
+        let info=NSTextField(wrappingLabelWithString:"Hold: press to repeat, release to stop; Classic AutoFire = 3 on / 3 off frames. Toggle: tap on/off. Timed Hold: minimum on-time after a tap. Use separate manual and turbo bindings. For Bliss-Box host turbo, disable adapter turbo separately; adapter-owned mode bypasses all host macros.")
         info.font=NSFont.systemFont(ofSize:11);info.textColor = .secondaryLabelColor
         let footer=NSStackView(views:[NSButton(title:"Reset this model",target:self,action:#selector(resetModel)),NSView(),NSButton(title:"Cancel",target:self,action:#selector(cancel)),NSButton(title:"Save",target:self,action:#selector(save))])
         footer.orientation = .horizontal
@@ -41,10 +41,11 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
         adapterControls.orientation = .horizontal;adapterControls.spacing=8
         adapterInfo.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
         adapterInfo.lineBreakMode = .byTruncatingTail
-        let root=NSStackView(views:[title,devices,adapterControls,adapterInfo,tools,rows,prompt,live,info,NSView(),footer])
+        let rule=AmigaDemosceneTheme.rule()
+        let root=NSStackView(views:[title,rule,devices,adapterControls,adapterInfo,tools,rows,prompt,live,info,NSView(),footer])
         root.orientation = .vertical;root.alignment = .leading;root.spacing=11;root.edgeInsets=NSEdgeInsets(top:20,left:22,bottom:20,right:22)
         panel.contentView=root
-        for v in [adapterControls,adapterInfo,tools,rows,prompt,live,info,footer]{v.widthAnchor.constraint(equalTo:root.widthAnchor,constant:-44).isActive=true}
+        for v in [rule,adapterControls,adapterInfo,tools,rows,prompt,live,info,footer]{v.widthAnchor.constraint(equalTo:root.widthAnchor,constant:-44).isActive=true}
         poll()
         let t=Timer(timeInterval:1.0/30,repeats:true){[weak self] _ in self?.poll()}
         RunLoop.main.add(t,forMode:.common);timer=t
@@ -89,7 +90,7 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
             let source=b.sources.isEmpty ? "Unassigned":b.sources.map{sample.label($0)}.joined(separator:" / ")
             let assign=button(source,index:i,action:#selector(assign(_:)),width:185);assign.toolTip="Press to assign a physical input";labels.append(assign)
             let mode=menu(AmigaButtonMode.allCases.map{$0.title},index:AmigaButtonMode.allCases.firstIndex(of:b.mode)!,tag:i,action:#selector(modeChanged(_:)),width:125)
-            let rate=menu(["AutoFire off"]+(1...25).map{"\($0) Hz"}+["LLAPI 3+3 frames"],index:b.llapiCadence==true ? 26:b.autoFireHz,tag:i,action:#selector(rateChanged(_:)),width:157)
+            let rate=menu(["AutoFire off"]+(1...25).map{"\($0) Hz"}+["Classic AutoFire"],index:b.classicCadence==true ? 26:b.autoFireHz,tag:i,action:#selector(rateChanged(_:)),width:157)
             let duration=menu(Self.holdChoices.map{"Hold \($0) ms"},index:Self.holdChoices.firstIndex(of:b.holdMs) ?? 2,tag:i,action:#selector(durationChanged(_:)),width:125)
             mode.isEnabled = !bypass;rate.isEnabled = !bypass;duration.isEnabled = !bypass && b.mode == .hold
             let line=NSStackView(views:[name,assign,button("Clear",index:i,action:#selector(clear(_:)),width:65),mode,rate,duration])
@@ -151,16 +152,16 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
     @objc private func clear(_ b:NSButton){edit(b.tag){$0.sources=[]};render()}
     @objc private func modeChanged(_ p:NSPopUpButton){
         guard AmigaButtonMode.allCases.indices.contains(p.indexOfSelectedItem) else{return}
-        edit(p.tag){$0.mode=AmigaButtonMode.allCases[p.indexOfSelectedItem];if $0.mode == .llapiHold{$0.llapiCadence=true;$0.autoFireHz=0}}
+        edit(p.tag){$0.mode=AmigaButtonMode.allCases[p.indexOfSelectedItem];if $0.mode == .classicHold{$0.classicCadence=true;$0.autoFireHz=0}}
         render()
     }
     @objc private func rateChanged(_ p:NSPopUpButton){
         let n=p.indexOfSelectedItem;guard (0...26).contains(n) else{return}
         edit(p.tag){b in
-            b.llapiCadence=n==26 ? true:nil
+            b.classicCadence=n==26 ? true:nil
             b.autoFireHz=n==26 ? 0:n
-            if n==26 && b.mode == .normal{b.mode = .llapiHold}
-            if n==0 && b.mode == .llapiHold{b.mode = .normal}
+            if n==26 && b.mode == .normal{b.mode = .classicHold}
+            if n==0 && b.mode == .classicHold{b.mode = .normal}
         };render()
     }
     @objc private func ownerChanged(_ button:NSButton){
