@@ -372,8 +372,119 @@ static inline unsigned n68_ccr(Native68kState *s,uint16_t op,uint64_t ext){
  s->sr=(uint16_t)((s->sr&~31u)|(v&31u));s->pc+=2+2*ew;
  return 12+n68_src_cost(m,r,16);
 }
+/* MOVEM stages a bounded ordered write list. Guard every transfer before
+ * fetching operands or committing any store. On 68000 predecrement the
+ * base register value in the mask is the original, not decremented, value. */
+static inline int n68_movem_valid(uint16_t op){
+ if((op&0xfb80)!=0x4880)return 0;
+ unsigned m=(op>>3)&7,r=op&7,load=(op>>10)&1;
+ return m==2||m==5||m==6||m==(load?3:4)||(m==7&&r<=(load?3:1));
+}
+static inline uint32_t *n68_reg(Native68kState *s,unsigned r){return r<8?&s->d[r]:&s->a[r-8];}
+static inline unsigned n68_movem(Native68kState *s,uint16_t op,uint64_t ext){
+ if(!n68_movem_valid(op))return 0;
+ unsigned m=(op>>3)&7,r=op&7,load=(op>>10)&1,w=(op&64)?32:16,b=w/8;
+ unsigned ew=n68_ea_words(m,r,w,load);
+ uint32_t mask=n68_ext_part(ext,1,ew),de=n68_ext_part(ext,ew,0);
+ unsigned count=0;for(uint32_t v=mask;v;v&=v-1)count++;
+ uint32_t oldpc=s->pc,ea;
+ s->pc+=2;
+ if(m==3||m==4)ea=s->a[r];else ea=n68_plan_ea(s,m,r,w,de).addr;
+ s->pc=oldpc;
+ if(!load&&count&&!s->stores)return 0;
+ uint32_t start=m==4?ea-b*count:ea;
+ for(unsigned i=0;i<count;i++)if(!n68_allowed(s,(N68EA){start+b*i,1},w))return 0;
+ if(!n68_fetch(s,mask,1)||!n68_fetch(s,de,ew))return 0;
+ for(unsigned i=0;i<16;i++)if(mask&(1u<<i)){
+  unsigned reg=m==4?15-i:i;
+  if(m==4)ea-=b;
+  if(load){uint32_t v=s->read(s->ctx,ea,b);*n68_reg(s,reg)=w==16?n68_sign16(v):v;}
+  else{s->stores[s->store_count++]=(N68Store){ea,*n68_reg(s,reg)&n68_mask(w),b,m==4};}
+  if(m!=4)ea+=b;
+ }
+ if(m==3||m==4)s->a[r]=ea;
+ unsigned extra=m==2||m==3||m==4?0:(m==6||(m==7&&r==3))?6:(m==7&&r==1)?8:4;
+ s->pc+=4+2*ew;return (load?12:8)+extra+count*b*2;
+}
+static inline int n68_div_valid(uint16_t op){
+ unsigned m=(op>>3)&7,r=op&7;return (op&0xf0c0)==0x80c0&&m!=1&&(m<7||r<=4);
+}
+static inline unsigned n68_div(Native68kState *s,uint16_t op,uint64_t ext){
+ if(!n68_div_valid(op))return 0;
+ unsigned m=(op>>3)&7,r=op&7,d=(op>>9)&7,sign=(op>>8)&1,ew=n68_ea_words(m,r,16,1);
+ N68EA e=n68_plan_ea(s,m,r,16,(uint32_t)ext);
+ if(!n68_allowed(s,e,16)||!n68_fetch(s,(uint32_t)ext,ew))return 0;
+ uint32_t x=(m==0?s->d[r]:e.memory?s->read(s->ctx,e.addr,2):(uint32_t)ext)&0xffffu,y=s->d[d];
+ /* Zero divide invokes the original exception path (no staged state commit).
+  * This pinned interpreter has fixed DIV cycle tables, not hardware timing. */
+ if(!x)return 0;
+ if(sign&&y==0x80000000u&&x==0xffffu){s->d[d]=0;s->sr=(uint16_t)((s->sr&~15u)|4u);}
+ else if(sign){
+  int64_t v=(int64_t)(int32_t)y,divisor=(int64_t)(int32_t)n68_sign16(x);
+  int64_t q=v/divisor,rem=v%divisor;
+  if(q<-32768||q>32767)s->sr|=2u;
+  else{s->d[d]=((uint32_t)rem<<16)|((uint32_t)q&0xffffu);s->sr=(uint16_t)((s->sr&~15u)|n68_nz((uint32_t)q&0xffffu,16));}
+ }else{
+  uint32_t q=y/x,rem=y%x;
+  if(q>65535)s->sr|=2u;
+  else{s->d[d]=(rem<<16)|q;s->sr=(uint16_t)((s->sr&~15u)|n68_nz(q,16));}
+ }
+ s->pc+=2+2*ew;return (sign?158:140)+n68_src_cost(m,r,16);
+}
+static inline int n68_exg_valid(uint16_t op){unsigned k=op&0xf1f8;return k==0xc140||k==0xc148||k==0xc188;}
+static inline unsigned n68_exg(Native68kState *s,uint16_t op,uint64_t ext){
+ (void)ext;
+ unsigned k=op&0xf1f8,d=(op>>9)&7,r=op&7;
+ uint32_t *a=k==0xc148?&s->a[d]:&s->d[d],*b=k==0xc140?&s->d[r]:&s->a[r];
+ uint32_t t=*a;*a=*b;*b=t;s->pc+=2;return 6;
+}
+static inline int n68_cmpm_valid(uint16_t op){return (op&0xf138)==0xb108&&((op>>6)&3)!=3;}
+static inline unsigned n68_cmpm(Native68kState *s,uint16_t op,uint64_t ext){
+ (void)ext;unsigned w=8u<<((op>>6)&3),src=op&7,dst=(op>>9)&7;
+ N68EA a=n68_plan_ea(s,3,src,w,0),b=n68_plan_ea(s,3,dst,w,0);
+ if(!n68_allowed(s,a,w)||!n68_allowed(s,b,w))return 0;
+ uint32_t v=s->read(s->ctx,a.addr,w/8),u=s->read(s->ctx,b.addr,w/8);
+ (void)n68_alu_value(s,u,v,w,N68_CMP);s->pc+=2;return w==32?20:12;
+}
+static inline int n68_scc_valid(uint16_t op){
+ unsigned m=(op>>3)&7,r=op&7;return (op&0xf0c0)==0x50c0&&m!=1&&(m<7||r<=1);
+}
+static inline unsigned n68_scc(Native68kState *s,uint16_t op,uint64_t ext){
+ unsigned m=(op>>3)&7,r=op&7,ew=n68_ea_words(m,r,8,0);
+ N68EA e=n68_plan_ea(s,m,r,8,(uint32_t)ext);
+ if(!n68_allowed(s,e,8)||!n68_fetch(s,(uint32_t)ext,ew))return 0;
+ unsigned v=n68_condition(s->sr,(op>>8)&15)?255:0;
+ if(m==0)s->d[r]=(s->d[r]&~255u)|v;
+ else{s->store_addr=e.addr;s->store_size=1;s->store_value=v;}
+ s->pc+=2+2*ew;return m==0?(v?6:4):8+n68_src_cost(m,r,8);
+}
+/* RTE only for the pinned 68000 normal supervisor frame. A return to user
+ * mode, trace or newly unmasked IRQ needs the original exception machinery. */
+static inline unsigned n68_rte(Native68kState *s,uint16_t op,uint64_t ext){
+ (void)op;(void)ext;uint32_t sp=s->a[7];
+ if(!(s->sr&0x2000)||!n68_allowed(s,(N68EA){sp,1},16)||!n68_allowed(s,(N68EA){sp+2,1},32))return 0;
+ unsigned sr=s->read(s->ctx,sp,2)&0xa71fu;
+ if(!(sr&0x2000)||(sr&0x8000)||s->irq>((sr>>8)&7))return 0;
+ uint32_t pc=s->read(s->ctx,sp+2,4);
+ if(!n68_allowed(s,(N68EA){pc,1},16))return 0;
+ s->a[7]=sp+6;s->pc=pc;s->sr=(uint16_t)sr;return 20;
+}
+static inline int n68_an_alu_valid(uint16_t op){
+ unsigned top=op>>12,mode=(op>>6)&7;
+ return (top==9||top==11||top==13)&&(mode==1||mode==2)&&(op&0x38)==8;
+}
+static inline unsigned n68_an_alu(Native68kState *s,uint16_t op,uint64_t ext){
+ (void)ext;unsigned top=op>>12,w=8u<<((op>>6)&3),d=(op>>9)&7,r=op&7;
+ unsigned k=top==9?N68_SUB:top==11?N68_CMP:N68_ADD;
+ uint32_t v=n68_alu_value(s,s->d[d],s->a[r],w,k);
+ if(k!=N68_CMP)s->d[d]=(s->d[d]&~n68_mask(w))|v;
+ s->pc+=2;return w==32?6:4;
+}
 static inline unsigned n68_extension_count(uint16_t op,unsigned kind){
  unsigned m=(op>>3)&7,r=op&7,mode=(op>>6)&7,top=op>>12;
+ if(kind==N68_MOVEM)return 1+n68_ea_words(m,r,(op&64)?32:16,(op>>10)&1);
+ if(kind==N68_DIV)return n68_ea_words(m,r,16,1);
+ if(kind==N68_SCC)return n68_ea_words(m,r,8,0);
  if(kind==N68_MUL)return n68_ea_words(m,r,16,1);
  if(kind==N68_MEM_SHIFT)return n68_ea_words(m,r,16,0);
  if(kind==N68_CCR)return op==0x003c||op==0x023c||op==0x0a3c?1:n68_ea_words(m,r,16,1);

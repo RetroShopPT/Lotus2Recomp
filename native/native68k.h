@@ -6,10 +6,12 @@
  * CPU scheduling here. Each generated site is guarded by PC and words.
  * SR bits X,N,Z,V,C = 4,3,2,1,0. All arithmetic is unsigned, width masked.
  */
+typedef struct {uint32_t addr,value;unsigned size,pd;} N68Store;
 typedef struct {
  uint32_t d[8],pc; uint16_t sr;
  uint32_t a[8],store_addr,store_value;
  unsigned store_size,store_pd;
+ N68Store *stores; unsigned store_count,irq;
  void *ctx;
  int (*allow)(void *,uint32_t,unsigned);
  uint32_t (*read)(void *,uint32_t,unsigned);
@@ -17,7 +19,7 @@ typedef struct {
 } Native68kState;
 typedef unsigned (*Native68kFn)(Native68kState *);
 enum { N68_NONE,N68_MOVEQ,N68_DBRA,N68_TST,N68_QUICK,
- N68_MOVE,N68_UNARY,N68_ALU,N68_SHIFT,N68_BRANCH,N68_TRANSFER,N68_ADDRESS,N68_EA_ALU,N68_IMMEDIATE,N68_MEM_UNARY,N68_EXTEND,N68_NEGX,N68_NOP,N68_CONTROL,N68_BIT,N68_MUL,N68_MEM_SHIFT,N68_CCR,N68_KIND_COUNT };
+ N68_MOVE,N68_UNARY,N68_ALU,N68_SHIFT,N68_BRANCH,N68_TRANSFER,N68_ADDRESS,N68_EA_ALU,N68_IMMEDIATE,N68_MEM_UNARY,N68_EXTEND,N68_NEGX,N68_NOP,N68_CONTROL,N68_BIT,N68_MUL,N68_MEM_SHIFT,N68_CCR,N68_MOVEM,N68_DIV,N68_EXG,N68_CMPM,N68_SCC,N68_RTE,N68_AN_ALU,N68_KIND_COUNT };
 enum { N68_CLR,N68_NEG,N68_NOT,N68_SWAP,N68_EXTW,N68_EXTL };
 enum { N68_OR,N68_SUB,N68_CMP,N68_AND,N68_ADD,N68_EOR };
 static inline int n68_move_valid(uint16_t op);
@@ -31,9 +33,22 @@ static inline int n68_bit_valid(uint16_t op);
 static inline int n68_mul_valid(uint16_t op);
 static inline int n68_mem_shift_valid(uint16_t op);
 static inline int n68_ccr_valid(uint16_t op);
+static inline int n68_movem_valid(uint16_t op);
+static inline int n68_div_valid(uint16_t op);
+static inline int n68_exg_valid(uint16_t op);
+static inline int n68_cmpm_valid(uint16_t op);
+static inline int n68_scc_valid(uint16_t op);
+static inline int n68_an_alu_valid(uint16_t op);
 static inline unsigned n68_extension_count(uint16_t op,unsigned kind);
 static inline unsigned n68_kind(uint16_t op) {
  if(op==0x4e71)return N68_NOP;
+ if(op==0x4e73)return N68_RTE;
+ if(n68_movem_valid(op))return N68_MOVEM;
+ if(n68_div_valid(op))return N68_DIV;
+ if(n68_exg_valid(op))return N68_EXG;
+ if(n68_cmpm_valid(op))return N68_CMPM;
+ if(n68_scc_valid(op))return N68_SCC;
+ if(n68_an_alu_valid(op))return N68_AN_ALU;
  if(n68_control_valid(op))return N68_CONTROL;
  if(n68_bit_valid(op))return N68_BIT;
  if(n68_mul_valid(op))return N68_MUL;

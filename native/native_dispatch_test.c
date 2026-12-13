@@ -37,7 +37,7 @@ int main(void){
   m68k_write_memory_16(pc,op);
   for(unsigned k=0;k<words;k++)m68k_write_memory_16(pc+2+2*k,(uint16_t)(ext>>(16*(words-1-k))));
   for(unsigned j=0;j<300;j++){
-   Native68kState s={0};
+   N68Store stores[16];Native68kState s={0};s.stores=stores;
    s.pc=pc;s.sr=(uint16_t)(0x2000|(j&31));
    for(unsigned k=0;k<8;k++){s.d[k]=j<2*(sizeof edge/sizeof edge[0])?edge[(j+k*(j/19))%19]:next();m68k_set_reg((m68k_register_t)(M68K_REG_D0+k),s.d[k]);}
    for(unsigned k=0;k<8;k++)s.a[k]=j<38?edge[(j+k*(j/19))%19]:next();
@@ -50,12 +50,13 @@ int main(void){
     m68k_set_reg((m68k_register_t)(M68K_REG_A0+k),s.a[k]);
    }
    m68k_set_reg(M68K_REG_SR,s.sr);m68k_set_reg(M68K_REG_PC,pc);
-   unsigned expected=fn(&s);assert(expected);int actual=m68k_execute(1);
+   unsigned expected=fn(&s);if(!expected&&n68_kind(op)==N68_DIV)continue;assert(expected);int actual=m68k_execute(1);
    if(actual!=(int)expected||m68k_get_reg(NULL,M68K_REG_PC)!=s.pc||m68k_get_reg(NULL,M68K_REG_SR)!=s.sr){
     fprintf(stderr,"mismatch op=%04x pc=%08x/%08x sr=%04x/%04x cycles=%d/%u\n",op,m68k_get_reg(NULL,M68K_REG_PC),s.pc,m68k_get_reg(NULL,M68K_REG_SR),s.sr,actual,expected);return 1;
    }
    for(unsigned k=0;k<8;k++)assert(m68k_get_reg(NULL,(m68k_register_t)(M68K_REG_D0+k))==s.d[k]);
    for(unsigned k=0;k<8;k++)assert(m68k_get_reg(NULL,(m68k_register_t)(M68K_REG_A0+k))==s.a[k]);
+   for(unsigned k=0;k<s.store_count;k++){N68Store v=s.stores[k];assert(fixture_read(NULL,v.addr,v.size)==v.value);}
    if(s.store_size)assert(fixture_read(NULL,s.store_addr,s.store_size)==s.store_value);
    checked++;
   }
