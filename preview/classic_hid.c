@@ -136,6 +136,45 @@ int classic_hid_blissbox_status(unsigned index,uint8_t *out,unsigned capacity){
  if(result!=kIOReturnSuccess||length<0||length>(CFIndex)sizeof bytes)return 0;
  return classic_hid_blissbox_parse(d->vendor,d->product,bytes,(unsigned)length,out);
 }
+int classic_hid_blissbox_pressure_parse(uint32_t vendor,uint32_t product,const uint8_t *report,unsigned length,uint8_t *out){
+ int port=blissbox_port(vendor,product);
+ if(!port||!report||!out)return 0;
+ if(length==14&&report[0]==21){report++;length--;}
+ if(length!=13||report[0]!=(uint8_t)(port+3))return 0;
+ memcpy(out,report+1,12);return 1;
+}
+int classic_hid_blissbox_pressure(unsigned index,uint8_t *out,unsigned capacity){
+ if(index>=count||!out||capacity<12)return 0;
+ uint8_t status[5];
+ if(!classic_hid_blissbox_status(index,status,5)||status[2]!=4||status[0]!=121||(status[1]&1))return 0;
+ ClassicDevice *d=&devices[index];
+ uint8_t bytes[64]={0};CFIndex length=sizeof bytes;
+ IOReturn result=IOHIDDeviceGetReport(d->ref,kIOHIDReportTypeFeature,21,bytes,&length);
+ if(result!=kIOReturnSuccess||length<0||length>(CFIndex)sizeof bytes)return 0;
+ return classic_hid_blissbox_pressure_parse(d->vendor,d->product,bytes,(unsigned)length,out);
+}
+int classic_hid_blissbox_rumble_packet(uint32_t vendor,uint32_t product,const uint8_t *status,uint8_t *out,unsigned capacity){
+ int port=blissbox_port(vendor,product);
+ if(!port||!status||!out||capacity<9||status[2]!=4||status[3]!=(uint8_t)(port+3)||(status[1]&1))return 0;
+ /* Conservative set of known rumble-capable controller families.
+    Actual motor/pak availability cannot be inferred from type alone. */
+ switch(status[0]){
+ case 9:case 19:case 83:case 115:case 119:case 121:break;
+ default:return 0;
+ }
+ /* Vendor example uses finite loop count 200; use a shorter and weaker
+    pulse, never continuous mode (0xff loop count). IOKit needs report ID. */
+ const uint8_t packet[9]={0x12,0x04,0,0,2,64,40,0,0};
+ memcpy(out,packet,sizeof packet);return 1;
+}
+int classic_hid_blissbox_rumble_test(unsigned index){
+ if(index>=count)return 0;
+ uint8_t status[5],packet[9];
+ if(!classic_hid_blissbox_status(index,status,5))return 0;
+ ClassicDevice *d=&devices[index];
+ if(!classic_hid_blissbox_rumble_packet(d->vendor,d->product,status,packet,sizeof packet))return 0;
+ return IOHIDDeviceSetReport(d->ref,kIOHIDReportTypeFeature,0x12,packet,sizeof packet)==kIOReturnSuccess;
+}
 void classic_hid_fire_button(unsigned index,unsigned usage){if(index<count)devices[index].fire=usage<=64?usage:0;}
 uint32_t classic_hid_read(unsigned index){
  if(index>=count)return 0;
@@ -167,6 +206,24 @@ int classic_hid_self_test(void){
  assert(!classic_hid_blissbox_parse(0x16d0,0x0d04,raw,4,info));
  raw[2]=0xff;assert(!classic_hid_blissbox_parse(0x16d0,0x0d04,raw,5,info));
  assert(!classic_hid_blissbox_status(999,info,5));
+ uint8_t pressure[12],praw[13]={4,0,1,2,3,4,5,6,7,8,9,10,255},pframe[14]={21};
+ memcpy(pframe+1,praw,13);
+ assert(classic_hid_blissbox_pressure_parse(0x16d0,0x0d04,praw,13,pressure)&&!memcmp(pressure,praw+1,12));
+ assert(classic_hid_blissbox_pressure_parse(0x16d0,0x0d04,pframe,14,pressure)&&pressure[11]==255);
+ assert(!classic_hid_blissbox_pressure_parse(0x16d0,0x0d05,praw,13,pressure));
+ assert(!classic_hid_blissbox_pressure_parse(0x16d0,0x0d04,praw,12,pressure));
+ assert(!classic_hid_blissbox_pressure_parse(0x1234,0x0d04,praw,13,pressure));
+ assert(!classic_hid_blissbox_pressure(999,pressure,12));
+ uint8_t status[5]={121,0,4,4,86},rumble[9],expected[9]={0x12,4,0,0,2,64,40,0,0};
+ assert(classic_hid_blissbox_rumble_packet(0x16d0,0x0d04,status,rumble,9)&&!memcmp(rumble,expected,9));
+ assert(!classic_hid_blissbox_rumble_packet(0x16d0,0x0d04,status,rumble,8));
+ assert(!classic_hid_blissbox_rumble_packet(0x16d0,0x0d05,status,rumble,9));
+ assert(!classic_hid_blissbox_rumble_packet(0x1234,0x0d04,status,rumble,9));
+ status[1]=1;assert(!classic_hid_blissbox_rumble_packet(0x16d0,0x0d04,status,rumble,9));
+ status[1]=0;status[0]=27;assert(!classic_hid_blissbox_rumble_packet(0x16d0,0x0d04,status,rumble,9));
+ status[0]=121;status[2]=3;assert(!classic_hid_blissbox_rumble_packet(0x16d0,0x0d04,status,rumble,9));
+ assert(!classic_hid_blissbox_rumble_test(999));
+ puts("PASS: Bliss-Box pressure parser and guarded finite rumble packet; no physical device required");
  puts("PASS: Bliss-Box read-only report parser, port and VID/PID checks, short/foreign/bootloader reply rejection");
  puts("PASS: classic HID signed/unsigned axes, hats (4/8 positions), diagonals, neutral and opposite-direction handling");
  return 1;

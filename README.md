@@ -481,3 +481,26 @@ frame 3128, valid 2008, presented 392, errors/drops zero. Final build
 also passes the separate v1/v2 migration tests. Physical GPA and
 DaemonBite tests remain pending. CPU/chipset unchanged from 0.18;
 no new performance measurement or independent CPU claim.
+
+### 0.20 Hybrid — GPA API Experimental (separate candidate)
+
+Native Bliss-Box USB feature-report diagnostics are integrated from
+AmigaRecompKit branch feature/blissbox-native-api, commit 4ddea01891edf28539771ab665936950eb0a14d7.
+In Configuration > Controls > Define Joystick Buttons, select a Bliss-Box
+USB HID device. Read adapter status now identifies known controller families
+and retains the numeric ID. Pressure snapshot reads 12 values for FW 4.x
+controller ID 121. Rumble test submits a finite low-strength packet only
+on selected compatible FW 4.x controller families. A successful transfer
+is not proof of motor response. All requests are explicit and require a
+paused game. Gameplay retains normal HID events and existing mapping,
+Hold, Toggle and AutoFire. No firmware, EEPROM, memory-card or reset writes.
+Unknown/unavailable reports fail closed. No direct native bus passthrough,
+automatic type-specific mapping or physical hot-swap detection yet.
+
+Apple Silicon build, configuration, input/editor, Metal/CRT, offline audio
+and HID tests PASS. Physical GPA/pressure/rumble and actual game race
+not validated in this checkpoint. CPU/chipset unchanged. Existing stable
+0.20 app remains separate; experimental app uses a distinct bundle ID
+and therefore separate preferences. Vendor protocol reference:
+https://bliss-box.com/pages/integration and
+https://github.com/ulao/DeviceBuddy/tree/ebebde02951e61784d5d69d52e54f45d07fdb6ca.

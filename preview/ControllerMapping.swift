@@ -14,6 +14,49 @@ enum AmigaButtonMode:String,Codable,CaseIterable {
         switch self{case .hold:return "Timed Hold";case .llapiHold:return "LLAPI Hold";default:return rawValue.capitalized}
     }
 }
+// Protocol ID reference: Bliss-Box DeviceBuddy (13 Dec 2026).
+// Shared IDs may represent a controller family, not an exact model.
+enum BlissBoxNativeInfo {
+    static func name(_ id:UInt8)->String {
+        switch id {
+        case 0:return "DB9 / Atari-compatible"
+        case 1:return "ColecoVision"
+        case 2:return "GX4000"
+        case 3:return "Saturn digital"
+        case 4:return "Atari 7800"
+        case 5:return "Vectrex"
+        case 6:return "Atari 5200"
+        case 8:return "Saturn analog"
+        case 9:return "GameCube"
+        case 10:return "Pippin"
+        case 11:return "Jaguar"
+        case 13:return "Wii Nunchuk"
+        case 14:return "Intellivision"
+        case 15,16:return "Dreamcast"
+        case 17:return "NES"
+        case 19:return "Nintendo 64"
+        case 20:return "Mega Drive 3-button"
+        case 21:return "Mega Drive 6-button"
+        case 22:return "Master System"
+        case 23:return "TurboGrafx-16"
+        case 24:return "Amiga CD32"
+        case 25:return "3DO"
+        case 26:return "PC-FX"
+        case 27:return "SNES"
+        case 29:return "Virtual Boy"
+        case 49:return "Neo Geo"
+        case 54:return "PC Engine"
+        case 65,83,115,119:return "PlayStation family"
+        case 121:return "PlayStation pressure-capable"
+        default:return "Unknown type"
+        }
+    }
+    static let pressureLabels=["R","L","U","D","Triangle","Circle","Cross","Square","L1","R1","L2","R2"]
+    static func pressureText(_ bytes:[UInt8])->String {
+        guard bytes.count==12 else{return "Pressure unavailable"}
+        return zip(pressureLabels,bytes).map{"\($0.0):\($0.1)"}.joined(separator:" ")
+    }
+}
 struct AmigaControllerSample:Equatable {
     let model:String, connection:String, name:String
     let buttons:UInt64, directions:UInt32
