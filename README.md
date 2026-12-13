@@ -510,3 +510,37 @@ configuration/editor, HID, Metal CRT and offline PCM. Both scripted
 GUI driving regressions reach frame 3128, valid 2008, presented 392,
 errors and PCM drops zero. Icon bundle is ad-hoc signed and verified.
 No new CPU benchmark or physical controller certification.
+
+## Interactive Preview 0.22 Hybrid — game-only fullscreen / private ADF
+
+Native macOS fullscreen uses the complete content area for the Metal
+game surface. The header, theme stripe, configuration/engine toolbar,
+diagnostics and help are hidden; the renderer preserves the selected CRT
+and aspect-ratio policy. Configuration panels close on entry and cannot
+open while fullscreen is active. Control-Command-F or the View menu
+returns to the normal window and restores its controls.
+
+Default source-only packaging does not include any ADF. For a private
+local build, supply an independently obtained, supported reference ADF:
+
+```sh
+make preview-hybrid-app NATIVE_PROFILE=/private/path/to/profile.log PRIVATE_ADF=/private/path/to/reference.adf
+```
+
+This copies the exact 901120-byte image into Contents/Resources before
+ad-hoc signing. A subsequent build without PRIVATE_ADF removes the
+resource. The engine's existing reference validation is unchanged.
+The private application opens the bundled disk directly in fullscreen
+without prompting. --windowed opens the usual configuration-capable
+window; --fullscreen is also supported for explicit external ADFs.
+An explicit ADF path overrides the bundled image. No ADF or private
+application binary belongs in the source repository or public releases.
+
+Host update/configuration/controller/HID/Metal/audio checks passed.
+Both resource-free and private-resource package signatures passed;
+the private resource matched the supplied image byte-for-byte.
+A bundled-ADF fullscreen GUI smoke test passed with no external ADF
+argument: only the Metal surface occupied the content area, frame 1120,
+710 valid frames, 143 presented, zero render errors, game prompt 977;
+leaving fullscreen restored the normal controls. CPU, chipset and
+controller implementation remain unchanged from 0.21.

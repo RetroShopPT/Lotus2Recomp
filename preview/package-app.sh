@@ -17,5 +17,16 @@ trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 /usr/bin/swift "$src/MakeAppIcon.swift" "$tmp/AppIcon.iconset"
 /usr/bin/iconutil -c icns "$tmp/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
 /usr/bin/plutil -replace CFBundleIconFile -string AppIcon "$app/Contents/Info.plist" 2>/dev/null || /usr/bin/plutil -insert CFBundleIconFile -string AppIcon "$app/Contents/Info.plist"
+# Optional personal-use resource; never part of a source-only build.
+private_adf=${4:-}
+resource="$app/Contents/Resources/reference.adf"
+if [ -n "$private_adf" ]; then
+    test -f "$private_adf"
+    test "$(wc -c < "$private_adf" | tr -d '[:space:]')" = 901120
+    cp "$private_adf" "$resource"
+    cmp "$private_adf" "$resource"
+else
+    rm -f "$resource"
+fi
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

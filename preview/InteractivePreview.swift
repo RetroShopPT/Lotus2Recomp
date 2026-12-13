@@ -48,7 +48,7 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.21 Hybrid"
+    static let version="0.22 Hybrid"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -70,6 +70,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private let worker=DispatchQueue(label:"lotus.preview.engine",qos:.userInitiated)
     private let presenter:Presenter,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,initialPath:String?
     private let activeEngine:AmigaCPUEngine,defaults:UserDefaults
+    private let startFullscreen:Bool,fullscreenSmoke:Bool
+    private var chromeViews=[NSView](),windowedConstraints=[NSLayoutConstraint](),fullscreenConstraints=[NSLayoutConstraint]()
+    private var gameOnly=false,fullscreenTestFinishing=false
     private var configuration:AmigaGameConfiguration
     private var configurationPanel:AmigaConfigurationWindow?
     private var mappingPanel:AmigaControllerMappingWindow?
@@ -89,9 +92,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private let updateURL=URL(string:"https://raw.githubusercontent.com/RetroShopPT/Lotus2Recomp/main/updates/stable.json")!
     private let sourceURL=URL(string:"https://github.com/RetroShopPT/Lotus2Recomp")!
     private var autoUpdateEnabled:Bool{defaults.object(forKey:"CheckSourceUpdates") as? Bool ?? true}
-    init(presenter:Presenter,path:String?,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,defaults:UserDefaults){
+    init(presenter:Presenter,path:String?,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,defaults:UserDefaults,startFullscreen:Bool=false,fullscreenSmoke:Bool=false){
         self.presenter=presenter;initialPath=path;self.smoke=smoke;self.audioSmoke=audioSmoke;self.raceSmoke=raceSmoke
-        self.configuration=configuration;self.activeEngine=activeEngine;self.defaults=defaults
+        self.configuration=configuration;self.activeEngine=activeEngine;self.defaults=defaults;self.startFullscreen=startFullscreen;self.fullscreenSmoke=fullscreenSmoke
         if !smoke && !audioSmoke {controllerProfiles=AmigaControllerProfiles.load(defaults)}
     }
     func applicationDidFinishLaunching(_ notification:Notification) {
@@ -100,6 +103,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         window.title="Ultimate Lotus 2 for Mac — \(PreviewBuild.version)"
         AmigaDemosceneTheme.apply(window)
         window.minSize=NSSize(width:840,height:440);window.center();window.delegate=self
+        window.collectionBehavior.insert(.fullScreenPrimary)
         let header=NSTextField(labelWithString:"ULTIMATE LOTUS 2  //  MAC")
         AmigaDemosceneTheme.heading(header,size:26)
         let stripe=AmigaDemosceneTheme.rule()
@@ -126,8 +130,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let toolbar=NSStackView(views:[settingsButton,fullScreen,pause,engine,picture])
         toolbar.orientation = .horizontal;toolbar.alignment = .centerY;toolbar.spacing=8
         toolbar.distribution = .fill
-        for v in [header,buildLabel,stripe,toolbar,game,statusLabel!,help] as [NSView] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
-        NSLayoutConstraint.activate([
+        chromeViews=[header,buildLabel,stripe,toolbar,statusLabel!,help]
+        for v in chromeViews+[game!] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
+        windowedConstraints=[
             header.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:20),header.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-20),header.topAnchor.constraint(equalTo:root.topAnchor,constant:16),
             toolbar.leadingAnchor.constraint(equalTo:header.leadingAnchor),toolbar.trailingAnchor.constraint(lessThanOrEqualTo:header.trailingAnchor),buildLabel.leadingAnchor.constraint(equalTo:header.leadingAnchor),buildLabel.trailingAnchor.constraint(equalTo:header.trailingAnchor),buildLabel.topAnchor.constraint(equalTo:header.bottomAnchor,constant:4),
             stripe.leadingAnchor.constraint(equalTo:header.leadingAnchor),stripe.trailingAnchor.constraint(equalTo:header.trailingAnchor),stripe.topAnchor.constraint(equalTo:buildLabel.bottomAnchor,constant:9),
@@ -135,7 +140,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             game.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:16),game.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-16),game.topAnchor.constraint(equalTo:toolbar.bottomAnchor,constant:10),
             statusLabel.leadingAnchor.constraint(equalTo:header.leadingAnchor),statusLabel.trailingAnchor.constraint(equalTo:header.trailingAnchor),statusLabel.topAnchor.constraint(equalTo:game.bottomAnchor,constant:12),
             help.leadingAnchor.constraint(equalTo:header.leadingAnchor),help.trailingAnchor.constraint(equalTo:header.trailingAnchor),help.topAnchor.constraint(equalTo:statusLabel.bottomAnchor,constant:8),help.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-14)
-        ])
+        ]
+        fullscreenConstraints=[
+            game.leadingAnchor.constraint(equalTo:root.leadingAnchor),game.trailingAnchor.constraint(equalTo:root.trailingAnchor),
+            game.topAnchor.constraint(equalTo:root.topAnchor),game.bottomAnchor.constraint(equalTo:root.bottomAnchor)
+        ]
+        NSLayoutConstraint.activate(windowedConstraints)
         installMenu()
         window.contentView=root
         if !smoke && !audioSmoke && PreviewBuild.hybridAvailable &&
@@ -177,7 +187,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         NSApp.mainMenu=main
     }
     @objc private func showAbout(){
-        let credits=NSAttributedString(string:"Ultimate Lotus 2 for Mac\nAmigaRecompKit • ARM64 / Metal / Paula\nActive engine: "+activeEngine.title+"\n\nRetrobyte / Ultimate MiSTer\nIndependent research port. Original Amiga game data is not included.\nMusashi compatibility remains available.\n\nSource: github.com/RetroShopPT/Lotus2Recomp",attributes:[.font:NSFont.monospacedSystemFont(ofSize:11,weight:.regular)])
+        let credits=NSAttributedString(string:"Ultimate Lotus 2 for Mac\nAmigaRecompKit • ARM64 / Metal / Paula\nActive engine: "+activeEngine.title+"\n\nRetrobyte / Ultimate MiSTer\nIndependent research port. Private local builds may include user-supplied game data. Source distribution includes none.\nMusashi compatibility remains available.\n\nSource: github.com/RetroShopPT/Lotus2Recomp",attributes:[.font:NSFont.monospacedSystemFont(ofSize:11,weight:.regular)])
         NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"Ultimate Lotus 2 for Mac",.applicationVersion:PreviewBuild.version,.version:"Research preview",.credits:credits])
     }
     @objc private func toggleUpdateChecks(){
@@ -224,14 +234,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.draw()
     }
     @objc private func showConfiguration(){
-        guard ready,!closing else{return}
+        guard ready,!closing,!gameOnly else{return}
         if let panel=configurationPanel {panel.window?.makeKeyAndOrderFront(nil);return}
         resumeAfterConfiguration = !paused
         if resumeAfterConfiguration {togglePause()}
         let panel=AmigaConfigurationWindow(title:"Ultimate Lotus 2",configuration:configuration,activeEngine:activeEngine,
             hybridAvailable:PreviewBuild.hybridAvailable,displayNames:CRTMode.allCases.map{$0.name},
             changed:{[weak self] value in self?.applyConfiguration(value)},
-            fullscreen:{[weak self] in self?.window.toggleFullScreen(nil)},
+            fullscreen:{[weak self] in self?.toggleFullScreen()},
             configureControllers:{[weak self] in self?.showControllerMapping()},
             closed:{[weak self] in
                 guard let self=self else{return}
@@ -242,7 +252,55 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         configurationPanel=panel;panel.window?.center();panel.showWindow(nil);panel.window?.makeKeyAndOrderFront(nil)
     }
     @objc private func pauseButton(){if ready && configurationPanel==nil {togglePause()}}
-    @objc private func toggleFullScreen(){window.toggleFullScreen(nil)}
+    @objc private func toggleFullScreen(){
+        configurationPanel?.close()
+        window.toggleFullScreen(nil)
+    }
+    private func setGameOnly(_ enabled:Bool){
+        guard enabled != gameOnly else{return}
+        gameOnly=enabled
+        NSLayoutConstraint.deactivate(enabled ? windowedConstraints:fullscreenConstraints)
+        for view in chromeViews {view.isHidden=enabled}
+        NSLayoutConstraint.activate(enabled ? fullscreenConstraints:windowedConstraints)
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.makeFirstResponder(game)
+        game.draw()
+    }
+    func windowWillEnterFullScreen(_ notification:Notification){
+        configurationPanel?.close()
+        setGameOnly(true)
+    }
+    func windowDidEnterFullScreen(_ notification:Notification){
+        window.makeFirstResponder(game)
+        if fullscreenSmoke {
+            window.contentView?.layoutSubtreeIfNeeded()
+            precondition(gameOnly && chromeViews.allSatisfy{$0.isHidden} && configurationPanel==nil && mappingPanel==nil)
+            precondition(game.frame.equalTo(window.contentView!.bounds))
+            precondition(window.firstResponder === game)
+            print("PASS: native fullscreen contains only the Metal game surface")
+            fflush(stdout)
+        }
+    }
+    func windowDidExitFullScreen(_ notification:Notification){
+        setGameOnly(false)
+        if fullscreenTestFinishing {
+            precondition(!gameOnly && chromeViews.allSatisfy{!$0.isHidden})
+            precondition(windowedConstraints.allSatisfy{$0.isActive} && fullscreenConstraints.allSatisfy{!$0.isActive})
+            print("PASS: windowed configuration controls restored")
+            fflush(stdout)
+            exit(0)
+        }
+    }
+    func windowDidFailToEnterFullScreen(_ window:NSWindow){
+        setGameOnly(false)
+        if fullscreenSmoke {exit(8)}
+    }
+    func window(_ window:NSWindow,willUseFullScreenPresentationOptions proposedOptions:NSApplication.PresentationOptions)->NSApplication.PresentationOptions{
+        var options=proposedOptions
+        options.remove([.hideDock,.hideMenuBar])
+        options.insert([.autoHideDock,.autoHideMenuBar])
+        return options
+    }
     private func open(_ path:String) {
         let engine=activeEngine
         worker.async { [weak self] in
@@ -266,6 +324,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     } catch {self.audioError=String(describing:error);if self.audioSmoke {print("AUDIO_INIT_FAIL \(error)");exit(5)}}
                 }
                 self.ready=true
+                if self.startFullscreen {self.toggleFullScreen()}
                 self.timer=Timer.scheduledTimer(withTimeInterval:0.005,repeats:true){[weak self] _ in self?.tick()}
             }
         }
@@ -451,7 +510,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if smoke && !raceSmoke && status.frame>=1120 {
             print("GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt)\(cpuDiagnostic)")
             fflush(stdout)
-            exit(status.valid_frames>0 && draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && nativeOK ? 0:4)
+            let ok=status.valid_frames>0 && draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && nativeOK
+            if fullscreenSmoke && ok {
+                guard window.styleMask.contains(.fullScreen),gameOnly else{exit(8)}
+                fullscreenTestFinishing=true;timer?.invalidate();toggleFullScreen()
+                return
+            }
+            exit(ok ? 0:4)
         }
     }
     func draw(in view:MTKView) {
@@ -476,15 +541,21 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let presenter=try Presenter()
             if args.contains("--metal-test"){try presenter.selfTest();exit(0)}
             let raceSmoke=args.contains("--race-smoke-test")
-            let smoke=args.contains("--smoke-test")||raceSmoke
+            let fullscreenSmoke=args.contains("--fullscreen-smoke-test")
+            let smoke=args.contains("--smoke-test")||raceSmoke||fullscreenSmoke
             let audioSmoke=args.contains("--audio-smoke-test")
             let defaults=UserDefaults(suiteName:"com.retroshoppt.ultimatelotus2.configuration")!
             let automated=smoke||audioSmoke
             let config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.load(defaults)
             let engine=try AmigaCPUEngine.resolve(Array(args.dropFirst()),preferred:config.engine,hybridAvailable:PreviewBuild.hybridAvailable,automated:automated)
-            let path=args.dropFirst().first{!$0.hasPrefix("--")}
+            let explicitPath=args.dropFirst().first{!$0.hasPrefix("--")}
+            let bundledPath=Bundle.main.url(forResource:"reference",withExtension:"adf")?.path
+            let path=explicitPath ?? bundledPath
+            // A private packaged game opens directly, with an explicit windowed override.
+            let directStart=explicitPath==nil && bundledPath != nil && !automated
+            let fullscreen=fullscreenSmoke || (!args.contains("--windowed") && (args.contains("--fullscreen") || directStart))
             let app=NSApplication.shared;app.setActivationPolicy(.regular)
-            let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke,configuration:config,activeEngine:engine,defaults:defaults)
+            let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke,configuration:config,activeEngine:engine,defaults:defaults,startFullscreen:fullscreen,fullscreenSmoke:fullscreenSmoke)
             app.delegate=delegate
             app.run()
         } catch {fputs("Preview failed: \(error)\n",stderr);exit(1)}
