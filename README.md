@@ -760,4 +760,4 @@ and motion quality remain subject to user evaluation.
 
 ## User manual
 
-[Manual de utilização — Português de Portugal](docs/manual/Manual-PT-PT.md). The same version-controlled manual is bundled as offline HTML and accessible from Help > User Manual (Português)… in the packaged app. Update the manual alongside any user-facing feature changes.
+[Official user manual (English)](docs/manual/Manual-EN.md). **Help > User Manual…** opens the built-in offline reader with language selection, chapter navigation, search and zoom. English is the only manual committed to GitHub. Private multilingual builds accept complete translations through `LOTUS_MANUAL_TRANSLATIONS_DIR`; translated source and rendered manuals are not committed. See [manual build policy](docs/manual/README.md). Update the manual and all private translations together with user-facing features.

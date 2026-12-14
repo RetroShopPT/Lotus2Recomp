@@ -88,6 +88,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var gameOnly=false,fullscreenTestFinishing=false
     private var configuration:AmigaGameConfiguration
     private var configurationPanel:AmigaConfigurationWindow?
+    private var manualViewer:LotusManualWindow?
     private var quickOverlay:InterfaceQuickOverlay?
     private var quickSession:InterfaceOverlaySession?
     private var attractCapture=LotusAttractCapture()
@@ -257,19 +258,27 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let fps=NSMenuItem(title:"Show FPS Counter",action:#selector(toggleFPSCounter),keyEquivalent:"")
         fps.target=self;fps.state=configuration.fpsVisible ? .on:.off;view.addItem(fps);fpsMenu=fps
         let helpItem=NSMenuItem();main.addItem(helpItem);let help=NSMenu(title:"Help");helpItem.submenu=help
-        let manual=NSMenuItem(title:"User Manual (Português)…",action:#selector(openUserManual),keyEquivalent:"")
+        let manual=NSMenuItem(title:"User Manual…",action:#selector(openUserManual),keyEquivalent:"")
         manual.target=self;help.addItem(manual)
         NSApp.mainMenu=main;NSApp.helpMenu=help
     }
     @objc private func openUserManual(){
-        guard let u=Bundle.main.url(forResource:"User-Manual-PT-PT",withExtension:"html") else{
-            backupNotice("Manual unavailable","Open docs/manual/Manual-PT-PT.md in the source checkout or use the packaged application.");return
-        }
-        if ready && !paused && quickOverlay==nil && configurationPanel==nil && mappingPanel==nil{togglePause()}
-        NSWorkspace.shared.open(u)
+        guard !closing,window != nil else{return}
+        if let viewer=manualViewer{viewer.showReader();return}
+        guard window.attachedSheet==nil,configurationPanel==nil,quickOverlay==nil,mappingPanel==nil else{return}
+        do{
+            let catalogue=try LotusManualCatalogue.load()
+            if ready && !paused{togglePause()}
+            let viewer=LotusManualWindow(catalogue:catalogue,defaults:defaults){[weak self] in
+                guard let self=self else{return}
+                self.manualViewer=nil;self.game?.pressed.removeAll();self.resetControllerRuntime();self.studioReturnGate.begin()
+                if !self.closing{self.window?.makeKeyAndOrderFront(nil);self.window?.makeFirstResponder(self.game)}
+            }
+            manualViewer=viewer;viewer.showReader()
+        }catch{backupNotice("Manual unavailable",error.localizedDescription)}
     }
     private var backupActionsAllowed:Bool {
-        ready && !closing && !smoke && !audioSmoke && !gameOnly && quickOverlay==nil && configurationPanel==nil && mappingPanel==nil && window.attachedSheet==nil
+        ready && !closing && !smoke && !audioSmoke && !gameOnly && manualViewer==nil && quickOverlay==nil && configurationPanel==nil && mappingPanel==nil && window.attachedSheet==nil
     }
     private func backupNotice(_ title:String,_ message:String){
         let a=NSAlert();a.messageText=title;a.informativeText=message;a.addButton(withTitle:"OK");a.beginSheetModal(for:window)
@@ -457,7 +466,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         ]
     }
     @objc private func showConfiguration(){
-        guard ready,!closing,!gameOnly,quickOverlay==nil else{return}
+        guard ready,!closing,!gameOnly,manualViewer==nil,quickOverlay==nil else{return}
         if let panel=configurationPanel {panel.window?.makeKeyAndOrderFront(nil);return}
         let dashboardSnapshot=interfaceDashboardSnapshot()
         attractCapture.stop()
@@ -488,7 +497,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     @objc private func toggleQuickSettings(){
         if quickOverlay != nil{closeQuickSettings();return}
-        guard ready,!closing,configurationPanel==nil,mappingPanel==nil,status.fault==0,
+        guard ready,!closing,manualViewer==nil,configurationPanel==nil,mappingPanel==nil,status.fault==0,
               !smoke,!audioSmoke,window.isKeyWindow,window.attachedSheet==nil,let root=window.contentView else{return}
         let settings=LotusQuickSettings(configuration:configuration,activeVideo:activeVideo,pictureNames:CRTMode.allCases.map{$0.name})
         let theme=InterfaceTheme.load(defaults,fallback:LotusInterfaceProfile.make(hybridAvailable:PreviewBuild.hybridAvailable).initialTheme)
@@ -523,8 +532,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if resume && paused{togglePause()}
         if !closing{window.makeFirstResponder(game)}
     }
-    @objc private func pauseButton(){if ready && configurationPanel==nil && quickOverlay==nil {togglePause()}}
+    @objc private func pauseButton(){if ready && manualViewer==nil && configurationPanel==nil && quickOverlay==nil {togglePause()}}
     @objc private func toggleFullScreen(){
+        guard manualViewer==nil else{return}
         closeQuickSettings();configurationPanel?.close()
         window.toggleFullScreen(nil)
     }
@@ -686,7 +696,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     private func tick() {
         attractCapture.expire(now:ProcessInfo.processInfo.systemUptime)
-        guard ready,!closing,!paused,!busy,quickOverlay==nil else{return}
+        guard ready,!closing,!paused,!busy,manualViewer==nil,quickOverlay==nil else{return}
         if let a=audio,!a.running {
             a.shutdown();audio=nil;audioError="Dispositivo de áudio interrompido"
             if audioSmoke {exit(5)}
@@ -917,7 +927,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
     func windowDidChangeScreen(_ notification:Notification){d8ForcedSDR=false;if game != nil{updatePresentationRate()}}
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}
-    func windowWillClose(_ notification:Notification) {closing=true;closeQuickSettings(allowResume:false);mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
+    func windowWillClose(_ notification:Notification) {closing=true;manualViewer?.close();closeQuickSettings(allowResume:false);mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }
 @main struct PreviewMain {
@@ -945,6 +955,17 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
             #endif
             if args.contains("--quick-settings-test"){InterfaceQuickOverlay.selfTest();exit(0)}
+            if args.contains("--manual-reader-test"){
+                let catalogue=try LotusManualCatalogue.load()
+                let testDefaults=UserDefaults(suiteName:"UltimateLotus2.ManualTest."+UUID().uuidString)!
+                let app=NSApplication.shared;app.setActivationPolicy(.accessory)
+                let viewer=LotusManualWindow(catalogue:catalogue,defaults:testDefaults,closed:{})
+                viewer.showWindow(nil)
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.5){viewer.testAllLanguages{ok in fflush(stdout);exit(ok ? 0:11)}}
+                DispatchQueue.main.asyncAfter(deadline:.now()+90){print("Manual reader test timed out");fflush(stdout);exit(12)}
+                withExtendedLifetime(viewer){app.run()}
+                exit(0)
+            }
             if args.contains("--backup-test"){try LotusSettingsBackup.selfTest();exit(0)}
             if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();try LotusGameArchive.selfTest();LotusArchiveReaderWindow.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
             if args.contains("--input-test"){Controls.selfTest();AmigaControllerRuntime.selfTest();AmigaControllerMappingWindow.selfTest();exit(0)}
