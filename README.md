@@ -761,3 +761,7 @@ and motion quality remain subject to user evaluation.
 ## User manual
 
 [Official user manual (English)](docs/manual/Manual-EN.md). **Help > User Manual…** opens the built-in offline reader with language selection, chapter navigation, search and zoom. English is the only manual committed to GitHub. Private multilingual builds accept complete translations through `LOTUS_MANUAL_TRANSLATIONS_DIR`; translated source and rendered manuals are not committed. See [manual build policy](docs/manual/README.md). Update the manual and all private translations together with user-facing features.
+
+## Controller feedback Dev 10 (experimental IE12 consumer)
+
+See [Controller feedback Dev 10](docs/CONTROLLER-FEEDBACK-DEV10.md). Native Controls capability preview only; original digital gameplay and physical feedback remain unchanged.
