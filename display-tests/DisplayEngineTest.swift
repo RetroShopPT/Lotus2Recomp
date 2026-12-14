@@ -437,7 +437,7 @@ func checkDisplayD6()throws {
     var glowCases=0
     for a in [0.0,0.2,0.6,1] {for b in [0.0,0.25,0.5,0.75,1] {for c in [0.0,0.5,1] {
         for strength in [0.0,0.25,0.5,1,2,.nan,-1] {
-            let raw=SIMD4(a,b,c,0.37),neighbors=[SIMD3(b,c,a),SIMD3(c,a,b),SIMD3(a,b,c),SIMD3(repeating:0)]
+            let raw=SIMD4<Double>(a,b,c,0.37),neighbors:[SIMD3<Double>]=[SIMD3(b,c,a),SIMD3(c,a,b),SIMD3(a,b,c),SIMD3(repeating:0)]
             let result=DisplayPhosphorGlow.reference(raw,neighbors:neighbors,strength:strength)
             precondition(result.w==raw.w && (0...1).contains(result.x) && (0...1).contains(result.y) && (0...1).contains(result.z))
             if !strength.isFinite || strength<=0{precondition(result==raw)}
