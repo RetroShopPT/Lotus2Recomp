@@ -43,6 +43,11 @@ void lotus_preview_audio_status(LotusAudioStatus *out);
 #ifdef LOTUS_ARK_PAULA
 int lotus_preview_ark_audio_finish(void);
 #endif
+/* 0 = original compatibility sink, 1 = shared ARK Original bridge.
+   Select legacy only before open. Finish is a stopped-worker diagnostic. */
+int lotus_preview_audio_select_legacy(void);
+unsigned lotus_preview_audio_backend(void);
+int lotus_preview_audio_finish(void);
 const char *lotus_preview_fault(void);
 #ifdef __cplusplus
 }

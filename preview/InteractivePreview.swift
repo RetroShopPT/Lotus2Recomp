@@ -53,7 +53,7 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.interface-ie06.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int03.display-d8.configuration"
     #if LOTUS_HYBRID_PREVIEW
     static let version="0.27 Hybrid — Fusion"
     static let hybridAvailable=true
@@ -67,6 +67,7 @@ struct FramePacket {
     var rgba:Data?
     var pcm:[Int16]=[]
     var audioStatus=LotusAudioStatus()
+    var pcmHash:UInt64=0
     var epoch:UInt64=0
     var inputFlags:UInt32=0
     var nativeCount:UInt64=0
@@ -103,6 +104,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var classicMode=false,hidAvailable=false,swapPorts=false,fireUsage:UInt32=0
     private var raceInputs:UInt32=0
     private var audio:HostPCMOutput?,audioError:String?
+    private var audioBackend="Original"
+    // Serialized emulation-worker diagnostic, never a capture of game samples.
+    private var diagnosticPCMHash:UInt64=1469598103934665603
     private var epoch:UInt64=0,lastStepTime:Double=0,smokePaused=false
     private var window:NSWindow!, game:GameView!, statusLabel:NSTextField!, timer:Timer?
     private var motionRendering=false
@@ -465,6 +469,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                        .init("Adaptive bloom",presenter.d7Settings.adaptiveBloom ? presenter.d9BloomSummary:nil,.snapshot)],
             "controller":[.init("Active host backend",classicMode ? (hidAvailable ? "Classic USB HID":"Classic USB HID unavailable") : "GameController",.snapshot)],
             "audio":[.init("Host audio output",hostAudio,.snapshot),
+                     .init("Original PCM backend",ready ? audioBackend:nil,.snapshot),
                      .init("Queued PCM frames",audio.map{String($0.budget.pending)},.snapshot)],
             "chipset":[.init("Guest fields",String(status.frame),.snapshot),.init("Blitter operations",String(status.blits),.snapshot)]
         ]
@@ -612,14 +617,17 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     private func open(_ path:String) {
         let engine=activeEngine,video=activeVideo
+        let legacyAudio=ProcessInfo.processInfo.environment["LOTUS_LEGACY_PAULA"]=="1"
         worker.async { [weak self] in
             #if LOTUS_HYBRID_PREVIEW
             lotus_native_set_enabled(engine == .hybrid ? 1:0)
             #endif
             precondition(lotus_preview_set_ntsc(video == .ntsc ? 1:0) != 0)
             precondition(Double(lotus_preview_cpu_hz())==video.cpuHz && Double(lotus_preview_frame_cycles())==video.frameCycles)
+            if legacyAudio{precondition(lotus_preview_audio_select_legacy() != 0)}
             let code=path.withCString{lotus_preview_open($0)}
             let pcmEnabled=code==0 ? lotus_preview_audio_enable() != 0:false
+            let backend=lotus_preview_audio_backend()==1 ? "ARK Original":"Original"
             DispatchQueue.main.async {
                 guard let self=self,!self.closing else{return}
                 if code != 0 {
@@ -627,6 +635,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     if self.smoke || self.audioSmoke {exit(2)}
                     return
                 }
+                self.audioBackend=backend
+                if self.smoke || self.audioSmoke{print("AUDIO_BACKEND "+backend);fflush(stdout)}
                 if !self.smoke {
                     do {
                         guard pcmEnabled else {throw PCMOutputError.format}
@@ -800,9 +810,15 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 let n=temp.withUnsafeMutableBufferPointer{lotus_preview_audio_drain($0.baseAddress,4096)}
                 if n==0 {break}
                 // The accelerated smoke test discards PCM and never starts the device.
+                if accelerated,let self=self{
+                    for v in temp.prefix(n*2){self.diagnosticPCMHash=(self.diagnosticPCMHash ^ UInt64(UInt16(bitPattern:v))) &* 1099511628211}
+                }
                 if !accelerated {packet.pcm.append(contentsOf:temp.prefix(n*2))}
             }
             lotus_preview_audio_status(&packet.audioStatus)
+            lotus_preview_status(&packet.status)
+            if packet.status.fault != 0{packet.error=String(cString:lotus_preview_fault())}
+            if accelerated{packet.pcmHash=self?.diagnosticPCMHash ?? 0}
             #if LOTUS_HYBRID_PREVIEW
             packet.nativeCount=lotus_native_executions()
             packet.fetchedCount=lotus_native_fetched()
@@ -844,7 +860,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             do {try a.enqueue(packet.pcm)}
             catch {a.shutdown();audio=nil;audioError=String(describing:error);if audioSmoke {exit(5)}}
         }
-        let sound=audio.map{"Paula 48 kHz • fila \($0.budget.pending)"} ?? (audioError==nil ? "sem áudio":"áudio indisponível")
+        let sound=audio.map{"\(audioBackend) • 48 kHz • fila \($0.budget.pending)"} ?? (audioError==nil ? "sem áudio":"áudio indisponível")
         let controllerStatus=classicMode ? (hidAvailable ? "HID \(classic_hid_count())" : "HID indisponível") : "GC \(GCController.controllers().count)"
         #if LOTUS_HYBRID_PREVIEW
         let ratio=packet.fetchedCount>0 ? Double(packet.nativeCount)*100/Double(packet.fetchedCount):0
@@ -888,9 +904,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             a.shutdown();exit(ok ? 0:6)
         }
         if raceSmoke && status.frame>=(activeVideo == .ntsc ? 3600:3122) {
+            let drained=worker.sync{lotus_preview_audio_finish() != 0}
+            print("AUDIO_PARITY hash="+String(packet.pcmHash,radix:16)+" drained="+String(drained))
             print("RACE_GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) inputs=\(raceInputs) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) drops=\(packet.audioStatus.dropped_frames)\(cpuDiagnostic)")
             fflush(stdout)
-            exit(status.valid_frames>1500 && draws>100 && renderErrors==0 && raceInputs==31 && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && nativeOK ? 0:7)
+            exit(status.valid_frames>1500 && draws>100 && renderErrors==0 && raceInputs==31 && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && nativeOK && drained ? 0:7)
         }
         if smoke && !raceSmoke && status.frame>=(activeVideo == .ntsc ? 1300:1120) {
             print("GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt)\(cpuDiagnostic)")

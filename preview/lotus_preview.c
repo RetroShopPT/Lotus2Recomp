@@ -133,6 +133,7 @@ static int16_t audio_ring[AUDIO_RING_FRAMES*2];
 static uint64_t audio_write_cycle;
 #ifdef LOTUS_ARK_PAULA
 static ArkPaulaBridge *ark_audio;
+static unsigned ark_requested=1;
 #endif
 static void audio_sink(void *ctx,int16_t l,int16_t r){
  (void)ctx;
@@ -144,7 +145,7 @@ static void audio_sink(void *ctx,int16_t l,int16_t r){
 }
 
 #ifdef LOTUS_ARK_PAULA
-/* Original-only bridge for the qualification target. The original signed
+/* Original-only bridge for the qualified shared runtime. The original signed
  * 16-bit values are exactly representable in normalized Float32. Reject
  * a partial or out-of-range block before touching the existing ring. */
 static int ark_original_sink(void *ctx,const float *pcm,size_t n,unsigned channels){
@@ -330,9 +331,11 @@ const char *lotus_preview_fault(void){return fault_text;}
 int lotus_preview_audio_enable(void){
  if(!opened||status.steps||audio_enabled)return 0;
 #ifdef LOTUS_ARK_PAULA
- if(!paula_init_clock(&paula,NULL,NULL,beam_cpu_hz(video_ntsc)))return 0;
- ark_audio=ark_paula_create(&paula,2,128,ark_original_sink,NULL);
- if(!ark_audio)return 0;
+ if(ark_requested){
+  if(!paula_init_clock(&paula,NULL,NULL,beam_cpu_hz(video_ntsc)))return 0;
+  ark_audio=ark_paula_create(&paula,2,128,ark_original_sink,NULL);
+  if(!ark_audio)return 0;
+ }else if(!paula_init_clock(&paula,audio_sink,NULL,beam_cpu_hz(video_ntsc)))return 0;
 #else
  paula_init_clock(&paula,audio_sink,NULL,beam_cpu_hz(video_ntsc));
 #endif
@@ -341,7 +344,7 @@ int lotus_preview_audio_enable(void){
 size_t lotus_preview_audio_drain(int16_t *out,size_t cap){
  if(!audio_enabled||!out)return 0;
 #ifdef LOTUS_ARK_PAULA
- if(!ark_paula_flush(ark_audio)){fail("ARK audio flush failed");return 0;}
+ if(ark_audio&&!ark_paula_flush(ark_audio)){fail("ARK audio flush failed");return 0;}
 #endif
  size_t n=cap<audio_count?cap:audio_count;
  for(size_t i=0;i<n;i++){
@@ -372,3 +375,26 @@ int lotus_preview_ark_audio_finish(void){
  ark_audio=NULL;audio_enabled=0;return 1;
 }
 #endif
+
+// Select the original compatibility sink before the guest starts, without
+// changing the hardware clock. Shared is the default when linked.
+int lotus_preview_audio_select_legacy(void){
+ if(opened||audio_enabled)return 0;
+#ifdef LOTUS_ARK_PAULA
+ ark_requested=0;
+#endif
+ return 1;
+}
+unsigned lotus_preview_audio_backend(void){
+#ifdef LOTUS_ARK_PAULA
+ return audio_enabled&&ark_audio?1u:0u;
+#else
+ return 0;
+#endif
+}
+int lotus_preview_audio_finish(void){
+#ifdef LOTUS_ARK_PAULA
+ if(ark_audio)return lotus_preview_ark_audio_finish();
+#endif
+ return audio_enabled&&!status.fault&&!audio_count&&!audio_dropped;
+}

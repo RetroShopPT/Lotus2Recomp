@@ -61,7 +61,9 @@ Press F1 to adjust Picture preset, CRT intensity, Shadow mask, 4:3 aspect ratio,
 
 Enable Controller navigation (opt-in) under Play to navigate the Studio with a controller. Use directions, confirm and back. Release held buttons and directions before returning to gameplay. Physical compatibility remains device-dependent.
 
-## 4. Picture and Display Engine D8
+IE06 validates the whole F1 draft against the current session and configuration revision, then acknowledges the actual applied settings. Cancel or Escape discards the draft. The Dashboard includes nine host capability areas; availability describes the adapter, not physical hardware qualification.
+
+## 4. Picture and Display Engine D9
 
 ### Video timing
 - PAL: original nominal 50 Hz reference and recommended starting point.
@@ -74,7 +76,7 @@ Pixel Perfect favours sharp pixels. NeoGeo Scanlines, CRT Monitor (Classic) and 
 
 Adaptive spatial quality, Separable spatial shader, Metal texture pool and NEON exact compare are experimental; start with defaults and change one option at a time. NEON exact compare requires Exact texture reuse. Phosphor glow (SDR) simulates phosphor light spread.
 
-### D7 / D8 output — restart to apply
+### D7 / D8 / D9 output — restart to apply
 - HDR / EDR (experimental): requests extended range, with SDR fallback.
 - CRT Bloom (experimental): glow intensity.
 - Bloom radius: 1 to 4 pixels.
@@ -83,6 +85,8 @@ Adaptive spatial quality, Separable spatial shader, Metal texture pool and NEON 
 - Half-resolution Bloom: lighter processing, not identical to full resolution.
 - Reuse HDR/Bloom scratch textures: bounded temporary resource reuse.
 Compatible external masks can be supplied via `LOTUS_D8_MASK` at launch. No file picker is available yet; invalid files fall back to the procedural mask. Reset Display Enhancements resets advanced settings; D7/D8 output changes apply after restart. Disable Smooth Motion for original motion. Synthetic D8 presentation tests passed; physical HDR and sustained 120 Hz gameplay remain unqualified.
+
+Adaptive Bloom (GPU budget): D9 can temporarily reduce full bloom to half resolution or off, then recover within the selected quality ceiling. It uses measured GPU completion durations, not physical scanout latency. This is optional and applies at next launch; use nonzero CRT Bloom. No sustained 120 Hz gameplay guarantee.
 
 ## 5. NEO68K and chipset
 
@@ -93,6 +97,8 @@ The active chipset is the research OCS model (Copper, Blitter, CIA, Paula). SAGA
 ## 6. Audio
 
 Use Audio or Quick Settings for Master volume and Mute. The current model outputs original Paula stereo PCM at 48 kHz through AVAudioEngine. Host volume does not modify the guest mix. Full Paula HD 0.8, advanced processing, spatial output, channel capture and route negotiation are pending, not enabled by this build. Offline audio tests do not establish audible quality on physical speakers or headphones.
+
+In the private Fusion build, ARK Original is the default shared AmigaRecompKit audio bridge. The compatibility sink remains available for diagnostics by setting LOTUS_LEGACY_PAULA=1 before launch. The actual Hybrid executable passed matching drained PCM hashes and guest counters for both backends in PAL (3,128 fields; 2,998,058 stereo frames) and NTSC Force (3,600 fields; 2,877,389 stereo frames), with zero core drops. This qualifies Original mode only. Enhanced Paula HD profiles, HRTF, multichannel output, recording and physical audio routes are still pending.
 
 ## 7. Controllers
 
@@ -160,6 +166,8 @@ One progressive application, from 0.27 onward to 1.0; internal integration check
 Native interface, Metal D8, NEON, RTG, offline audio, synthetic HID and settings-backup tests passed on M1 Pro. Accelerated private race smoke checks observed 3,128 emulated frames, zero render errors and zero core PCM drops, with 99.9984% native dispatch in the tested trace. This is not a full manual race, two-player/hardware qualification, physical HDR proof or measured speedup. Save states and game trainers are not implemented in the released interface.
 
 The canonical English source is `docs/manual/Manual-EN.md`. Each build renders the matching manual; translated manuals remain outside GitHub and are bundled with the private multilingual package. Update all translations together with user-facing features. The versioned manual describes actual capabilities and clearly identifies research items. Technical engine documentation belongs in AmigaRecompKit.
+
+Fusion INT-05 merges D9, IE06, settings backups and the six-language offline manual. The shared ARK Original bridge uses the qualified kit pin 281844a04542dc7dda62b56d5c1cce64b1c4f749. Accelerated private PAL/NTSC audio parity passed in the actual Hybrid executable. No save-state restoration, trainers, stable 120 Hz, physical device or new production NEO68K path is qualified.
 
 References:
 - D8 and Save & Backup baseline: https://github.com/RetroShopPT/Lotus2Recomp/tree/150f9d0e17d3fc0ba49b1b58bc214173e0a7d88a

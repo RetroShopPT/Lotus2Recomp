@@ -19,7 +19,7 @@ struct LotusInterfaceSession {
     static func configuration(_ settings: LotusQuickSettings) throws -> InterfaceHostConfiguration {
         let features: [InterfaceFeature: InterfaceFeatureStatus] = [
             .display: .init(.available, detail: "Existing Metal D9 renderer and host picture settings; advanced D7–D9 options apply at next launch."),
-            .audio: .init(.available, detail: "Original Paula PCM and master volume/mute. Paula HD is not integrated in this build."),
+            .audio: .init(.available, detail: "Original Paula PCM through the selected backend, with master volume/mute. Enhanced Paula HD profiles are not enabled."),
             .controllers: .init(.experimental, detail: "Existing USB HID/GameController mapping and opt-in OSD navigation. Dev 7 analog driving is not wired to this guest."),
             .saveBackup: .init(.available, detail: "Settings backups, validated restore and local recovery history; race save states are separate."),
             .saveStates: .init(.unavailable, detail: "Complete game state capture and restore are not implemented."),
@@ -140,6 +140,8 @@ struct LotusInterfaceSession {
                                   metrics: [.init(.performance, "Render errors", 0, unit: "count")], now: 1)
         precondition(rows.count == 9)
         precondition(rows.first { $0.feature == .saveStates }?.status.access == .unavailable)
+        precondition(rows.first { $0.feature == .saveBackup }?.status.access == .available)
+        precondition(rows.first { $0.feature == .help }?.status.access == .available)
         precondition(rows.first { $0.feature == .performance }?.readings.first?.origin == .snapshot)
         let stale = host.begin(configuration: current, video: .pal, pictureNames: names)!
         host.close()
