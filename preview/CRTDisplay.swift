@@ -135,18 +135,18 @@ float4 display_sample(texture2d<float> tex,float2 uv,bool soft,uint mode,bool op
     if(abs(norm)<1e-6)return tex.sample(nearest,uv);
     return clamp(sum/norm,0.0,1.0);
 }
-fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[texture(0)]],
-                                      constant float4 &crt [[buffer(0)]],
-                                      constant float4 &viewport [[buffer(1)]],
-                                      constant uint &style [[buffer(2)]],
-                                      texture2d<float> previous [[texture(1)]],
-                                      constant float4 &presentation [[buffer(3)]],
-                                      texture2d<half> forward [[texture(2)]],
-                                      texture2d<half> backward [[texture(3)]],
-                                      texture2d<float,access::read> maskTile [[texture(4)]],
-                                      constant float4 &maskSettings [[buffer(4)]],
-                                      constant float4 &displayTone [[buffer(5)]],
-                                      constant float4 &displayEdges [[buffer(6)]]) {
+inline float4 amiga_crt_color(VOut in,texture2d<float> tex,
+                                      constant float4 &crt,
+                                      constant float4 &viewport,
+                                      constant uint &style,
+                                      texture2d<float> previous,
+                                      constant float4 &presentation,
+                                      texture2d<half> forward,
+                                      texture2d<half> backward,
+                                      texture2d<float,access::read> maskTile,
+                                      constant float4 &maskSettings,
+                                      constant float4 &displayTone,
+                                      constant float4 &displayEdges) {
     constexpr sampler nearest(coord::normalized,address::clamp_to_edge,filter::nearest);
     uint filterMode=uint(presentation.w);
     bool optimized=displayEdges.z>0.5;
@@ -267,6 +267,41 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
     float gain=1.0+crt.w*fade*beam;
     return display_edge(display_grade(float4(clamp(c*scan*grille*gain*customMask,0.0,1.0),raw.a),displayTone),local,viewport.zw,displayEdges);
 }
+// D12 direct EDR: preserve the intermediate BGRA8 quantization from D7.
+// The original SDR output and the bloom path remain unchanged.
+fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[texture(0)]],
+                                      constant float4 &crt [[buffer(0)]],
+                                      constant float4 &viewport [[buffer(1)]],
+                                      constant uint &style [[buffer(2)]],
+                                      texture2d<float> previous [[texture(1)]],
+                                      constant float4 &presentation [[buffer(3)]],
+                                      texture2d<half> forward [[texture(2)]],
+                                      texture2d<half> backward [[texture(3)]],
+                                      texture2d<float,access::read> maskTile [[texture(4)]],
+                                      constant float4 &maskSettings [[buffer(4)]],
+                                      constant float4 &displayTone [[buffer(5)]],
+                                      constant float4 &displayEdges [[buffer(6)]]) {
+    return amiga_crt_color(in,tex,crt,viewport,style,previous,presentation,forward,backward,maskTile,maskSettings,displayTone,displayEdges);
+}
+fragment float4 amiga_crt_edr(VOut in [[stage_in]],texture2d<float> tex [[texture(0)]],
+                                      constant float4 &crt [[buffer(0)]],
+                                      constant float4 &viewport [[buffer(1)]],
+                                      constant uint &style [[buffer(2)]],
+                                      texture2d<float> previous [[texture(1)]],
+                                      constant float4 &presentation [[buffer(3)]],
+                                      texture2d<half> forward [[texture(2)]],
+                                      texture2d<half> backward [[texture(3)]],
+                                      texture2d<float,access::read> maskTile [[texture(4)]],
+                                      constant float4 &maskSettings [[buffer(4)]],
+                                      constant float4 &displayTone [[buffer(5)]],
+                                      constant float4 &displayEdges [[buffer(6)]],constant float &headroom [[buffer(7)]]) {
+    float4 raw=amiga_crt_color(in,tex,crt,viewport,style,previous,presentation,forward,backward,maskTile,maskSettings,displayTone,displayEdges);
+    raw=rint(clamp(raw,0.0,1.0)*255.0)/255.0;
+    float3 c=select(raw.rgb/12.92,pow((raw.rgb+0.055)/1.055,float3(2.4)),raw.rgb>0.04045);
+    float peak=max(c.r,max(c.g,c.b));
+    c*=1.0+(headroom-1.0)*0.5*smoothstep(0.65,1.0,peak);
+    return float4(clamp(c,0.0,headroom),raw.a);
+}
 """
 enum CRTMode: Int, CaseIterable {
     case pixel, scanlines, monitor, arcade
@@ -285,6 +320,8 @@ enum CRTMode: Int, CaseIterable {
 enum PreviewError: Error { case metal, pipeline, texture, command, mismatch }
 final class Presenter {
     let device:MTLDevice, queue:MTLCommandQueue, pipeline:MTLRenderPipelineState
+    private let directEDRPipeline:MTLRenderPipelineState?
+    private(set) var d12DirectFrames=0
     private var imageLease:DisplayResourceLease<MTLTexture>
     private var image:MTLTexture{imageLease.resource}
     private let sourcePool=DisplayLeasePool<RTGSurfaceLayout,MTLTexture>(limit:12,budget:3*1024*1024)
@@ -413,6 +450,9 @@ final class Presenter {
         desc.fragmentFunction=lib.makeFunction(name:"amiga_crt_fragment")
         desc.colorAttachments[0].pixelFormat = .bgra8Unorm
         pipeline=try d.makeRenderPipelineState(descriptor:desc)
+        desc.fragmentFunction=lib.makeFunction(name:"amiga_crt_edr")
+        desc.colorAttachments[0].pixelFormat = .rgba16Float
+        directEDRPipeline=desc.fragmentFunction.flatMap{_ in try? d.makeRenderPipelineState(descriptor:desc)}
         guard let motion=lib.makeFunction(name:"lotus_motion_tiles") else{throw PreviewError.pipeline}
         motionPipeline=try d.makeComputePipelineState(function:motion)
         let flow=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:40,height:25,mipmapped:false)
@@ -517,7 +557,12 @@ final class Presenter {
             if tier == .protect{requested.bloom=0}
         }
         var d7=d9Bloom.prepare(requested,width:width,height:height,fps:presentationFPS,edr:wantsEDR,live:present != nil)
-        if wantsEDR || d7.bloom>0 {
+        // Only use the direct path when no bloom is needed and the normal
+        // opaque-black clear is equivalent to the encoded SDR intermediate.
+        let clear=pass.colorAttachments[0].clearColor
+        let directEDR=wantsEDR && d7.directEDR && d7.bloom==0 && directEDRPipeline != nil &&
+            pass.colorAttachments[0].loadAction == .clear && clear.red==0 && clear.green==0 && clear.blue==0 && clear.alpha==1
+        if !directEDR && (wantsEDR || d7.bloom>0) {
             if d7Postprocess==nil{
                 do{d7Postprocess=try DisplayD7Postprocess(device:device)}
                 catch{flowCache=nil;throw error}
@@ -561,7 +606,12 @@ final class Presenter {
         guard let e=cmd.makeRenderCommandEncoder(descriptor:scenePass) else{flowCache=nil;throw PreviewError.command}
         let vw=geometry.width,vh=geometry.height
         e.setViewport(MTLViewport(originX:geometry.x,originY:geometry.y,width:vw,height:vh,znear:0,zfar:1))
-        e.setRenderPipelineState(pipeline)
+        e.setRenderPipelineState(directEDR ? directEDRPipeline! : pipeline)
+        if directEDR{
+            var headroom=DisplayD7Postprocess.safeHeadroom(d7Headroom)
+            e.setFragmentBytes(&headroom,length:4,index:7)
+            d12DirectFrames+=1
+        }
         e.setFragmentTexture(currentLease.resource,index:0);e.setFragmentTexture(priorLease.resource,index:1)
         e.setFragmentTexture(forward,index:2);e.setFragmentTexture(backward,index:3)
         var requestedFilter=displayOptions.scaleFilter.effective(sourceWidth:w,sourceHeight:h,viewport:geometry)
@@ -1017,6 +1067,67 @@ final class Presenter {
         sample.withUnsafeMutableBytes{edrOut.getBytes($0.baseAddress!,bytesPerRow:8,from:MTLRegionMake2D(320,240,1,1),mipmapLevel:0)}
         guard sample.prefix(3).allSatisfy({Float16(bitPattern:$0)>1 && Float16(bitPattern:$0)<=2}),Float16(bitPattern:sample[3])==1 else{throw PreviewError.mismatch}
         print("PASS: D8 imported mask in OCS shader, strength bypass, pooled half bloom and EDR Presenter")
+        // Paired full-frame reference/direct EDR with identical scene and
+        // opaque-black clear. Check all channels including letterbox and
+        // intermediate quantization, for every spatial filter and CRT mode.
+        pooled.d7Settings=DisplayD7Settings(edrRequested:true,reuseScratch:true)
+        var directCount=0,maxDelta:Float=0
+        let source=Data((0..<rgbaBytes).map{UInt8($0%4==3 ? 255:($0/4*13+$0%4*47)%256)})
+        guard pooled.upload(source) else{throw PreviewError.texture}
+        var reference16=[UInt16](repeating:0,count:640*480*4)
+        var direct16=reference16
+        for filter in DisplayScaleFilter.allCases{
+            for mode in CRTMode.allCases{
+                pooled.mode=mode;pooled.displayOptions.scaleFilter=filter
+                pooled.d7Settings.directEDR=false
+                try pooled.encode(pass,width:640,height:480)
+                reference16.withUnsafeMutableBytes{edrOut.getBytes($0.baseAddress!,bytesPerRow:640*8,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)}
+                pooled.d7Settings.directEDR=true
+                try pooled.encode(pass,width:640,height:480)
+                direct16.withUnsafeMutableBytes{edrOut.getBytes($0.baseAddress!,bytesPerRow:640*8,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)}
+                for i in reference16.indices{
+                    let a=Float(Float16(bitPattern:reference16[i])),b=Float(Float16(bitPattern:direct16[i]))
+                    let error=abs(a-b)
+                    maxDelta=max(maxDelta,error)
+                    guard error<=0.012 else{throw PreviewError.mismatch}
+                }
+                directCount+=reference16.count
+            }
+        }
+        guard pooled.d12DirectFrames==24 else{throw PreviewError.mismatch}
+        // The direct flag cannot bypass the required bloom or nonblack clear.
+        pooled.d7Settings.bloom=0.3
+        try pooled.encode(pass,width:640,height:480)
+        pooled.d7Settings.bloom=0
+        pass.colorAttachments[0].clearColor=MTLClearColorMake(0.1,0,0,1)
+        try pooled.encode(pass,width:640,height:480)
+        pass.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,1)
+        guard pooled.d12DirectFrames==24 else{throw PreviewError.mismatch}
+
+        print("PASS: D12 direct EDR \(directCount) channel comparisons / max linear error \(maxDelta); all 6 spatial filters and 4 CRT modes")
+        // Benchmarks isolate the EDR path (not complete game or scanout).
+        pooled.mode = .pixel;pooled.displayOptions.scaleFilter = .nearest
+        for (dw,dh) in [(960,600),(1920,1200)]{
+            let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:dw,height:dh,mipmapped:false)
+            d.storageMode = .private;d.usage = .renderTarget
+            guard let target=pooled.device.makeTexture(descriptor:d) else{throw PreviewError.texture}
+            pass.colorAttachments[0].texture=target
+            var times=[[Double](),[Double]()]
+            for i in 0..<18{
+                for path in (i%2==0 ? [0,1]:[1,0]){
+                    pooled.d7Settings.directEDR=path==1
+                    try pooled.encode(pass,width:dw,height:dh)
+                    if i>=3,let ms=pooled.d7LastOffscreenGPUms{times[path].append(ms)}
+                }
+            }
+            for path in 0...1{
+                let a=times[path].sorted();guard a.count==15 else{throw PreviewError.mismatch}
+                print("D12_EDR_BENCH \(dw)x\(dh) \(path==0 ? "reference":"direct") median_ms=\(String(format:"%.4f",a[7])) p90_ms=\(String(format:"%.4f",a[13]))")
+            }
+        }
+        pooled.mode = .pixel;pooled.displayOptions = .standard
+        pass.colorAttachments[0].texture=edrOut
+
         // The next game must not see a previous adapter's image or callback.
         let priorSession=pooled.displaySessionGeneration
         pooled.quiesceDisplaySession()

@@ -11,6 +11,7 @@ struct DisplayD7Settings:Equatable {
     var halfBloom=false
     var reuseScratch=false
     var adaptiveBloom=false
+    var directEDR=false
     var normalized:Self {
         var s=self
         s.bloom=s.bloom.isFinite ? min(1,max(0,s.bloom)):0

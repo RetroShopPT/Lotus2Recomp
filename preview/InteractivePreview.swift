@@ -50,9 +50,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.display.d10.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.display.d12.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.26 Hybrid — Display D10 Experimental"
+    static let version="0.26 Hybrid — Display D12 Experimental"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -136,7 +136,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game=GameView(frame:.zero,device:presenter.device)
         let d7env=ProcessInfo.processInfo.environment
         d10Requested=d7env["LOTUS_D10_REALTIME_PROTECTION"]=="1"
-        presenter.d7Settings=DisplayD7Settings(edrRequested:d7env["LOTUS_D7_EDR"]=="1",bloom:Float(d7env["LOTUS_D7_BLOOM"] ?? "") ?? 0,pacing:d7env["LOTUS_D7_PACING"]=="1",motion:d7env["LOTUS_D7_MOTION"]=="1",radius:Int(d7env["LOTUS_D7_RADIUS"] ?? "") ?? 2,halfBloom:d7env["LOTUS_D8_HALF_BLOOM"]=="1",reuseScratch:d7env["LOTUS_D8_REUSE_SCRATCH"]=="1",adaptiveBloom:d7env["LOTUS_D9_ADAPTIVE_BLOOM"]=="1")
+        presenter.d7Settings=DisplayD7Settings(edrRequested:d7env["LOTUS_D7_EDR"]=="1",bloom:Float(d7env["LOTUS_D7_BLOOM"] ?? "") ?? 0,pacing:d7env["LOTUS_D7_PACING"]=="1",motion:d7env["LOTUS_D7_MOTION"]=="1",radius:Int(d7env["LOTUS_D7_RADIUS"] ?? "") ?? 2,halfBloom:d7env["LOTUS_D8_HALF_BLOOM"]=="1",reuseScratch:d7env["LOTUS_D8_REUSE_SCRATCH"]=="1",adaptiveBloom:d7env["LOTUS_D9_ADAPTIVE_BLOOM"]=="1",directEDR:d7env["LOTUS_D12_DIRECT_EDR"]=="1")
         if let path=d7env["LOTUS_D8_MASK"],!path.isEmpty{
             do{presenter.d8Mask=try DisplayD8MaskFile.load(url:URL(fileURLWithPath:path))}
             catch{print("D8_MASK_FALLBACK: invalid/unreadable file; procedural mask retained")}
