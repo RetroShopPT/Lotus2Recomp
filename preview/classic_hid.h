@@ -18,10 +18,20 @@ uint32_t classic_hid_vendor_id(unsigned index);
 uint32_t classic_hid_product_id(unsigned index);
 uint64_t classic_hid_connection_id(unsigned index);
 /* Report 17 read-only; 5 normalized bytes: type, flags, major, port+3, minor.
-   No commands, EEPROM, flash, reset or output reports. Call only while paused.
+   No EEPROM, flash or reset. Call only while paused.
    Returns 1 for a validated reply, 0 otherwise. */
 int classic_hid_blissbox_status(unsigned index,uint8_t *out,unsigned capacity);
 int classic_hid_blissbox_parse(uint32_t vendor,uint32_t product,const uint8_t *report,unsigned length,uint8_t *out);
+/* Feature report 21: twelve pressure bytes. Only request on a freshly
+   identified pressure-capable controller. All API calls are main-thread,
+   paused diagnostics; normal gameplay remains non-exclusive HID. */
+int classic_hid_blissbox_pressure_parse(uint32_t vendor,uint32_t product,const uint8_t *report,unsigned length,uint8_t *out);
+int classic_hid_blissbox_pressure(unsigned index,uint8_t *out,unsigned capacity);
+/* One finite, firmware-managed pulse. No arbitrary vendor command access.
+   Returns 1 if accepted by IOKit, not proof of physical motor response. */
+int classic_hid_blissbox_rumble_packet(uint32_t vendor,uint32_t product,const uint8_t *status,uint8_t *out,unsigned capacity);
+int classic_hid_blissbox_rumble_test(unsigned index);
+
 
 /* Pure mapping functions, also used by synthetic tests. */
 uint32_t classic_hid_axis(int64_t value,int64_t minimum,int64_t maximum,int vertical);

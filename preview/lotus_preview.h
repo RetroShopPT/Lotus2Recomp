@@ -13,6 +13,8 @@ typedef struct {
  uint64_t frame,steps,cycles,blits,valid_frames,invalid_frames;
  uint64_t first_prompt,menu_prompt,game_prompt;
  uint32_t pc,disk_reads,valid_image,fault;
+ /* Observational only: exact pixel changes across consecutive valid rasters. */
+ uint64_t changed_rasters;
 } LotusPreviewStatus;
 /* Returns 0 on success; 1=read/size, 2=unsupported hash, 3=already open. */
 int lotus_preview_open(const char *adf);

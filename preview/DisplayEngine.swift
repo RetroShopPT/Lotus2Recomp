@@ -1,0 +1,252 @@
+import Foundation
+
+// Host-only presentation options. No guest memory, clock or game simulation.
+// Pixel values are encoded SDR (not a linear-light or HDR calibration).
+struct DisplayTone: Codable, Equatable {
+    var gain=1.0, contrast=1.0, saturation=1.0, gamma=1.0
+    static let neutral=Self()
+    private static func clamp(_ x:Double,_ lo:Double,_ hi:Double)->Double {
+        x.isFinite ? min(hi,max(lo,x)):1
+    }
+    mutating func normalize(){
+        gain=Self.clamp(gain,0.5,1.5);contrast=Self.clamp(contrast,0.5,1.5)
+        saturation=Self.clamp(saturation,0,2);gamma=Self.clamp(gamma,0.5,2)
+    }
+    var shaderParameters:SIMD4<Float>{
+        var v=self;v.normalize();return SIMD4(Float(v.gain),Float(v.contrast),Float(v.saturation),Float(v.gamma))
+    }
+    // Scalar reference for the Metal fragment, including neutral identity.
+    func reference(_ rgb:SIMD3<Float>)->SIMD3<Float>{
+        let p=shaderParameters
+        if p==SIMD4<Float>(repeating:1){return rgb}
+        let luminance=rgb.x*0.2126+rgb.y*0.7152+rgb.z*0.0722
+        let c=SIMD3<Float>(repeating:luminance)+(rgb-SIMD3<Float>(repeating:luminance))*p.z
+        let v=(c-SIMD3<Float>(repeating:0.5))*p.y+SIMD3<Float>(repeating:0.5)
+        return SIMD3<Float>(pow(min(1,max(0,v.x*p.x)),1/p.w),pow(min(1,max(0,v.y*p.x)),1/p.w),pow(min(1,max(0,v.z*p.x)),1/p.w))
+    }
+}
+struct DisplayEngineOptions: Codable, Equatable {
+    var integerScaling=false
+    var exactTextureReuse=false
+    var queueDepth=2
+    var adaptiveQueue=false
+    var telemetry=false
+    var vignette=0.0
+    var cornerRadius=0.0
+    var tone=DisplayTone.neutral
+    static let standard=Self()
+    mutating func normalize(){
+        if !(1...2).contains(queueDepth){queueDepth=2};tone.normalize()
+        vignette=vignette.isFinite ? min(1,max(0,vignette)):0
+        cornerRadius=cornerRadius.isFinite ? min(0.25,max(0,cornerRadius)):0
+    }
+    var edgeParameters:SIMD4<Float>{var v=self;v.normalize();return SIMD4(Float(v.vignette),Float(v.cornerRadius),0,0)}
+}
+// Missing or malformed optional enhancement fields must not reset other
+// game preferences. Keep valid values when adding future options.
+extension DisplayTone {
+    private enum CodingKeys:String,CodingKey{case gain,contrast,saturation,gamma}
+    init(from decoder:Decoder)throws{
+        self = .neutral
+        guard let c=try? decoder.container(keyedBy:CodingKeys.self) else{return}
+        gain=(try? c.decode(Double.self,forKey:.gain)) ?? 1
+        contrast=(try? c.decode(Double.self,forKey:.contrast)) ?? 1
+        saturation=(try? c.decode(Double.self,forKey:.saturation)) ?? 1
+        gamma=(try? c.decode(Double.self,forKey:.gamma)) ?? 1
+        normalize()
+    }
+}
+extension DisplayEngineOptions {
+    private enum CodingKeys:String,CodingKey{case integerScaling,exactTextureReuse,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius}
+    init(from decoder:Decoder)throws{
+        self = .standard
+        guard let c=try? decoder.container(keyedBy:CodingKeys.self) else{return}
+        integerScaling=(try? c.decode(Bool.self,forKey:.integerScaling)) ?? false
+        exactTextureReuse=(try? c.decode(Bool.self,forKey:.exactTextureReuse)) ?? false
+        queueDepth=(try? c.decode(Int.self,forKey:.queueDepth)) ?? 2
+        adaptiveQueue=(try? c.decode(Bool.self,forKey:.adaptiveQueue)) ?? false
+        telemetry=(try? c.decode(Bool.self,forKey:.telemetry)) ?? false
+        vignette=(try? c.decode(Double.self,forKey:.vignette)) ?? 0
+        cornerRadius=(try? c.decode(Double.self,forKey:.cornerRadius)) ?? 0
+        tone=(try? c.decode(DisplayTone.self,forKey:.tone)) ?? .neutral
+        normalize()
+    }
+}
+struct DisplayViewport: Equatable {
+    let x,y,width,height:Double
+    // Non-nil for a successful integer fit. For 4:3 correction, only
+    // vertical scale is integer; horizontal scale uses corrected aspect.
+    let integerRows:Int?
+    static func fit(width:Int,height:Int,sourceWidth:Int,sourceHeight:Int,aspect43:Bool,integer:Bool)->Self? {
+        guard width>0,height>0,sourceWidth>0,sourceHeight>0,
+              width<=32768,height<=32768,sourceWidth<=32768,sourceHeight<=32768 else{return nil}
+        let aspect=aspect43 ? 4.0/3.0:Double(sourceWidth)/Double(sourceHeight)
+        let vw=min(Double(width),Double(height)*aspect),vh=vw/aspect
+        if integer {
+            // A small epsilon avoids dropping a full scale step due to FP
+            // representation of 4:3. Recheck the final rectangle against bounds.
+            var rows=Int(floor(vh/Double(sourceHeight)+1e-10))
+            while rows>=1 {
+                let ih=Double(rows*sourceHeight)
+                let iw=aspect43 ? (ih*aspect).rounded(.down):Double(rows*sourceWidth)
+                if iw>=1,iw<=Double(width),ih<=Double(height){
+                    return Self(x:floor((Double(width)-iw)/2),y:floor((Double(height)-ih)/2),width:iw,height:ih,integerRows:rows)
+                }
+                rows-=1
+            }
+        }
+        // Preserve the exact existing viewport calculation on default or
+        // undersized displays; no crop or forced stretch.
+        return Self(x:(Double(width)-vw)/2,y:(Double(height)-vh)/2,width:vw,height:vh,integerRows:nil)
+    }
+    var shaderVector:SIMD4<Float>{SIMD4(Float(x),Float(y),Float(width),Float(height))}
+}
+// CPU-side exact repeat decision. Data equality may use optimized system
+// routines; no custom NEON instructions or hash collision assumptions.
+struct DisplayTextureHistory {
+    private var bytes:Data?
+    mutating func reset(){bytes=nil}
+    func canReuse(_ candidate:Data,enabled:Bool)->Bool{enabled && bytes==candidate}
+    mutating func publish(_ data:Data,enabled:Bool){bytes=enabled ? data:nil}
+}
+struct DisplayEngineCounters {
+    private(set) var allocations:UInt64=0,reused:UInt64=0,uploadedBytes:UInt64=0,backpressure:UInt64=0
+    mutating func upload(bytes:Int,reused:Bool){
+        if reused{self.reused &+= 1}else{allocations &+= 1;uploadedBytes &+= UInt64(max(0,bytes))}
+    }
+    mutating func queueFull(){backpressure &+= 1}
+    var summary:String{"Tex \(allocations) | Reuse \(reused) | Upload \(uploadedBytes/1024) KiB | Busy \(backpressure)"}
+}
+
+// Optional encoded-SDR output-space effects. Local coordinates in physical pixels.
+// A rounded viewport is a presentation mask, never an alteration of guest raster.
+struct DisplayEdgeFilter {
+    static func factor(local:SIMD2<Float>,size:SIMD2<Float>,options:DisplayEngineOptions)->Float {
+        guard size.x>0,size.y>0,size.x.isFinite,size.y.isFinite,local.x.isFinite,local.y.isFinite else{return 1}
+        let p=options.edgeParameters
+        if p.x==0 && p.y==0{return 1}
+        let uv=local/size,n=uv*2-SIMD2<Float>(repeating:1)
+        let shade=1-p.x*min(1,max(0,(n.x*n.x+n.y*n.y)*0.5))
+        if p.y==0{return shade}
+        let radius=p.y*min(size.x,size.y)
+        let centered=local-size*0.5
+        let q=SIMD2(abs(centered.x),abs(centered.y))-size*0.5+SIMD2<Float>(repeating:radius)
+        let positive=SIMD2(max(q.x,0),max(q.y,0))
+        let distance=sqrt(positive.x*positive.x+positive.y*positive.y)+min(max(q.x,q.y),0)-radius
+        return shade*min(1,max(0,0.5-distance))
+    }
+}
+// Completion telemetry is not scanout/input-to-photon timing. Only bounded,
+// finite samples from the current presentation generation are accepted.
+struct DisplayPacing {
+    static let windowSize=30
+    private(set) var depth=2
+    private(set) var targetFPS=60
+    private(set) var generation:UInt64=0
+    private(set) var lastWallP90:Double?,lastGPUP90:Double?
+    private var wall=[Double](),gpu=[Double](),pressure=false,quietWindows=0
+    mutating func reset(fps:Int){
+        targetFPS=(1...1000).contains(fps) ? fps:60;generation &+= 1
+        depth=2;lastWallP90=nil;lastGPUP90=nil;wall.removeAll(keepingCapacity:true)
+        gpu.removeAll(keepingCapacity:true);pressure=false;quietWindows=0
+    }
+    mutating func queueFull(){pressure=true;depth=2;quietWindows=0}
+    private static func p90(_ samples:[Double])->Double?{
+        guard !samples.isEmpty else{return nil}
+        let sorted=samples.sorted();return sorted[(sorted.count*9+9)/10-1]
+    }
+    mutating func completed(wallSeconds:Double,gpuSeconds:Double?,ok:Bool,generation token:UInt64){
+        guard token==generation else{return}
+        guard ok,wallSeconds.isFinite,wallSeconds>=0,wallSeconds<=10 else{
+            depth=2;quietWindows=0;pressure=true;return
+        }
+        wall.append(wallSeconds)
+        if let g=gpuSeconds,g.isFinite,g>=0,g<=10{gpu.append(g)}
+        guard wall.count==Self.windowSize else{return}
+        lastWallP90=Self.p90(wall);lastGPUP90=Self.p90(gpu)
+        let budget=1/Double(targetFPS),p90=lastWallP90 ?? budget
+        // Hysteresis: three quiet windows before reducing queue depth;
+        // restore depth two after any pressure or one expensive window.
+        if pressure || p90>budget*0.85{depth=2;quietWindows=0}
+        else if p90<=budget*0.60{quietWindows=min(3,quietWindows+1);if quietWindows==3{depth=1}}
+        else{quietWindows=0}
+        wall.removeAll(keepingCapacity:true);gpu.removeAll(keepingCapacity:true);pressure=false
+    }
+    var summary:String{
+        let w=lastWallP90.map{String(format:"%.2f",$0*1000)} ?? "—"
+        let g=lastGPUP90.map{String(format:"%.2f",$0*1000)} ?? "—"
+        return "Completion p90 \(w) ms | GPU p90 \(g) ms"
+    }
+}
+
+// RTG is a host surface contract, not an Amiga RTG register or mode driver.
+// A fixed memory budget also protects callers from malformed mode descriptions.
+struct RTGSurfaceLayout: Equatable {
+    static let maxDimension=4096, maxBytes=64*1024*1024
+    let width,height,rowBytes,byteCount:Int
+    init?(width:Int,height:Int,rowBytes:Int?=nil){
+        guard (1...Self.maxDimension).contains(width),(1...Self.maxDimension).contains(height) else{return nil}
+        let tight=width*4,stride=rowBytes ?? tight
+        guard stride>=tight,stride<=Self.maxBytes,(stride%4)==0 else{return nil}
+        let (bytes,overflow)=stride.multipliedReportingOverflow(by:height)
+        guard !overflow,bytes<=Self.maxBytes else{return nil}
+        self.width=width;self.height=height;self.rowBytes=stride;byteCount=bytes
+    }
+    func accepts(_ data:Data)->Bool{data.count==byteCount}
+    func viewport(targetWidth:Int,targetHeight:Int,profile:CRTProfile)->DisplayViewport?{
+        guard RTGSurfaceLayout(width:targetWidth,height:targetHeight) != nil else{return nil}
+        return DisplayViewport.fit(width:targetWidth,height:targetHeight,sourceWidth:width,sourceHeight:height,aspect43:profile.aspect43,integer:profile.integerScaling)
+    }
+}
+
+// A profile changes appearance only. Never copy a CPU, guest timing, refresh,
+// audio, interpolation, input, queue depth or diagnostic setting into a profile.
+struct CRTProfile: Codable, Equatable {
+    var mode=0,intensity=1.0,aspect43=false,softPicture=false,integerScaling=false
+    var mask=1,maskStrength=0.55,maskPitch=0,maskCompensation=true
+    var tone=DisplayTone.neutral,vignette=0.0,cornerRadius=0.0
+    static let clean=Self()
+    mutating func normalize(){
+        mode=(0...3).contains(mode) ? mode:0
+        intensity=intensity.isFinite ? min(1,max(0,intensity)):1
+        mask=CRTMask(rawValue:mask)==nil ? 1:mask
+        maskStrength=maskStrength.isFinite ? min(1,max(0,maskStrength)):0.55
+        maskPitch=(0...3).contains(maskPitch) ? maskPitch:0
+        tone.normalize();vignette=vignette.isFinite ? min(1,max(0,vignette)):0
+        cornerRadius=cornerRadius.isFinite ? min(0.25,max(0,cornerRadius)):0
+    }
+    var options:DisplayEngineOptions{var o=DisplayEngineOptions.standard;o.tone=tone;o.vignette=vignette;o.cornerRadius=cornerRadius;o.integerScaling=integerScaling;o.normalize();return o}
+
+}
+struct CRTProfileLibrary: Codable, Equatable {
+    struct Entry:Codable,Equatable {let name:String;let profile:CRTProfile}
+    static let capacity=16
+    private(set) var entries:[Entry]=[]
+    init(){}
+    static func validName(_ s:String)->String?{
+        let n=s.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !n.isEmpty,n.utf8.count<=64,!n.unicodeScalars.contains(where:{CharacterSet.controlCharacters.contains($0)}) else{return nil}
+        return n
+    }
+    private static func key(_ n:String)->String{n.precomposedStringWithCanonicalMapping.lowercased()}
+    @discardableResult mutating func save(name:String,profile:CRTProfile,replace:Bool=false)->Bool{
+        guard let n=Self.validName(name) else{return false}
+        var p=profile;p.normalize()
+        if let i=entries.firstIndex(where:{Self.key($0.name)==Self.key(n)}){
+            guard replace else{return false};entries[i]=Entry(name:n,profile:p);return true
+        }
+        guard entries.count<Self.capacity else{return false};entries.append(Entry(name:n,profile:p));return true
+    }
+    @discardableResult mutating func remove(at i:Int)->Bool{guard entries.indices.contains(i) else{return false};entries.remove(at:i);return true}
+    private enum CodingKeys:String,CodingKey{case entries}
+    private struct Lossy:Decodable{let value:Entry?;init(from decoder:Decoder)throws{value=try? Entry(from:decoder)}}
+    init(from decoder:Decoder)throws{
+        self.init()
+        guard let c=try? decoder.container(keyedBy:CodingKeys.self),var a=try? c.nestedUnkeyedContainer(forKey:.entries) else{return}
+        // Bounded decode; bad entries and duplicate names do not erase good ones.
+        for _ in 0..<Self.capacity where !a.isAtEnd {
+            guard let item=try? a.decode(Lossy.self) else{break}
+            if let e=item.value{_ = save(name:e.name,profile:e.profile)}
+        }
+    }
+}

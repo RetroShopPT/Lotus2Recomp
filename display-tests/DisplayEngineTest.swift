@@ -1,0 +1,209 @@
+import Foundation
+
+@main struct DisplayEngineTest {
+    static func main() throws {
+        var geometryCases=0
+        // Physical drawable sizes, many odd boundaries and non-320 sources.
+        for sw in [160,256,320,640,1280] {for sh in [144,200,256,480,720] {
+            for w in stride(from:1,through:4096,by:67){for h in stride(from:1,through:2160,by:53){
+                for aspect in [false,true] {for integer in [false,true] {
+                    let g=DisplayViewport.fit(width:w,height:h,sourceWidth:sw,sourceHeight:sh,aspect43:aspect,integer:integer)!
+                    precondition(g.x>=(-1e-8) && g.y>=(-1e-8) && g.width>0 && g.height>0)
+                    precondition(g.x+g.width<=Double(w)+1e-8 && g.y+g.height<=Double(h)+1e-8)
+                    let a=aspect ? 4.0/3.0:Double(sw)/Double(sh)
+                    if let n=g.integerRows{
+                        precondition(integer && n>=1 && g.height==Double(sh*n))
+                        precondition(g.x==floor(g.x) && g.y==floor(g.y))
+                        precondition(aspect ? abs(g.width-g.height*a)<1.001 : g.width==Double(sw*n))
+                        precondition(Double((n+1)*sh)>Double(h) || (aspect ? floor(Double((n+1)*sh)*a):Double((n+1)*sw))>Double(w))
+                    }else{
+                        let vw=min(Double(w),Double(h)*a),vh=vw/a
+                        precondition(g.width==vw && g.height==vh && g.x==(Double(w)-vw)/2 && g.y==(Double(h)-vh)/2)
+                    }
+                    geometryCases+=1
+                }}
+            }}
+        }}
+        precondition(DisplayViewport.fit(width:0,height:480,sourceWidth:320,sourceHeight:200,aspect43:false,integer:true)==nil)
+        precondition(DisplayViewport.fit(width:Int.max,height:480,sourceWidth:320,sourceHeight:200,aspect43:false,integer:true)==nil)
+        precondition(DisplayViewport.fit(width:1000,height:700,sourceWidth:320,sourceHeight:200,aspect43:false,integer:true)==DisplayViewport(x:20,y:50,width:960,height:600,integerRows:3))
+        print("PASS: \(geometryCases) viewport cases, exact legacy geometry and integer fit/fallback")
+        let values:[Double]=[0,0.5,0.75,1,1.25,1.5,2,.infinity,.nan]
+        var tones=0
+        for g in values{for c in values{for s in values{for a in values{
+            var t=DisplayTone(gain:g,contrast:c,saturation:s,gamma:a);t.normalize()
+            let p=t.shaderParameters
+            precondition((0.5...1.5).contains(p.x) && (0.5...1.5).contains(p.y) && (0...2).contains(p.z) && (0.5...2).contains(p.w))
+            for x in stride(from:0,through:255,by:17){
+                let rgb=SIMD3<Float>(Float(x)/255,Float(255-x)/255,Float(x%101)/100)
+                let out=t.reference(rgb);precondition(out.x.isFinite && out.y.isFinite && out.z.isFinite && (0...1).contains(out.x) && (0...1).contains(out.y) && (0...1).contains(out.z))
+                precondition(DisplayTone.neutral.reference(rgb)==rgb)
+                tones+=1
+            }
+        }}}}
+        var desaturated=DisplayTone.neutral;desaturated.saturation=0
+        let y=desaturated.reference(SIMD3<Float>(1,0,0));precondition(abs(y.x-0.2126)<0.00001 && y.x==y.y && y.y==y.z)
+        print("PASS: \(tones) SDR reference colors, finite ranges, neutral identity and luminance")
+        var history=DisplayTextureHistory(),stats=DisplayEngineCounters()
+        let a=Data(repeating:0x55,count:320*200*4);var b=a;b[b.count-1]=0x54
+        for i in 0..<1000 {
+            let data=i%7==0 ? b:a,enabled=i%13 != 0
+            let expected=enabled && i>0 && (i-1)%13 != 0 && ((i%7==0)==((i-1)%7==0))
+            let reuse=history.canReuse(data,enabled:enabled);precondition(reuse==expected)
+            history.publish(data,enabled:enabled);stats.upload(bytes:data.count,reused:reuse)
+        }
+        precondition(stats.allocations+stats.reused==1000 && stats.uploadedBytes==stats.allocations*UInt64(a.count))
+        history.reset();precondition(!history.canReuse(a,enabled:true));stats.queueFull();precondition(stats.backpressure==1)
+        print("PASS: 1000 exact repeat decisions incl. single-byte differences, enable/disable, byte counters and reset")
+        var config=AmigaGameConfiguration();config.aspect43=true;config.volume=0.25
+        let old=try JSONEncoder().encode(config)
+        let restored=try JSONDecoder().decode(AmigaGameConfiguration.self,from:old)
+        precondition(restored.displayEngine==nil && restored.displayOptions == .standard)
+        var v=DisplayEngineOptions.standard;v.integerScaling=true;v.exactTextureReuse=true;v.queueDepth=1;v.telemetry=true;v.tone.gain=1.2;v.tone.gamma=1.8
+        config.displayEngine=v
+        let decoded=try JSONDecoder().decode(AmigaGameConfiguration.self,from:JSONEncoder().encode(config))
+        precondition(decoded==config && decoded.displayOptions==v)
+        config.displayEngine?.queueDepth=Int.max;config.displayEngine?.tone.gain = .nan;config.normalize()
+        precondition(config.displayOptions.queueDepth==2 && config.displayOptions.tone.gain==1 && config.aspect43 && config.volume==0.25)
+        var json=try JSONSerialization.jsonObject(with:old) as! [String:Any]
+        json["displayEngine"]=["integerScaling":true,"queueDepth":"bad","tone":["gain":1.25,"gamma":"bad"]] as [String:Any]
+        let partial=try JSONDecoder().decode(AmigaGameConfiguration.self,from:JSONSerialization.data(withJSONObject:json))
+        precondition(partial.aspect43 && partial.volume==0.25 && partial.displayOptions.integerScaling && partial.displayOptions.queueDepth==2 && partial.displayOptions.tone.gain==1.25 && partial.displayOptions.tone.gamma==1)
+        json["displayEngine"]="bad"
+        let invalid=try JSONDecoder().decode(AmigaGameConfiguration.self,from:JSONSerialization.data(withJSONObject:json))
+        precondition(invalid.aspect43 && invalid.volume==0.25 && invalid.displayOptions == .standard)
+        print("PASS: legacy preference migration, complete round-trip, isolated normalization and malformed enhancement recovery")
+        for mode in CRTMask.allCases {
+            let tile=mode.tileRGBA
+            precondition(tile.count==24*24*4 && mode.average>=0 && mode.average<=1 && !mode.name.isEmpty && !mode.key.isEmpty && !mode.detail.isEmpty)
+            let sums=(0..<3).map{k in stride(from:k,to:tile.count,by:4).reduce(0){$0+Int(tile[$1])}}
+            precondition(sums[0]==sums[1] && sums[1]==sums[2])
+            precondition(stride(from:3,to:tile.count,by:4).allSatisfy{tile[$0]==255})
+        }
+        precondition(Set(CRTMask.allCases.map{$0.key}).count==14)
+        print("PASS: 14 mask tiles, 8064 RGBA texels, neutral RGB averages, stable IDs")
+        var tests=0
+        for start:UInt64 in [0,1,1<<53,UInt64.max-10] {
+            for interval in [0.020,1/60.0,1/120.0] {
+                var t=AmigaPresentationTimeline(interval:interval)
+                for n in 0...5 {t.push(start+UInt64(n),now:Double(n)*interval)}
+                for n in 0...1000 {
+                    let time=interval*Double(n)/200
+                    var copy=t;let sel=copy.select(now:time)!
+                    precondition(sel.older>=start && sel.newer<=start+5 && sel.older<=sel.newer && sel.phase>=0 && sel.phase<=1)
+                    let position=time/interval-1
+                    let expected=position < -0.25 ? 4 : max(0,min(5,position))
+                    precondition(abs(Double(sel.older-start)+(sel.older==sel.newer ? 0:sel.phase)-expected)<1e-9)
+                    tests+=1
+                }
+            }
+        }
+        var t=AmigaPresentationTimeline(interval:.nan)
+        t.push(UInt64.max-1,now:0);t.push(UInt64.max,now:0.02)
+        let s=t.select(now:Double.greatestFiniteMagnitude)!;precondition(s.older==UInt64.max-1 && s.newer==UInt64.max && s.phase==0)
+        t.push(0,now:1);precondition(t.fields==[0])
+        print("PASS: \(tests) timeline phase cases incl. counters > 2^53 and UInt64.max, wrap and nonfinite interval")
+        var edges=0
+        for width in [1,17,320,640,1920,3840] {for height in [1,19,200,480,1080] {
+            for vignette in [0.0,0.2,0.5,1.0] {for radius in [0.0,0.05,0.15,0.25] {
+                var options=DisplayEngineOptions.standard;options.vignette=vignette;options.cornerRadius=radius
+                let size=SIMD2(Float(width),Float(height))
+                for y in 0...12 {for x in 0...12 {
+                    let local=SIMD2(Float(x)*size.x/12,Float(y)*size.y/12)
+                    let f=DisplayEdgeFilter.factor(local:local,size:size,options:options)
+                    let opposite=DisplayEdgeFilter.factor(local:size-local,size:size,options:options)
+                    precondition(f.isFinite && (0...1).contains(f) && abs(f-opposite)<0.001)
+                    if vignette==0 && radius==0 {precondition(f==1)}
+                    edges+=1
+                }}
+            }}
+        }}
+        print("PASS: \(edges) D2 edge-filter cases, neutral identity, bounds and symmetry")
+        var pacingCases=0
+        for fps in [50,60,90,120,144,165,240] {
+            let budget=1/Double(fps)
+            var p=DisplayPacing();p.reset(fps:fps);let token=p.generation
+            for i in 0..<90 {
+                p.completed(wallSeconds:budget*0.4,gpuSeconds:budget*0.2,ok:true,generation:token)
+                precondition(p.depth == (i==89 ? 1:2));pacingCases+=1
+            }
+            precondition(abs(p.lastWallP90!-budget*0.4)<1e-10 && abs(p.lastGPUP90!-budget*0.2)<1e-10)
+            p.queueFull();precondition(p.depth==2)
+            for _ in 0..<30 {p.completed(wallSeconds:budget*0.4,gpuSeconds:nil,ok:true,generation:token);pacingCases+=1}
+            precondition(p.depth==2 && p.lastGPUP90==nil)
+            for _ in 0..<90 {p.completed(wallSeconds:budget*0.4,gpuSeconds:budget*0.2,ok:true,generation:token);pacingCases+=1}
+            precondition(p.depth==1)
+            for i in 0..<30 {p.completed(wallSeconds:i<26 ? budget*0.4:budget*1.1,gpuSeconds:nil,ok:true,generation:token);pacingCases+=1}
+            precondition(p.depth==2 && abs(p.lastWallP90!-budget*1.1)<1e-10)
+            p.reset(fps:fps);precondition(p.depth==2 && p.lastWallP90==nil)
+            for _ in 0..<90 {p.completed(wallSeconds:0,gpuSeconds:0,ok:true,generation:token);pacingCases+=1}
+            precondition(p.depth==2 && p.lastWallP90==nil)
+            for _ in 0..<90 {p.completed(wallSeconds:budget*0.4,gpuSeconds:.nan,ok:true,generation:p.generation);pacingCases+=1}
+            precondition(p.depth==1 && p.lastGPUP90==nil)
+            p.completed(wallSeconds:.nan,gpuSeconds:nil,ok:true,generation:p.generation);precondition(p.depth==2)
+            p.completed(wallSeconds:0,gpuSeconds:nil,ok:false,generation:p.generation);precondition(p.depth==2)
+        }
+        print("PASS: \(pacingCases) D2 completion cases across 7 refresh rates, hysteresis, p90, invalid timestamps, generation reset and pressure")
+        var d2=DisplayEngineOptions.standard;d2.adaptiveQueue=true;d2.vignette=0.6;d2.cornerRadius=0.1
+        let roundTrip=try JSONDecoder().decode(DisplayEngineOptions.self,from:JSONEncoder().encode(d2));precondition(roundTrip==d2)
+        let d1=try JSONDecoder().decode(DisplayEngineOptions.self,from:Data(#"{"queueDepth":1,"integerScaling":true,"telemetry":true}"#.utf8))
+        precondition(d1.queueDepth==1 && d1.integerScaling && d1.telemetry && !d1.adaptiveQueue && d1.vignette==0 && d1.cornerRadius==0)
+        let malformed=try JSONDecoder().decode(DisplayEngineOptions.self,from:Data(#"{"adaptiveQueue":"bad","vignette":-1,"cornerRadius":100,"queueDepth":1}"#.utf8))
+        precondition(!malformed.adaptiveQueue && malformed.vignette==0 && malformed.cornerRadius==0.25 && malformed.queueDepth==1)
+        print("PASS: D2 preference roundtrip and D1 migration, malformed fields isolated")
+        var surfaceCases=0
+        let sizes=[Int.min,-1,0,1,7,17,200,320,480,640,1080,1920,2160,3840,4096,4097,Int.max]
+        for w in sizes {for h in sizes {for padding in [-8,-1,0,4,64,1024,64*1024*1024] {
+            let validSize=(1...4096).contains(w) && (1...4096).contains(h)
+            let stride=validSize ? w*4+padding:padding
+            let expected=validSize && stride>=w*4 && stride%4==0 && stride*h<=64*1024*1024
+            let l=RTGSurfaceLayout(width:w,height:h,rowBytes:stride)
+            precondition((l != nil)==expected)
+            if let l=l{precondition(l.byteCount==stride*h && l.rowBytes==stride)}
+            surfaceCases+=1
+        }}}
+        let small=RTGSurfaceLayout(width:17,height:11,rowBytes:80)!
+        precondition(small.accepts(Data(count:880)) && !small.accepts(Data(count:879)) && !small.accepts(Data(count:881)))
+        precondition(RTGSurfaceLayout(width:4096,height:4096)!.byteCount==64*1024*1024)
+        precondition(RTGSurfaceLayout(width:4096,height:4096,rowBytes:16388)==nil)
+        var rtgGeometry=0
+        for w in [1,17,320,640,720,1280,1920,3840,4096] {for h in [1,13,200,480,576,720,1080,2160,4096] {
+            let l=RTGSurfaceLayout(width:w,height:h)!
+            for tw in [1,319,640,1280,1920,3840,4096] {for th in [1,199,480,720,1080,2160,4096] {for aspect in [false,true] {for integer in [false,true] {
+                var p=CRTProfile.clean;p.aspect43=aspect;p.integerScaling=integer
+                let g=l.viewport(targetWidth:tw,targetHeight:th,profile:p)!
+                precondition(g==DisplayViewport.fit(width:tw,height:th,sourceWidth:w,sourceHeight:h,aspect43:aspect,integer:integer)!)
+                precondition(g.x>=(-1e-8) && g.y>=(-1e-8) && g.x+g.width<=Double(tw)+1e-8 && g.y+g.height<=Double(th)+1e-8)
+                rtgGeometry+=1
+            }}}}
+        }}
+        print("PASS: \(surfaceCases) RTG layout cases and \(rtgGeometry) size-aware viewport cases, padding and 64 MiB limit")
+        var profileCases=0
+        for mode in 0...3 {for mask in CRTMask.allCases {for pitch in 0...3 {for soft in [false,true] {for integer in [false,true] {
+            var c=AmigaGameConfiguration();c.engine = .musashi;c.videoStandard = .ntsc;c.presentationFPS=120;c.smoothMotion=true;c.volume=0.19;c.swapPorts=true;c.showFPS=true
+            c.displayMode=mode;c.intensity=0.4;c.shadowMask=mask.rawValue;c.maskPitch=pitch;c.maskStrength=0.8;c.maskCompensation=false;c.aspect43=true;c.softPicture=soft
+            var o=c.displayOptions;o.integerScaling=integer;o.adaptiveQueue=true;o.queueDepth=1;o.exactTextureReuse=true;o.telemetry=true;o.tone.gamma=1.2;o.vignette=0.3;o.cornerRadius=0.11;c.displayEngine=o
+            let saved=CRTProfile.capture(c)
+            var target=c;target.displayMode=0;target.shadowMask=1;target.intensity=0;target.softPicture = !soft
+            var t=target.displayOptions;t.integerScaling = !integer;t.tone = .neutral;t.cornerRadius=0;target.displayEngine=t
+            saved.apply(to:&target);precondition(target==c)
+            let decoded=try JSONDecoder().decode(CRTProfile.self,from:JSONEncoder().encode(saved));precondition(decoded==saved)
+            profileCases+=1
+        }}}}}
+        var lib=CRTProfileLibrary();let profile=CRTProfile.clean
+        precondition(!lib.save(name:" ",profile:profile) && !lib.save(name:"a\u{0000}b",profile:profile) && !lib.save(name:String(repeating:"é",count:33),profile:profile))
+        precondition(lib.save(name:"  Arcade  ",profile:profile) && lib.entries[0].name=="Arcade" && !lib.save(name:"arcade",profile:profile))
+        for i in 1..<16 {precondition(lib.save(name:"Profile \(i)",profile:profile))}
+        precondition(!lib.save(name:"Overflow",profile:profile) && !lib.remove(at:-1) && lib.remove(at:15))
+        precondition(lib.save(name:"New",profile:profile) && lib.entries.count==16)
+        let libData=try JSONEncoder().encode(lib),reloaded=try JSONDecoder().decode(CRTProfileLibrary.self,from:libData);precondition(reloaded==lib)
+        var c=AmigaGameConfiguration();c.crtProfiles=lib;c.volume=0.21;c.videoStandard = .ntsc
+        let profileJSON=try JSONEncoder().encode(c),round=try JSONDecoder().decode(AmigaGameConfiguration.self,from:profileJSON);precondition(round==c)
+        var object=try JSONSerialization.jsonObject(with:profileJSON) as! [String:Any]
+        object["crtProfiles"]=["entries":[["name":"bad","profile":5],["name":"valid","profile":try JSONSerialization.jsonObject(with:JSONEncoder().encode(profile))]]]
+        let repaired=try JSONDecoder().decode(AmigaGameConfiguration.self,from:JSONSerialization.data(withJSONObject:object));precondition(repaired.volume==0.21 && repaired.video == .ntsc && repaired.crtProfiles?.entries.count==1 && repaired.crtProfiles?.entries.first?.name=="valid")
+        object["crtProfiles"]="invalid"
+        let invalidProfiles=try JSONDecoder().decode(AmigaGameConfiguration.self,from:JSONSerialization.data(withJSONObject:object));precondition(invalidProfiles.volume==0.21 && invalidProfiles.crtProfiles?.entries.isEmpty==true)
+        print("PASS: \(profileCases) CRT profile roundtrips and appearance isolation, 16-profile capacity, malformed entry recovery and duplicate guards")
+    }
+}

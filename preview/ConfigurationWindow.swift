@@ -1,4 +1,37 @@
 import Cocoa
+import PDFKit
+import UniformTypeIdentifiers
+
+// Interface Studio — host-side chrome only. No Metal or guest timing changes.
+private enum LotusStudioTheme: String, CaseIterable {
+    case motorsport, demoscene, classic
+    var title: String {
+        switch self {
+        case .motorsport: return "Lotus Motorsport"
+        case .demoscene: return "Amiga Demoscene"
+        case .classic: return "Classic 1991"
+        }
+    }
+    private static func color(_ rgb: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255,
+                green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+    var background: NSColor { Self.color(self == .motorsport ? 0x080D12 : self == .demoscene ? 0x0B0B20 : 0x20232A) }
+    var sidebar: NSColor { Self.color(self == .motorsport ? 0x10201C : self == .demoscene ? 0x171831 : 0x30353D) }
+    var accent: NSColor { Self.color(self == .motorsport ? 0xF3D429 : self == .demoscene ? 0x00D9F5 : 0xE9A64A) }
+    var selected: NSColor { Self.color(self == .motorsport ? 0x264634 : self == .demoscene ? 0x34304F : 0x4B4640) }
+    var ink: NSColor { Self.color(0xE5E9ED) }
+    var muted: NSColor { Self.color(0xB6C2CC) }
+    static let preferenceKey = "InterfaceStudio.Theme.v1"
+    static func load(_ defaults: UserDefaults) -> Self {
+        defaults.string(forKey: preferenceKey).flatMap(Self.init(rawValue:)) ?? .motorsport
+    }
+}
+
+private final class LotusStudioDocumentView: NSView {
+    override var isFlipped: Bool { true }
+}
 
 /// Original AppKit configuration panel, shared by Amiga ports. Unsupported
 /// game-specific functions are deliberately absent. Callbacks run on main.
@@ -11,48 +44,255 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let fullscreen:()->Void
     private let configureControllers:(()->Void)?
     private let displayNames:[String]
-    private var page=0
-    private let contents=NSStackView()
+    private let buildVersion: String
+    private let checkUpdates: (() -> Void)?
+    private let showAbout: (() -> Void)?
+    private let themeDefaults: UserDefaults
+    private var studioTheme: LotusStudioTheme
+    // Keep the original page IDs for the existing regression suite and adapters.
+    private static let pages: [(id: Int, title: String, detail: String)] = [
+        (5, "Play", "Race setup and quick access"),
+        (1, "Display", "Timing, presentation and picture"),
+        (2, "CRT Studio", "Live phosphor and shadow mask gallery"),
+        (3, "Audio", "Paula output and host volume"),
+        (4, "Controllers", "Input backend and joystick mapping"),
+        (0, "NEO68K", "CPU backend and diagnostic information"),
+        (6, "Enhancements", "Optional host-side picture and motion processing"),
+        (7, "Updates", "Existing source and private update channels"),
+        (9, "Game Archive", "Original manual and front / back covers"),
+        (8, "About", "Build information and credits")
+    ]
+    private var page=5
+    private let gameArchive=LotusGameArchive()
+    private let rootView=NSView(), sidebarView=NSView(), accentRule=NSView()
+    private let contents=NSStackView(), scroll=NSScrollView()
+    private let brand=NSTextField(labelWithString:"ULTIMATE LOTUS 2")
+    private let studioTitle=NSTextField(labelWithString:"INTERFACE STUDIO")
+    private let pageTitle=NSTextField(labelWithString:"")
+    private let pageDetail=NSTextField(wrappingLabelWithString:"")
+    private let footerStatus=NSTextField(labelWithString:"")
+    private var navButtons=[NSButton](), sliderReadouts=[(NSSlider,NSTextField)]()
+    private var themeControl:NSPopUpButton?
     private var engineInfo:NSTextField?,videoInfo:NSTextField?
     private var maskButtons=[NSButton](),maskInfo:NSTextField?
     init(title:String,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,hybridAvailable:Bool,
-         displayNames:[String],activeVideo:AmigaVideoStandard = .pal,changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,closed:@escaping()->Void) {
+         displayNames:[String],activeVideo:AmigaVideoStandard = .pal,changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,buildVersion:String="Research preview",
+         checkUpdates:(()->Void)?=nil,showAbout:(()->Void)?=nil,themeDefaults:UserDefaults = .standard,closed:@escaping()->Void) {
         config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
         self.activeVideo=activeVideo;self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.configureControllers=configureControllers;self.closed=closed
-        let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:660,height:610),
-                          styleMask:[.titled,.closable,.utilityWindow],backing:.buffered,defer:false)
-        panel.title=title+" — Configuration";panel.isReleasedWhenClosed=false
+        self.buildVersion=buildVersion;self.checkUpdates=checkUpdates;self.showAbout=showAbout
+        self.themeDefaults=themeDefaults;self.studioTheme=LotusStudioTheme.load(themeDefaults)
+        let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:960,height:680),
+                          styleMask:[.titled,.closable,.resizable,.utilityWindow],backing:.buffered,defer:false)
+        panel.title=title+" — Interface Studio";panel.isReleasedWhenClosed=false
+        panel.contentMinSize=NSSize(width:850,height:580)
         super.init(window:panel);panel.delegate=self;AmigaDemosceneTheme.apply(panel)
-        let root=NSView()
-        let heading=NSTextField(labelWithString:"AMIGA RECOMP KIT")
-        AmigaDemosceneTheme.eyebrow(heading)
-        let subtitle=NSTextField(labelWithString:"Configuration")
-        AmigaDemosceneTheme.heading(subtitle,size:27)
-        let tabs=NSSegmentedControl(labels:["Game","Display","CRT Masks","Sound","Controls"],trackingMode:.selectOne,target:self,action:#selector(tabChanged(_:)))
-        tabs.selectedSegment=0
-        contents.orientation = .vertical;contents.alignment = .leading;contents.spacing=10
-        let footer=NSStackView(views:[NSButton(title:"Restore Defaults",target:self,action:#selector(resetDefaults)),NSView(),NSButton(title:"Done",target:self,action:#selector(done))])
-        footer.orientation = .horizontal
-        (footer.arrangedSubviews.last as? NSButton)?.keyEquivalent="\r"
-        for v in [heading,subtitle,tabs,contents,footer] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
+        panel.contentView=rootView
+        makeStudio()
+        render()
+    }
+    private func makeStudio(){
+        rootView.wantsLayer=true;sidebarView.wantsLayer=true;accentRule.wantsLayer=true
+        sidebarView.layer?.cornerRadius=10
+        brand.font=NSFont.monospacedSystemFont(ofSize:23,weight:.heavy)
+        studioTitle.font=NSFont.monospacedSystemFont(ofSize:11,weight:.semibold)
+        pageTitle.font=NSFont.systemFont(ofSize:24,weight:.bold)
+        pageDetail.font=NSFont.systemFont(ofSize:12,weight:.medium)
+        pageDetail.maximumNumberOfLines=2
+        footerStatus.font=NSFont.monospacedSystemFont(ofSize:10,weight:.medium)
+        footerStatus.lineBreakMode = .byTruncatingTail
+        footerStatus.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        let nav=NSStackView();nav.orientation = .vertical;nav.alignment = .leading;nav.spacing=4
+        for (index,item) in Self.pages.enumerated(){
+            let b=NSButton(title:String(format:"%02d",Int32(index+1))+"  "+item.title,target:self,action:#selector(navigate(_:)))
+            b.tag=item.id;b.setButtonType(.pushOnPushOff);b.isBordered=false;b.alignment = .left
+            b.font=NSFont.monospacedSystemFont(ofSize:12,weight:.semibold)
+            b.wantsLayer=true;b.layer?.cornerRadius=6
+            let key=String((index+1)%10)
+            b.keyEquivalent=key;b.keyEquivalentModifierMask=[.control]
+            b.toolTip=item.detail+" (Control-"+key+")"
+            b.setAccessibilityLabel(item.title)
+            nav.addArrangedSubview(b)
+            b.widthAnchor.constraint(equalTo:nav.widthAnchor).isActive=true
+            b.heightAnchor.constraint(equalToConstant:28).isActive=true
+            navButtons.append(b)
+        }
+        let themeLabel=NSTextField(labelWithString:"INTERFACE THEME")
+        themeLabel.font=NSFont.monospacedSystemFont(ofSize:10,weight:.semibold)
+        themeLabel.textColor = .secondaryLabelColor
+        let themes=pop(LotusStudioTheme.allCases.map{$0.title},LotusStudioTheme.allCases.firstIndex(of:studioTheme) ?? 0,#selector(themeChanged(_:)))
+        themes.setAccessibilityLabel("Interface theme");themeControl=themes
+        for v in [nav,themeLabel,themes]{v.translatesAutoresizingMaskIntoConstraints=false;sidebarView.addSubview(v)}
         NSLayoutConstraint.activate([
-            heading.topAnchor.constraint(equalTo:root.topAnchor,constant:22),heading.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:24),
-            subtitle.topAnchor.constraint(equalTo:heading.bottomAnchor,constant:4),subtitle.leadingAnchor.constraint(equalTo:heading.leadingAnchor),
-            tabs.topAnchor.constraint(equalTo:subtitle.bottomAnchor,constant:18),tabs.leadingAnchor.constraint(equalTo:heading.leadingAnchor),tabs.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-24),
-            contents.topAnchor.constraint(equalTo:tabs.bottomAnchor,constant:24),contents.leadingAnchor.constraint(equalTo:heading.leadingAnchor),contents.trailingAnchor.constraint(equalTo:tabs.trailingAnchor),
-            footer.leadingAnchor.constraint(equalTo:heading.leadingAnchor),footer.trailingAnchor.constraint(equalTo:tabs.trailingAnchor),footer.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-20),
-            contents.bottomAnchor.constraint(lessThanOrEqualTo:footer.topAnchor,constant:-12)
+            nav.topAnchor.constraint(equalTo:sidebarView.topAnchor,constant:12),nav.leadingAnchor.constraint(equalTo:sidebarView.leadingAnchor,constant:12),nav.trailingAnchor.constraint(equalTo:sidebarView.trailingAnchor,constant:-12),
+            themeLabel.topAnchor.constraint(greaterThanOrEqualTo:nav.bottomAnchor,constant:12),themeLabel.leadingAnchor.constraint(equalTo:nav.leadingAnchor),
+            themes.topAnchor.constraint(equalTo:themeLabel.bottomAnchor,constant:5),themes.leadingAnchor.constraint(equalTo:nav.leadingAnchor),themes.trailingAnchor.constraint(equalTo:nav.trailingAnchor),themes.bottomAnchor.constraint(equalTo:sidebarView.bottomAnchor,constant:-12)
         ])
-        panel.contentView=root;render()
+        // A flipped document view keeps navigation anchored at the top even
+        // when an individual page is shorter than the visible scroll area.
+        scroll.drawsBackground=false;scroll.hasVerticalScroller=true;scroll.autohidesScrollers=true
+        scroll.borderType = .noBorder;scroll.scrollerStyle = .overlay
+        let document=LotusStudioDocumentView()
+        scroll.documentView=document
+        contents.orientation = .vertical;contents.alignment = .leading;contents.spacing=12
+        document.translatesAutoresizingMaskIntoConstraints=false;contents.translatesAutoresizingMaskIntoConstraints=false
+        document.addSubview(contents)
+        let clip=scroll.contentView
+        NSLayoutConstraint.activate([
+            document.leadingAnchor.constraint(equalTo:clip.leadingAnchor),document.trailingAnchor.constraint(equalTo:clip.trailingAnchor),document.topAnchor.constraint(equalTo:clip.topAnchor),
+            contents.topAnchor.constraint(equalTo:document.topAnchor,constant:4),contents.leadingAnchor.constraint(equalTo:document.leadingAnchor,constant:2),contents.trailingAnchor.constraint(equalTo:document.trailingAnchor,constant:-12),contents.bottomAnchor.constraint(equalTo:document.bottomAnchor,constant:-8)
+        ])
+        let reset=NSButton(title:"Restore Defaults",target:self,action:#selector(confirmReset))
+        let done=NSButton(title:"Return to Game",target:self,action:#selector(done));done.keyEquivalent="\r"
+        let footer=NSStackView(views:[reset,footerStatus,NSView(),done]);footer.orientation = .horizontal;footer.alignment = .centerY;footer.spacing=10
+        for v in [brand,studioTitle,accentRule,sidebarView,pageTitle,pageDetail,scroll,footer]{v.translatesAutoresizingMaskIntoConstraints=false;rootView.addSubview(v)}
+        NSLayoutConstraint.activate([
+            brand.leadingAnchor.constraint(equalTo:rootView.leadingAnchor,constant:22),brand.topAnchor.constraint(equalTo:rootView.topAnchor,constant:16),
+            studioTitle.leadingAnchor.constraint(equalTo:brand.leadingAnchor),studioTitle.topAnchor.constraint(equalTo:brand.bottomAnchor,constant:3),
+            accentRule.leadingAnchor.constraint(equalTo:brand.leadingAnchor),accentRule.trailingAnchor.constraint(equalTo:rootView.trailingAnchor,constant:-22),accentRule.topAnchor.constraint(equalTo:studioTitle.bottomAnchor,constant:10),accentRule.heightAnchor.constraint(equalToConstant:3),
+            sidebarView.leadingAnchor.constraint(equalTo:brand.leadingAnchor),sidebarView.topAnchor.constraint(equalTo:accentRule.bottomAnchor,constant:14),sidebarView.widthAnchor.constraint(equalToConstant:206),sidebarView.bottomAnchor.constraint(equalTo:footer.topAnchor,constant:-14),
+            pageTitle.leadingAnchor.constraint(equalTo:sidebarView.trailingAnchor,constant:22),pageTitle.topAnchor.constraint(equalTo:sidebarView.topAnchor,constant:4),pageTitle.trailingAnchor.constraint(equalTo:accentRule.trailingAnchor),
+            pageDetail.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor),pageDetail.trailingAnchor.constraint(equalTo:pageTitle.trailingAnchor),pageDetail.topAnchor.constraint(equalTo:pageTitle.bottomAnchor,constant:4),
+            scroll.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor),scroll.trailingAnchor.constraint(equalTo:pageTitle.trailingAnchor),scroll.topAnchor.constraint(equalTo:pageDetail.bottomAnchor,constant:14),scroll.bottomAnchor.constraint(equalTo:sidebarView.bottomAnchor),
+            footer.leadingAnchor.constraint(equalTo:brand.leadingAnchor),footer.trailingAnchor.constraint(equalTo:accentRule.trailingAnchor),footer.bottomAnchor.constraint(equalTo:rootView.bottomAnchor,constant:-14)
+        ])
+    }
+    private func refreshChrome(){
+        let t=studioTheme
+        window?.backgroundColor=t.background;rootView.layer?.backgroundColor=t.background.cgColor
+        sidebarView.layer?.backgroundColor=t.sidebar.cgColor;accentRule.layer?.backgroundColor=t.accent.cgColor
+        brand.textColor=t.accent;studioTitle.textColor=t.muted;pageTitle.textColor=t.ink;pageDetail.textColor=t.muted
+        footerStatus.textColor=t.muted
+        let item=Self.pages.first{$0.id==page} ?? Self.pages[0]
+        pageTitle.stringValue=item.title;pageDetail.stringValue=item.detail
+        for b in navButtons{
+            let active=b.tag==page;b.state=active ? .on:.off
+            b.contentTintColor=active ? t.accent:t.ink
+            b.layer?.backgroundColor=(active ? t.selected:NSColor.clear).cgColor
+        }
+        themeControl?.selectItem(at:LotusStudioTheme.allCases.firstIndex(of:t) ?? 0)
+        updateReadouts()
+    }
+    private func updateReadouts(){
+        let restart=(hybridAvailable ? config.engine:.musashi) != activeEngine || config.video != activeVideo
+        footerStatus.stringValue=restart ? "RESTART TO APPLY CPU / TIMING" : "LIVE SETTINGS • HOST UI"
+        for (slider,label) in sliderReadouts{label.stringValue=String(format:"%.0f%%",slider.doubleValue*100)}
+    }
+    @objc private func navigate(_ b:NSButton){
+        guard Self.pages.contains(where:{$0.id==b.tag}) else{return}
+        page=b.tag;render();window?.contentView?.layoutSubtreeIfNeeded()
+        scroll.contentView.scroll(to:.zero);scroll.reflectScrolledClipView(scroll.contentView)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion{
+            contents.alphaValue=0.65
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration=0.14;contents.animator().alphaValue=1
+            }
+        }
+    }
+    @objc private func themeChanged(_ p:NSPopUpButton){
+        guard LotusStudioTheme.allCases.indices.contains(p.indexOfSelectedItem) else{return}
+        studioTheme=LotusStudioTheme.allCases[p.indexOfSelectedItem]
+        themeDefaults.set(studioTheme.rawValue,forKey:LotusStudioTheme.preferenceKey)
+        render()
+    }
+    @objc private func confirmReset(){
+        guard let w=window else{return}
+        let a=NSAlert();a.messageText="Restore game settings?"
+        a.informativeText="This restores the existing game configuration defaults. Your Interface Studio theme, separate controller profiles and SAGA research profiles are not changed."
+        a.addButton(withTitle:"Restore Defaults");a.addButton(withTitle:"Cancel")
+        a.beginSheetModal(for:w){[weak self] response in if response == .alertFirstButtonReturn{self?.resetDefaults()}}
+    }
+    @MainActor @objc private func openSagaGraphics(){
+        guard #available(macOS 12.0, *),NSApp.modalWindow==nil,window?.attachedSheet==nil else{return}
+        // Interface Studio is already paused by PreviewApp. Do not change the
+        // pause state, scheduler, CRT pipeline, game settings or live backend.
+        SagaPreferencesDialog.run(defaults:themeDefaults,capabilities:.currentLotus)
+        render()
+    }
+    private func sagaStatus()->String {
+        do {
+            let saved=try SagaProfileArchive.load(from:themeDefaults)
+            let active=saved.active.resolve(.currentLotus)
+            return "Requested: "+saved.active.chipset.title+" / "+saved.active.backend.title+". Effective: "+active.chipset.title+" / "+active.backend.title+". Pending research settings do not change game graphics."
+        } catch {return "SAGA preferences could not be read; existing data preserved. Original graphics remain active."}
+    }
+    @objc private func openUpdates(){guard let action=checkUpdates else{return};window?.close();action()}
+    @objc private func openAbout(){guard let action=showAbout else{return};window?.close();action()}
+    private func archiveError(_ message:String){
+        guard let w=window else{return}
+        let alert=NSAlert();alert.messageText="Game Archive";alert.informativeText=message;alert.addButton(withTitle:"OK");alert.beginSheetModal(for:w)
+    }
+    @objc private func archiveSource(_ b:NSButton){
+        guard let item=LotusArchiveItem(rawValue:b.tag) else{return}
+        NSWorkspace.shared.open(item.source)
+    }
+    @objc private func archiveOpen(_ b:NSButton){
+        guard let item=LotusArchiveItem(rawValue:b.tag),let url=gameArchive.local(item) else{return}
+        if !NSWorkspace.shared.open(url){archiveError("The local file could not be opened.")}
+    }
+    @objc private func archiveImport(_ b:NSButton){
+        guard let item=LotusArchiveItem(rawValue:b.tag),let w=window else{return}
+        let panel=NSOpenPanel();panel.title="Import "+item.title;panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
+        panel.allowedContentTypes=item == .manual ? [.pdf]:[.jpeg,.png]
+        panel.message="Choose your own scan. Import replaces the matching local slot, not the original file."
+        panel.beginSheetModal(for:w){[weak self] result in
+            guard let self=self,result == .OK,let url=panel.url else{return}
+            do{
+                let data=try self.gameArchive.read(url,item:item)
+                if item == .manual {
+                    guard let document=PDFDocument(data:data),!document.isLocked,document.pageCount>0 else{throw LotusGameArchive.ArchiveError.unsupportedFile}
+                }else{
+                    guard let image=NSImage(data:data),image.isValid else{throw LotusGameArchive.ArchiveError.unsupportedFile}
+                }
+                try self.gameArchive.store(data,item:item);self.render()
+            }catch{self.archiveError("Import failed. Choose a readable PDF, JPEG or PNG of the requested type within the size limit.")}
+        }
+    }
+    private func archiveControls(_ item:LotusArchiveItem)->NSStackView{
+        let open=NSButton(title:"Open",target:self,action:#selector(archiveOpen(_:)))
+        let add=NSButton(title:"Import…",target:self,action:#selector(archiveImport(_:)))
+        let source=NSButton(title:"Original source",target:self,action:#selector(archiveSource(_:)))
+        for button in [open,add,source]{button.tag=item.rawValue;button.setAccessibilityLabel(item.title+" — "+button.title)}
+        open.isEnabled=gameArchive.local(item) != nil
+        let controls=NSStackView(views:[open,add,source]);controls.orientation = .horizontal;controls.spacing=6
+        return controls
+    }
+    private func archiveGallery(){
+        note("LOTUS TURBO CHALLENGE II  /  COMMODORE AMIGA  /  1991")
+        note("Gremlin Graphics • Magnetic Fields. Original manual: English, Deutsch, Français, Italiano. Sources open only when requested. Imported scans stay in your private Game Archive.")
+        row("Manual (PDF)",archiveControls(.manual))
+        let gallery=NSStackView();gallery.orientation = .horizontal;gallery.distribution = .fillEqually;gallery.alignment = .top;gallery.spacing=14
+        for item in [LotusArchiveItem.front,.back]{
+            let label=NSTextField(labelWithString:item.title);label.font=NSFont.systemFont(ofSize:13,weight:.semibold);label.textColor=studioTheme.ink
+            let image=NSImageView();image.imageScaling = .scaleProportionallyUpOrDown;image.imageAlignment = .alignCenter;image.wantsLayer=true;image.layer?.cornerRadius=6;image.layer?.backgroundColor=studioTheme.sidebar.cgColor
+            image.heightAnchor.constraint(equalToConstant:220).isActive=true
+            if let url=gameArchive.local(item){image.image=NSImage(contentsOf:url)}
+            image.setAccessibilityLabel(item.title)
+            let status=text(image.image == nil ? "No local scan — import or open original source.":"Private scan • stored locally")
+            let col=NSStackView(views:[label,image,status,archiveControls(item)]);col.orientation = .vertical;col.alignment = .centerX;col.spacing=8
+            image.widthAnchor.constraint(equalTo:col.widthAnchor).isActive=true;status.widthAnchor.constraint(equalTo:col.widthAnchor).isActive=true
+            gallery.addArrangedSubview(col)
+        }
+        contents.addArrangedSubview(gallery);gallery.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+        note("Original artwork and manuals remain the property of their respective rights holders. No scans are bundled or downloaded automatically.")
     }
     required init?(coder:NSCoder){fatalError("init(coder:) is not supported")}
     private func text(_ s:String)->NSTextField {
-        let t=NSTextField(wrappingLabelWithString:s);t.font=NSFont.systemFont(ofSize:12);t.textColor = .secondaryLabelColor
-        t.maximumNumberOfLines=4;return t
+        let t=NSTextField(wrappingLabelWithString:s);t.font=NSFont.systemFont(ofSize:12);t.textColor=studioTheme.muted
+        t.maximumNumberOfLines=6;return t
     }
     private func row(_ title:String,_ control:NSView) {
         let label=NSTextField(labelWithString:title);label.font=NSFont.systemFont(ofSize:13,weight:.medium)
-        let r=NSStackView(views:[label,NSView(),control]);r.orientation = .horizontal;r.alignment = .centerY;r.spacing=12
+        label.textColor=studioTheme.ink
+        control.setAccessibilityLabel(title)
+        var views:[NSView]=[label,NSView(),control]
+        if let slider=control as? NSSlider{
+            let value=NSTextField(labelWithString:String(format:"%.0f%%",slider.doubleValue*100))
+            value.font=NSFont.monospacedDigitSystemFont(ofSize:11,weight:.medium);value.textColor=studioTheme.muted
+            value.alignment = .right;value.widthAnchor.constraint(equalToConstant:42).isActive=true
+            views.append(value);sliderReadouts.append((slider,value))
+        }
+        let r=NSStackView(views:views);r.orientation = .horizontal;r.alignment = .centerY;r.spacing=10
         contents.addArrangedSubview(r);r.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
     }
     private func note(_ s:String){let t=text(s);contents.addArrangedSubview(t);t.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true}
@@ -61,12 +301,16 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     private func slider(_ value:Double,_ action:Selector)->NSSlider {
         let s=NSSlider(value:value,minValue:0,maxValue:1,target:self,action:action)
-        s.isContinuous=true;s.widthAnchor.constraint(equalToConstant:220).isActive=true;return s
+        s.isContinuous=true;s.widthAnchor.constraint(equalToConstant:170).isActive=true;return s
+    }
+    private func toneSlider(_ value:Double,_ minimum:Double,_ maximum:Double,_ action:Selector)->NSSlider {
+        let s=NSSlider(value:value,minValue:minimum,maxValue:maximum,target:self,action:action)
+        s.isContinuous=true;s.widthAnchor.constraint(equalToConstant:170).isActive=true;return s
     }
     private func toggle(_ state:Bool,_ action:Selector)->NSButton {
         let b=NSButton(checkboxWithTitle:"",target:self,action:action);b.state=state ? .on:.off;return b
     }
-    private func update(){config.normalize();changed(config);engineInfo?.stringValue=engineMessage();videoInfo?.stringValue=videoMessage()}
+    private func update(){config.normalize();changed(config);engineInfo?.stringValue=engineMessage();videoInfo?.stringValue=videoMessage();updateReadouts()}
     private func engineMessage()->String {
         let next=hybridAvailable ? config.engine:.musashi
         return "Active: "+activeEngine.title+(next == activeEngine ? "\nCPU selection is applied at launch.":"\nNext launch: "+next.title+". Quit and reopen the game to apply.")
@@ -76,7 +320,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         return active+(config.video==activeVideo ? " • Timing is applied at launch.":" • Restart to apply "+config.video.title+".")
     }
     private func render(){
-        engineInfo=nil;videoInfo=nil;maskButtons.removeAll();maskInfo=nil
+        engineInfo=nil;videoInfo=nil;maskButtons.removeAll();maskInfo=nil;sliderReadouts.removeAll()
         for v in contents.arrangedSubviews {contents.removeArrangedSubview(v);v.removeFromSuperview()}
         switch page {
         case 0:
@@ -90,14 +334,28 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Video standard",pop(AmigaVideoStandard.allCases.map{$0.title},AmigaVideoStandard.allCases.firstIndex(of:config.video) ?? 0,#selector(videoChanged(_:))))
             let timing=text(videoMessage());videoInfo=timing;contents.addArrangedSubview(timing);timing.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
             row("Frame rate",pop(AmigaGameConfiguration.frameRateTitles,AmigaGameConfiguration.frameRates.firstIndex(of:config.fpsLimit) ?? 0,#selector(fpsChanged(_:))))
+            row("ProMotion Enhanced",toggle(config.promotionEnabled,#selector(promotionChanged(_:))))
             row("Show FPS counter",toggle(config.fpsVisible,#selector(fpsCounterChanged(_:))))
             row("Picture",pop(displayNames,config.displayMode,#selector(pictureChanged(_:))))
             row("CRT intensity",slider(config.intensity,#selector(intensityChanged(_:))))
-            row("Soft Picture",toggle(config.softEnabled,#selector(softChanged(_:))))
-            row("Smooth Motion (experimental)",toggle(config.motionEnabled,#selector(motionChanged(_:))))
             row("4:3 aspect ratio",toggle(config.aspect43,#selector(aspectChanged(_:))))
+            let display=config.displayOptions
+            row("Integer scaling",toggle(display.integerScaling,#selector(integerScaleChanged(_:))))
+            row("Metal queue",pop(["Low latency · 1 frame","Balanced · 2 frames","Adaptive · experimental"],display.adaptiveQueue ? 2:display.queueDepth-1,#selector(queueDepthChanged(_:))))
+            row("Exact texture reuse",toggle(display.exactTextureReuse,#selector(textureReuseChanged(_:))))
+            row("Display telemetry",toggle(display.telemetry,#selector(displayTelemetryChanged(_:))))
+            note("Integer scaling uses whole source rows in physical pixels; 4:3 correction retains its aspect. Small windows fall back to fit. Reuse compares complete pixels; the frame clock is never skipped. Telemetry appears with the FPS counter.")
+            note("SDR PICTURE TUNING  •  100% is neutral")
+            row("Gain",toneSlider(display.tone.gain,0.5,1.5,#selector(gainChanged(_:))))
+            row("Contrast",toneSlider(display.tone.contrast,0.5,1.5,#selector(contrastChanged(_:))))
+            row("Saturation",toneSlider(display.tone.saturation,0,2,#selector(saturationChanged(_:))))
+            row("Gamma",toneSlider(display.tone.gamma,0.5,2,#selector(gammaChanged(_:))))
+            row("Vignette",slider(display.vignette,#selector(vignetteChanged(_:))))
+            row("Rounded corners",toneSlider(display.cornerRadius,0,0.25,#selector(cornersChanged(_:))))
+            note("Adaptive queue uses recent Metal completion times and pressure, not physical scanout latency. Edge filters are optional and applied after SDR grading.")
+            row("Display Engine",NSButton(title:"Reset Display Enhancements",target:self,action:#selector(resetDisplayEngine)))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
-            note("Enhanced keeps PAL game/Paula timing and reconstructs display frames at 60 Hz. Force uses experimental NTSC chipset timing. Smooth Motion is optional; the display may select a nearby rate.")
+            note("ProMotion Enhanced requests the available screen refresh and preserves guest timing. Smooth Motion is optional. Raster changes are not game simulation ticks; interpolated draws are not native game FPS. Force changes the experimental chipset timing.")
         case 2:
             note("SHADOW MASK COLLECTION  •  select a pattern to preview it on the game image")
             for start in stride(from:0,to:CRTMask.allCases.count,by:5){
@@ -118,28 +376,111 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Mask intensity",slider(config.shadowStrength,#selector(maskStrengthChanged(_:))))
             row("Phosphor pitch",pop(["Auto","Fine · 1 px","Medium · 2 px","Coarse · 3 px"],config.shadowPitch,#selector(maskPitchChanged(_:))))
             row("Brightness compensation",toggle(config.shadowCompensation,#selector(maskCompensationChanged(_:))))
+            row("CRT profiles",NSButton(title:"Save Current Profile…",target:self,action:#selector(saveCRTProfile)))
+            let load=NSButton(title:"Load Profile…",target:self,action:#selector(loadCRTProfile));load.isEnabled = !(config.crtProfiles?.entries.isEmpty ?? true)
+            row("Saved profiles",load)
+            let remove=NSButton(title:"Delete Profile…",target:self,action:#selector(deleteCRTProfile));remove.isEnabled=load.isEnabled
+            row("Manage profiles",remove)
+            note("Profiles contain appearance only: CRT, masks, scaling, color and edge effects. They do not change CPU, timing, audio, refresh, motion or queue settings.")
             note("Patterns are magnified in this gallery. Custom masks replace the built-in color grille, not scanlines or CRT beam. Original keeps the existing filter; Off disables masks. Changes apply immediately.")
         case 3:
             row("Master volume",slider(config.volume,#selector(volumeChanged(_:))))
             row("Mute",toggle(config.muted,#selector(muteChanged(_:))))
             note("Paula • four channels • 48 kHz stereo. Volume is applied to host playback only; the original game PCM is unchanged.")
-        default:
+        case 4:
             row("Controller backend",pop(["GameController","Classic USB HID"],config.classicHID ? 1:0,#selector(backendChanged(_:))))
             row("Swap controller ports",toggle(config.swapPorts,#selector(swapChanged(_:))))
             row("Default HID Fire",pop(["Any","1","2","3","4"],config.fireButton,#selector(fireChanged(_:))))
             if configureControllers != nil {row("Controller mapping",NSButton(title:"Define Joystick Buttons…",target:self,action:#selector(openMapping)))}
-            note("Move: arrows / WASD or D-pad / stick\nFire: Space / Return or gamepad A\nPause: Esc • Configuration: Command-,")
+            note("GamerPro Advanced / Bliss-Box: choose Classic USB HID and open Controller Mapping. Adapter status, pressure snapshot and finite rumble test are explicit paused diagnostics; support depends on firmware and controller. A USB acknowledgement is not proof of motor response.")
+            note("Move: arrows / WASD or D-pad / stick\nFire: Space / Return or gamepad A\nPause: Esc • Interface Studio: Command-,")
+        case 5:
+            note("ULTIMATE LOTUS 2  /  "+buildVersion)
+            row("Active CPU",NSTextField(labelWithString:activeEngine.title))
+            row("Active timing",NSTextField(labelWithString:activeVideo.title))
+            row("Picture preset",NSTextField(labelWithString:displayNames.indices.contains(config.displayMode) ? displayNames[config.displayMode]:"Default"))
+            row("Play",NSButton(title:"Return to Game",target:self,action:#selector(done)))
+            row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
+            note("Open Interface Studio with Command-comma in windowed mode. Control-Command-F exits or enters game-only fullscreen. If the race was already paused, returning preserves that pause.")
+        case 6:
+            row("Soft Picture",toggle(config.softEnabled,#selector(softChanged(_:))))
+            row("Smooth Motion (experimental)",toggle(config.motionEnabled,#selector(motionChanged(_:))))
+            let saga=NSButton(title:"Graphics Studio — SAGA…",target:self,action:#selector(openSagaGraphics))
+            if #available(macOS 12.0, *) {saga.isEnabled=true} else {saga.isEnabled=false}
+            row("SAGA Enhanced R4",saga)
+            note(sagaStatus())
+            note("For the research route, individual settings and named profiles are saved on Apply. No experimental feature is enabled by default; the live Display and CRT controls above remain independent.")
+            note("These are optional host-side presentation effects. Interpolated frames and display refresh are not new game simulation frames. CPU timing remains under the NEO68K and Display sections.")
+        case 7:
+            row("Installed build",NSTextField(labelWithString:buildVersion))
+            let b=NSButton(title:"Check for Updates…",target:self,action:#selector(openUpdates));b.isEnabled=checkUpdates != nil
+            row("Update channel",b)
+            note(checkUpdates == nil ? "Source-only integration candidate. Update checks and automatic installation are disabled so the stable app and its feed remain untouched." : "Uses the existing updater and its signature/channel policies. Update preferences remain in the application menu.")
+        case 9:
+            archiveGallery()
+        case 8:
+            row("Build",NSTextField(labelWithString:buildVersion))
+            row("CPU backend",NSTextField(labelWithString:activeEngine.title))
+            note("Ultimate Lotus 2 • Interface Studio\nAmigaRecompKit / ARM64 / Metal / Paula\nRetrobyte / Ultimate MiSTer\nIndependent research port. Original game assets are not included in the source distribution.")
+            let b=NSButton(title:"Credits and About…",target:self,action:#selector(openAbout));b.isEnabled=showAbout != nil
+            row("About",b)
+        default:
+            assertionFailure("Unknown Interface Studio page")
         }
+        refreshChrome();window?.recalculateKeyViewLoop()
     }
-    @objc private func tabChanged(_ s:NSSegmentedControl){page=s.selectedSegment;render()}
     @objc private func engineChanged(_ s:NSPopUpButton){config.engine=s.indexOfSelectedItem==0 ? .hybrid:.musashi;update()}
     @objc private func diagnosticsChanged(_ s:NSButton){config.showDiagnostics=s.state == .on;update()}
     @objc private func videoChanged(_ s:NSPopUpButton){config.selectVideo(AmigaVideoStandard.allCases[s.indexOfSelectedItem]);update();render()}
     @objc private func fpsChanged(_ s:NSPopUpButton){config.presentationFPS=AmigaGameConfiguration.frameRates[s.indexOfSelectedItem];update()}
+    @objc private func promotionChanged(_ s:NSButton){config.promotionEnhanced=s.state == .on;update();render()}
     @objc private func fpsCounterChanged(_ s:NSButton){config.showFPS=s.state == .on;update()}
     @objc private func pictureChanged(_ s:NSPopUpButton){config.displayMode=s.indexOfSelectedItem;update()}
     @objc private func intensityChanged(_ s:NSSlider){config.intensity=s.doubleValue;update()}
     @objc private func aspectChanged(_ s:NSButton){config.aspect43=s.state == .on;update()}
+    private func editDisplay(_ edit:(inout DisplayEngineOptions)->Void){
+        var v=config.displayOptions;edit(&v);v.normalize();config.displayEngine=v;update()
+    }
+    @objc private func integerScaleChanged(_ s:NSButton){editDisplay{$0.integerScaling=s.state == .on}}
+    @objc private func queueDepthChanged(_ s:NSPopUpButton){editDisplay{
+        $0.adaptiveQueue=s.indexOfSelectedItem==2
+        if !$0.adaptiveQueue{$0.queueDepth=s.indexOfSelectedItem+1}
+    }}
+    @objc private func vignetteChanged(_ s:NSSlider){editDisplay{$0.vignette=s.doubleValue}}
+    @objc private func cornersChanged(_ s:NSSlider){editDisplay{$0.cornerRadius=s.doubleValue}}
+    @objc private func textureReuseChanged(_ s:NSButton){editDisplay{$0.exactTextureReuse=s.state == .on}}
+    @objc private func displayTelemetryChanged(_ s:NSButton){editDisplay{$0.telemetry=s.state == .on}}
+    @objc private func gainChanged(_ s:NSSlider){editDisplay{$0.tone.gain=s.doubleValue}}
+    @objc private func contrastChanged(_ s:NSSlider){editDisplay{$0.tone.contrast=s.doubleValue}}
+    @objc private func saturationChanged(_ s:NSSlider){editDisplay{$0.tone.saturation=s.doubleValue}}
+    @objc private func gammaChanged(_ s:NSSlider){editDisplay{$0.tone.gamma=s.doubleValue}}
+    @objc private func resetDisplayEngine(){config.displayEngine=nil;update();render()}
+    private func profileNotice(_ message:String){let a=NSAlert();a.messageText=message;a.addButton(withTitle:"OK");_ = a.runModal()}
+    @objc private func saveCRTProfile(){
+        let a=NSAlert();a.messageText="Save CRT Profile";a.informativeText="Enter a unique name (up to 64 UTF-8 bytes)."
+        let field=NSTextField(frame:NSRect(x:0,y:0,width:260,height:24));field.placeholderString="Profile name";a.accessoryView=field
+        a.addButton(withTitle:"Save");a.addButton(withTitle:"Cancel");a.window.initialFirstResponder=field
+        guard a.runModal() == .alertFirstButtonReturn else{return}
+        var library=config.crtProfiles ?? CRTProfileLibrary()
+        guard library.save(name:field.stringValue,profile:.capture(config)) else{profileNotice("Invalid name, duplicate profile or library full (16 profiles).");return}
+        config.crtProfiles=library;update();render()
+    }
+    private func chooseCRTProfile(title:String,action:String)->Int?{
+        guard let library=config.crtProfiles,!library.entries.isEmpty else{return nil}
+        let a=NSAlert();a.messageText=title
+        let p=NSPopUpButton(frame:NSRect(x:0,y:0,width:260,height:26),pullsDown:false);p.addItems(withTitles:library.entries.map{$0.name});a.accessoryView=p
+        a.addButton(withTitle:action);a.addButton(withTitle:"Cancel")
+        guard a.runModal() == .alertFirstButtonReturn,library.entries.indices.contains(p.indexOfSelectedItem) else{return nil}
+        return p.indexOfSelectedItem
+    }
+    @objc private func loadCRTProfile(){
+        guard let i=chooseCRTProfile(title:"Load CRT Profile",action:"Apply"),let library=config.crtProfiles,library.entries.indices.contains(i) else{return}
+        library.entries[i].profile.apply(to:&config);update();render()
+    }
+    @objc private func deleteCRTProfile(){
+        guard let i=chooseCRTProfile(title:"Delete CRT Profile",action:"Delete"),var library=config.crtProfiles,library.remove(at:i) else{return}
+        config.crtProfiles=library;update();render()
+    }
     @objc private func softChanged(_ s:NSButton){config.softPicture=s.state == .on;update()}
     @objc private func motionChanged(_ s:NSButton){config.smoothMotion=s.state == .on;update()}
     private func refreshMaskGallery(){
@@ -166,9 +507,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     static func selfTest(){
         _=NSApplication.shared
         var state=AmigaGameConfiguration(), updates=0, full=0, closes=0
+        let suite="UltimateLotus2.InterfaceStudio.Test."+UUID().uuidString
+        let testDefaults=UserDefaults(suiteName:suite)!
+        defer{testDefaults.removePersistentDomain(forName:suite)}
         let panel=AmigaConfigurationWindow(title:"Test",configuration:state,activeEngine:.hybrid,
             hybridAvailable:true,displayNames:["Pixel Perfect","NeoGeo Scanlines","Classic Monitor","NeoGeo CRT"],
-            changed:{state=$0;updates+=1},fullscreen:{full+=1},closed:{closes+=1})
+            changed:{state=$0;updates+=1},fullscreen:{full+=1},buildVersion:"Test",themeDefaults:testDefaults,closed:{closes+=1})
         func controls(_ root:NSView)->[NSControl]{
             (root as? NSControl).map{[$0]} ?? root.subviews.flatMap{controls($0)}
         }
@@ -188,21 +532,46 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             panel.page=index;panel.render();panel.window?.contentView?.layoutSubtreeIfNeeded()
             precondition(!panel.contents.arrangedSubviews.isEmpty)
         }
+        precondition(panel.page==5 && panel.navButtons.count==10)
+        precondition(panel.window?.title.contains("Interface Studio") == true)
+        for item in Self.pages{tab(item.id);precondition(panel.navButtons.filter{$0.state == .on}.count==1)}
+        for theme in LotusStudioTheme.allCases{
+            let control=panel.themeControl!;control.selectItem(at:LotusStudioTheme.allCases.firstIndex(of:theme)!)
+            panel.themeChanged(control);precondition(LotusStudioTheme.load(testDefaults)==theme)
+        }
+        tab(6)
+        precondition(controls(panel.contents).compactMap{$0 as? NSButton}.filter{$0.action==#selector(openSagaGraphics)}.count==1)
+        precondition(panel.sagaStatus().contains("Effective: OCS Classic / Original renderer"))
+        precondition(testDefaults.object(forKey:SagaProfileArchive.defaultsKey)==nil)
+        var requested=SagaProfileArchive();requested.active.chipset = .saga;requested.active.backend = .hybrid;requested.active.features=[.trueColor]
+        try! requested.save(to:testDefaults)
+        precondition(panel.sagaStatus().contains("Requested: SAGA Enhanced / Metal + NEON"))
+        precondition(panel.sagaStatus().contains("Effective: OCS Classic / Original renderer"))
+        precondition(updates==0 && state==AmigaGameConfiguration())
+        tab(9);precondition(controls(panel.contents).compactMap{$0 as? NSButton}.filter{$0.action==#selector(archiveImport(_:))}.count==3)
+        precondition(updates==0 && state==AmigaGameConfiguration())
         tab(0);choose(#selector(engineChanged(_:)),1);toggle(#selector(diagnosticsChanged(_:)),false)
         precondition(state.engine == .musashi && !state.showDiagnostics)
         precondition(panel.engineMessage().contains("Next launch: Musashi"))
         tab(1);choose(#selector(videoChanged(_:)),1);choose(#selector(fpsChanged(_:)),3);toggle(#selector(fpsCounterChanged(_:)),true)
         precondition(state.video == .ntsc && state.fpsLimit==90 && state.fpsVisible && panel.videoMessage().contains("Restart to apply"))
+        toggle(#selector(promotionChanged(_:)),true)
+        precondition(state.promotionEnabled)
+        toggle(#selector(promotionChanged(_:)),false)
+        precondition(!state.promotionEnabled)
+        choose(#selector(fpsChanged(_:)),AmigaGameConfiguration.frameRates.firstIndex(of:240)!)
+        precondition(state.fpsLimit==240 && state.preferredFPS(screenMaximum:120)==120)
         choose(#selector(videoChanged(_:)),2);precondition(state.video == .enhanced && state.videoStandard == .pal && state.motionEnabled)
         choose(#selector(videoChanged(_:)),1)
         choose(#selector(pictureChanged(_:)),1);slide(#selector(intensityChanged(_:)),0.65)
         toggle(#selector(aspectChanged(_:)),true)
-        toggle(#selector(softChanged(_:)),true);toggle(#selector(motionChanged(_:)),true)
+        tab(6);toggle(#selector(softChanged(_:)),true);toggle(#selector(motionChanged(_:)),true)
         precondition(state.softEnabled && state.motionEnabled)
         precondition(state.displayMode==1 && abs(state.intensity-0.65)<0.001 && state.aspect43)
+        tab(1)
         let fs=controls(panel.contents).compactMap{$0 as? NSButton}.first{$0.action==#selector(toggleFullscreen)}!
         precondition(NSApp.sendAction(fs.action!,to:fs.target,from:fs) && full==1)
-        tab(2);precondition(panel.maskButtons.count==10)
+        tab(2);precondition(panel.maskButtons.count==CRTMask.allCases.count)
         let delta=panel.maskButtons.first{$0.tag==CRTMask.delta.rawValue}!
         precondition(NSApp.sendAction(delta.action!,to:delta.target,from:delta))
         slide(#selector(maskStrengthChanged(_:)),0.72);choose(#selector(maskPitchChanged(_:)),2)
@@ -213,10 +582,23 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(abs(state.volume-0.42)<0.001 && state.muted)
         tab(4);choose(#selector(backendChanged(_:)),1);toggle(#selector(swapChanged(_:)),true);choose(#selector(fireChanged(_:)),4)
         precondition(state.classicHID && state.swapPorts && state.fireButton==4)
-        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==22)
+        // D1 controls must not change unrelated game configuration.
+        let prior=state;let updatesBeforeDisplay=updates
+        tab(1);toggle(#selector(integerScaleChanged(_:)),true);choose(#selector(queueDepthChanged(_:)),0)
+        toggle(#selector(textureReuseChanged(_:)),true);toggle(#selector(displayTelemetryChanged(_:)),true)
+        slide(#selector(gainChanged(_:)),1.2);slide(#selector(contrastChanged(_:)),1.1)
+        slide(#selector(saturationChanged(_:)),0.7);slide(#selector(gammaChanged(_:)),1.4)
+        precondition(state.displayOptions.integerScaling && state.displayOptions.exactTextureReuse && state.displayOptions.telemetry && state.displayOptions.queueDepth==1)
+        precondition(abs(state.displayOptions.tone.gain-1.2)<0.001 && abs(state.displayOptions.tone.gamma-1.4)<0.001)
+        choose(#selector(queueDepthChanged(_:)),2);slide(#selector(vignetteChanged(_:)),0.5);slide(#selector(cornersChanged(_:)),0.12)
+        precondition(state.displayOptions.adaptiveQueue && abs(state.displayOptions.vignette-0.5)<0.001 && abs(state.displayOptions.cornerRadius-0.12)<0.001)
+        panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+12)
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==37)
+        precondition(LotusStudioTheme.load(testDefaults) == .classic)
+        precondition(panel.footerStatus.stringValue.contains("LIVE SETTINGS"))
         panel.window?.close()
         precondition(closes==1)
-        print("PASS: AppKit configuration five pages including interactive CRT mask gallery, target/action bindings, live changes, deferred engine, defaults and close")
+        print("PASS: Interface Studio ten pages, three persisted themes, original control bindings, CRT masks, deferred timing, defaults and close")
     }
     func windowWillClose(_ notification:Notification){closed()}
 }

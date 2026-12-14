@@ -13,7 +13,7 @@ struct AmigaPresentationTimeline {
     private(set) var fields=[UInt64]()
     let interval:Double
     let historyLimit=6
-    init(interval:Double=141648.0/7093790.0){self.interval=interval}
+    init(interval:Double=141648.0/7093790.0){self.interval=interval.isFinite && interval>0 ? interval:141648.0/7093790.0}
     mutating func reset(){anchorFrame=nil;fields.removeAll(keepingCapacity:true)}
     mutating func push(_ frame:UInt64,now:Double){
         guard now.isFinite else{reset();return}
@@ -31,15 +31,20 @@ struct AmigaPresentationTimeline {
         // Track the source time, with one field of presentation delay.
         // Rebase after stalls or bursts which exceed bounded history.
         let relative=now-anchorTime
-        var position=Double(anchor)+relative/interval-1
-        if relative<0 || position>Double(last)+1 || position<Double(first)-0.25 {
-            anchorFrame=last;anchorTime=now
-            position=Double(last)-1
+        // Work in the small coordinate space of the bounded history. A
+        // Double absolute frame counter loses integer precision past 2^53,
+        // and converting a rounded UInt64.max back to UInt64 can trap.
+        let anchorOffset=anchor>=first ? Double(anchor-first):-Double(first-anchor)
+        let span=Double(last-first)
+        var position=anchorOffset+relative/interval-1
+        if !position.isFinite || relative<0 || position>span+1 || position < -0.25 {
+            anchorFrame=last;anchorTime=now;position=span-1
         }
-        position=max(Double(first),min(Double(last),position))
-        let lo=UInt64(position.rounded(.down))
-        let hi=min(last,lo+1)
-        return Selection(older:lo,newer:hi,phase:lo==hi ? 1:position-Double(lo))
+        position=max(0,min(span,position))
+        let offset=UInt64(position.rounded(.down))
+        let lo=first+offset
+        let hi=lo<last ? lo+1:lo
+        return Selection(older:lo,newer:hi,phase:lo==hi ? 1:position-Double(offset))
     }
     static func selfTest(){
         var t=Self(interval:0.020)

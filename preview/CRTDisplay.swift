@@ -61,6 +61,26 @@ float3 lotus_shadow_mask(texture2d<float,access::read> pattern,float2 local,floa
     float3 cell=pattern.read(uint2(p.x%pattern.get_width(),p.y%pattern.get_height())).rgb;
     return mix(float3(1.0),cell,settings.y)*settings.w;
 }
+float4 display_grade(float4 raw, float4 p) {
+    if(all(p==float4(1.0)))return raw;
+    float l=dot(raw.rgb,float3(0.2126,0.7152,0.0722));
+    float3 c=mix(float3(l),raw.rgb,p.z);
+    c=(c-0.5)*p.y+0.5;
+    c=pow(clamp(c*p.x,0.0,1.0),float3(1.0/p.w));
+    return float4(c,raw.a);
+}
+float4 display_edge(float4 raw,float2 local,float2 size,float4 p){
+    if(p.x==0.0 && p.y==0.0)return raw;
+    float2 n=2.0*local/size-1.0;
+    float shade=1.0-p.x*clamp(dot(n,n)*0.5,0.0,1.0);
+    if(p.y>0.0){
+        float radius=p.y*min(size.x,size.y);
+        float2 q=abs(local-size*0.5)-size*0.5+radius;
+        float d=length(max(q,float2(0.0)))+min(max(q.x,q.y),0.0)-radius;
+        shade*=clamp(0.5-d,0.0,1.0);
+    }
+    return float4(raw.rgb*shade,raw.a);
+}
 fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[texture(0)]],
                                       constant float4 &crt [[buffer(0)]],
                                       constant float4 &viewport [[buffer(1)]],
@@ -70,7 +90,9 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
                                       texture2d<half> forward [[texture(2)]],
                                       texture2d<half> backward [[texture(3)]],
                                       texture2d<float,access::read> maskTile [[texture(4)]],
-                                      constant float4 &maskSettings [[buffer(4)]]) {
+                                      constant float4 &maskSettings [[buffer(4)]],
+                                      constant float4 &displayTone [[buffer(5)]],
+                                      constant float4 &displayEdges [[buffer(6)]]) {
     constexpr sampler nearest(coord::normalized,address::clamp_to_edge,filter::nearest);
     constexpr sampler linear(coord::normalized,address::clamp_to_edge,filter::linear);
     float4 raw=presentation.x>0.5?tex.sample(linear,in.uv):tex.sample(nearest,in.uv);
@@ -116,7 +138,7 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
     }
     float2 local=in.position.xy-viewport.xy;
     float3 customMask=lotus_shadow_mask(maskTile,local,maskSettings);
-    if(crt.x<=0.0) return float4(clamp(raw.rgb*customMask,0.0,1.0),raw.a);
+    if(crt.x<=0.0) return display_edge(display_grade(float4(clamp(raw.rgb*customMask,0.0,1.0),raw.a),displayTone),local,viewport.zw,displayEdges);
     float2 size=float2(tex.get_width(),tex.get_height());
     // NeoGeo-compatible presentation overlay. The original SDL filter
     // uses output pixel centres and source-line pitch. Anchor it to the
@@ -137,7 +159,7 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
         }
         // Match the source filter's 8-bit modulation texture quantization.
         float3 modulation=floor(clamp(gain*mask,0.0,1.0)*255.0)/255.0;
-        return float4(clamp(raw.rgb*modulation*customMask,0.0,1.0),raw.a);
+        return display_edge(display_grade(float4(clamp(raw.rgb*modulation*customMask,0.0,1.0),raw.a),displayTone),local,viewport.zw,displayEdges);
     }
     float scaleY=1.0/max(fwidth(in.uv.y)*size.y,0.00001);
     float fade=smoothstep(1.0,2.0,scaleY);
@@ -158,7 +180,7 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
     if(maskSettings.x>=0.5)grille=float3(1.0);
     // Mild beam gain balances dark rows without crushing black.
     float gain=1.0+crt.w*fade*beam;
-    return float4(clamp(c*scan*grille*gain*customMask,0.0,1.0),raw.a);
+    return display_edge(display_grade(float4(clamp(c*scan*grille*gain*customMask,0.0,1.0),raw.a),displayTone),local,viewport.zw,displayEdges);
 }
 """
 enum CRTMode: Int, CaseIterable {
@@ -180,7 +202,20 @@ final class Presenter {
     let device:MTLDevice, queue:MTLCommandQueue, pipeline:MTLRenderPipelineState
     private var image:MTLTexture
     private var inFlight=0
-    var canSubmit:Bool {inFlight<2}
+    var displayOptions=DisplayEngineOptions.standard {
+        didSet {
+            if !displayOptions.exactTextureReuse{textureHistory.reset()}
+            if oldValue != displayOptions{pacing.reset(fps:presentationFPS)}
+        }
+    }
+    private var textureHistory=DisplayTextureHistory()
+    private(set) var displayCounters=DisplayEngineCounters()
+    private var pacing=DisplayPacing()
+    var presentationFPS=60 {didSet{if oldValue != presentationFPS{pacing.reset(fps:presentationFPS)}}}
+    var activeQueueDepth:Int{displayOptions.adaptiveQueue ? pacing.depth:displayOptions.queueDepth}
+    var pacingSummary:String{"Queue \(activeQueueDepth) | " + pacing.summary}
+    var canSubmit:Bool {inFlight<activeQueueDepth}
+    func noteBackpressure(){displayCounters.queueFull();if displayOptions.adaptiveQueue{pacing.queueFull()}}
     var mode:CRTMode = .arcade
     var intensity:Float = 1.0
     var shadowMask:CRTMask = .original
@@ -199,11 +234,19 @@ final class Presenter {
     private var history=[Field]()
     private var flowCache:(older:UInt64,newer:UInt64,forward:MTLTexture,backward:MTLTexture)?
     private(set) var compensatedPairs=0
+    private(set) var neoCounters=NEOFrameCounters()
+    private var neoSequence:UInt64?,neoEpoch:UInt64=0
     private var previous:MTLTexture?
     private var transitionStart:Double?
     private var lastSequence:UInt64?
-    func resetMotion(){transitionStart=nil;lastSequence=nil;previous=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil}
-    var motionInterval:Double=0.020
+    func resetMotion(){transitionStart=nil;lastSequence=nil;previous=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil;neoSequence=nil;neoEpoch &+= 1;neoCounters.resetHistory();pacing.reset(fps:presentationFPS)}
+    var motionInterval:Double=141648.0/7093790.0 {
+        didSet{
+            if motionInterval != oldValue{
+                resetMotion();timeline=AmigaPresentationTimeline(interval:motionInterval)
+            }
+        }
+    }
     static func motionPhase(elapsed:Double,interval:Double=0.020)->Float {Float(max(0,min(1,elapsed/max(0.001,interval))))}
 
     init() throws {
@@ -241,16 +284,25 @@ final class Presenter {
     // their resources, so future uploads never overwrite pixels in flight.
     @discardableResult func upload(_ data:Data,sequence:UInt64?=nil)->Bool {
         guard data.count==rgbaBytes else{return false}
-        let td=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
-        td.storageMode = .shared;td.usage = .shaderRead
-        guard let t=device.makeTexture(descriptor:td) else{return false}
-        data.withUnsafeBytes{b in
-            if let ptr=b.baseAddress{t.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:ptr,bytesPerRow:w*4)}
+        let reused=textureHistory.canReuse(data,enabled:displayOptions.exactTextureReuse)
+        let t:MTLTexture
+        if reused {t=image} else {
+            let td=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
+            td.storageMode = .shared;td.usage = .shaderRead
+            guard let allocated=device.makeTexture(descriptor:td) else{return false}
+            t=allocated
+            data.withUnsafeBytes{b in
+                if let ptr=b.baseAddress{t.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:ptr,bytesPerRow:w*4)}
+            }
         }
+        textureHistory.publish(data,enabled:displayOptions.exactTextureReuse)
+        displayCounters.upload(bytes:data.count,reused:reused)
         if smoothMotion,let seq=sequence,let last=lastSequence,last<UInt64.max,seq==last+1 {
             previous=image;transitionStart=ProcessInfo.processInfo.systemUptime
         }else{previous=nil;transitionStart=nil}
         image=t;lastSequence=smoothMotion ? sequence:nil
+        neoSequence=sequence
+        if let seq=sequence{neoCounters.sourceFrame(sequence:seq,pixels:data)}else{neoCounters.resetHistory()}
         if enhancedMotion && smoothMotion,let seq=sequence{
             if let last=timeline.fields.last,seq != last && (last==UInt64.max || seq != last+1){flowCache=nil}
             timeline.push(seq,now:ProcessInfo.processInfo.systemUptime)
@@ -274,30 +326,31 @@ final class Presenter {
         return(f,b)
     }
     @discardableResult func encode(_ pass:MTLRenderPassDescriptor,width:Int,height:Int,present:MTLDrawable?=nil,testPhase:Double?=nil,completion:((Bool)->Void)?=nil) throws->Bool {
-        if present != nil && !canSubmit{return false}
-        guard width>0,height>0,let cmd=queue.makeCommandBuffer() else {throw PreviewError.command}
+        if present != nil && !canSubmit{noteBackpressure();return false}
+        guard let geometry=DisplayViewport.fit(width:width,height:height,sourceWidth:w,sourceHeight:h,aspect43:aspect43,integer:displayOptions.integerScaling),
+              let cmd=queue.makeCommandBuffer() else {throw PreviewError.command}
         var current=image,prior=previous ?? image,phase=transitionStart.map{Self.motionPhase(elapsed:ProcessInfo.processInfo.systemUptime-$0,interval:motionInterval)} ?? 1
         var motion=false,forward=emptyFlow,backward=emptyFlow
+        var presentedSequence=neoSequence
         if enhancedMotion && smoothMotion{
             phase=1
             if let selection=timeline.select(now:ProcessInfo.processInfo.systemUptime),
                let older=history.first(where:{$0.sequence==selection.older}),
                let newer=history.first(where:{$0.sequence==selection.newer}) {
                 current=newer.texture;prior=older.texture
-                phase=Float(selection.phase)
+                phase=Float(selection.phase);presentedSequence=phase==0 ? older.sequence:newer.sequence
                 if let p=testPhase,history.count>=2{
                     let a=history[history.count-2],b=history[history.count-1]
                     current=b.texture;prior=a.texture;phase=Float(max(0,min(1,p)))
-                    if phase<1{(forward,backward)=try flow(for:a,newer:b,command:cmd);motion=true}
-                }else if selection.older != selection.newer && phase<1 {
+                    if phase<1 && a.texture !== b.texture{(forward,backward)=try flow(for:a,newer:b,command:cmd);motion=true}
+                }else if selection.older != selection.newer && phase<1 && older.texture !== newer.texture {
                     (forward,backward)=try flow(for:older,newer:newer,command:cmd);motion=true
                 }
             }
         }
         guard let e=cmd.makeRenderCommandEncoder(descriptor:pass) else{flowCache=nil;throw PreviewError.command}
-        let aspect=aspect43 ? 4.0/3.0:Double(w)/Double(h)
-        let vw=min(Double(width),Double(height)*aspect),vh=vw/aspect
-        e.setViewport(MTLViewport(originX:(Double(width)-vw)/2,originY:(Double(height)-vh)/2,width:vw,height:vh,znear:0,zfar:1))
+        let vw=geometry.width,vh=geometry.height
+        e.setViewport(MTLViewport(originX:geometry.x,originY:geometry.y,width:vw,height:vh,znear:0,zfar:1))
         e.setRenderPipelineState(pipeline)
         e.setFragmentTexture(current,index:0);e.setFragmentTexture(prior,index:1)
         e.setFragmentTexture(forward,index:2);e.setFragmentTexture(backward,index:3)
@@ -305,7 +358,7 @@ final class Presenter {
         e.setFragmentBytes(&presentation,length:MemoryLayout<SIMD4<Float>>.stride,index:3)
         var settings=mode.parameters(intensity)
         e.setFragmentBytes(&settings,length:MemoryLayout<SIMD4<Float>>.stride,index:0)
-        var viewport=SIMD4<Float>(Float((Double(width)-vw)/2),Float((Double(height)-vh)/2),Float(vw),Float(vh))
+        var viewport=geometry.shaderVector
         var style=mode.style
         e.setFragmentBytes(&viewport,length:MemoryLayout<SIMD4<Float>>.stride,index:1)
         e.setFragmentBytes(&style,length:MemoryLayout<UInt32>.stride,index:2)
@@ -317,15 +370,32 @@ final class Presenter {
         var mask=SIMD4<Float>(Float(shadowMask.rawValue),strength,Float(pitch),compensation)
         e.setFragmentTexture(maskTiles[shadowMask.rawValue],index:4)
         e.setFragmentBytes(&mask,length:MemoryLayout<SIMD4<Float>>.stride,index:4)
+        var tone=displayOptions.tone.shaderParameters
+        e.setFragmentBytes(&tone,length:MemoryLayout<SIMD4<Float>>.stride,index:5)
+        var edges=displayOptions.edgeParameters
+        e.setFragmentBytes(&edges,length:MemoryLayout<SIMD4<Float>>.stride,index:6)
         e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
         e.endEncoding()
         if let drawable=present{
+            let sequence=presentedSequence,generation=neoEpoch
+            // Intermediate blend/motion submissions, not proven novel pixels.
+            let synthetic=smoothMotion && phase>0 && phase<1
             inFlight+=1
             cmd.present(drawable)
+            let measure=displayOptions.adaptiveQueue || displayOptions.telemetry
+            let token=pacing.generation
+            let submitted=measure ? ProcessInfo.processInfo.systemUptime:0
             cmd.addCompletedHandler{[weak self] result in
                 let ok=result.status == .completed
+                let wall=measure ? ProcessInfo.processInfo.systemUptime-submitted:0
+                let start=measure ? result.gpuStartTime:0,end=measure ? result.gpuEndTime:0
+                let gpu:Double?=start>0 && end>=start ? end-start:nil
                 DispatchQueue.main.async{
-                    if let self=self{self.inFlight-=1;if !ok{self.flowCache=nil}}
+                    if let self=self{
+                        self.inFlight-=1
+                        if measure{self.pacing.completed(wallSeconds:wall,gpuSeconds:gpu,ok:ok,generation:token)}
+                        if !ok{self.flowCache=nil}else if self.neoEpoch==generation{self.neoCounters.presented(sequence:sequence,interpolated:synthetic)}
+                    }
                     completion?(ok)
                 }
             }
@@ -448,6 +518,9 @@ final class Presenter {
         precondition(transitionStart != nil)
         upload(gray,sequence:4);precondition(transitionStart==nil)
         smoothMotion=false;precondition(previous==nil && transitionStart==nil)
+        let savedInterval=motionInterval;motionInterval=1.0/60
+        precondition(timeline.interval==1.0/60 && history.isEmpty)
+        motionInterval=savedInterval;precondition(timeline.interval==savedInterval)
         print("PASS: optional Soft Picture edge interpolation, nearest rollback, experimental motion phase and discontinuity reset")
         mode = .pixel;aspect43=false;softPicture=false;enhancedMotion=true;smoothMotion=true
         var before=Data(count:rgbaBytes)
@@ -533,6 +606,135 @@ final class Presenter {
             guard off==bytes else{throw PreviewError.mismatch}
         }
         shadowMask = .original;shadowStrength=0.55;shadowPitch=0;shadowCompensation=true
-        print("PASS: eight custom masks x three physical pitches, \(maskPixels) GPU pixels, compensation, letterbox, zero strength and no double mask")
+        print("PASS: \(CRTMask.allCases.count-2) custom masks x three physical pitches, \(maskPixels) GPU pixels, compensation, letterbox, zero strength and no double mask")
+        // D1: optional color grade, exact reuse, integer scaling on odd
+        // drawable dimensions. These readbacks are test-only, never live.
+        mode = .pixel;shadowMask = .off;displayOptions = .standard
+        upload(input)
+        try encode(pass,width:640,height:480)
+        output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        let identity=bytes
+        displayOptions.tone=DisplayTone(gain:1.15,contrast:1.1,saturation:0.6,gamma:1.4)
+        try encode(pass,width:640,height:480)
+        output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        for y in 0..<480{for x in 0..<640{
+            let i=(y*640+x)*4
+            if y<40||y>=440{guard bytes[i...i+3].elementsEqual([0,0,0,255]) else{throw PreviewError.mismatch}}
+            else{
+                let j=((y-40)/2*w+x/2)*4
+                let c=displayOptions.tone.reference(SIMD3<Float>(Float(input[j])/255,Float(input[j+1])/255,Float(input[j+2])/255))
+                for k in 0..<3{guard abs(Int(bytes[i+2-k])-Int((c[k]*255).rounded()))<=1 else{throw PreviewError.mismatch}}
+                guard bytes[i+3]==255 else{throw PreviewError.mismatch}
+            }
+        }}
+        displayOptions.tone = .neutral
+        displayOptions.vignette=0.45;displayOptions.cornerRadius=0.14
+        try encode(pass,width:640,height:480)
+        output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        for y in 0..<480{for x in 0..<640{
+            let i=(y*640+x)*4
+            if y<40||y>=440{guard bytes[i...i+3].elementsEqual([0,0,0,255]) else{throw PreviewError.mismatch}}
+            else{
+                let j=((y-40)/2*w+x/2)*4
+                let factor=DisplayEdgeFilter.factor(local:SIMD2(Float(x)+0.5,Float(y-40)+0.5),size:SIMD2(640,400),options:displayOptions)
+                for k in 0..<3{guard abs(Int(bytes[i+2-k])-Int((Float(input[j+k])*factor).rounded()))<=1 else{throw PreviewError.mismatch}}
+                guard bytes[i+3]==255 else{throw PreviewError.mismatch}
+            }
+        }}
+        displayOptions.vignette=0;displayOptions.cornerRadius=0
+        try encode(pass,width:640,height:480)
+        output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        guard bytes==identity else{throw PreviewError.mismatch}
+        displayOptions.exactTextureReuse=true
+        smoothMotion=true;enhancedMotion=true
+        guard upload(input,sequence:100) else{throw PreviewError.texture}
+        let originalTexture=image,counters=displayCounters,pairsBefore=compensatedPairs
+        guard upload(input,sequence:101), image === originalTexture else{throw PreviewError.mismatch}
+        guard displayCounters.allocations==counters.allocations, displayCounters.reused==counters.reused+1,
+              displayCounters.uploadedBytes==counters.uploadedBytes,history.map({$0.sequence})==[100,101] else{throw PreviewError.mismatch}
+        try encode(pass,width:640,height:480,testPhase:0.5)
+        output.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        guard compensatedPairs==pairsBefore, bytes==identity else{throw PreviewError.mismatch}
+        var altered=input;altered[altered.count-2] ^= 1
+        guard upload(altered,sequence:102),image !== originalTexture else{throw PreviewError.mismatch}
+        guard displayCounters.allocations==counters.allocations+1 else{throw PreviewError.mismatch}
+        smoothMotion=false;enhancedMotion=false;displayOptions.integerScaling=true
+        guard upload(input) else{throw PreviewError.texture}
+        let ow=999,oh=701,geometry=DisplayViewport.fit(width:999,height:701,sourceWidth:w,sourceHeight:h,aspect43:false,integer:true)!
+        let oddDesc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:ow,height:oh,mipmapped:false)
+        oddDesc.storageMode = .shared;oddDesc.usage = .renderTarget
+        guard let odd=device.makeTexture(descriptor:oddDesc) else{throw PreviewError.texture}
+        pass.colorAttachments[0].texture=odd
+        try encode(pass,width:ow,height:oh)
+        var oddBytes=[UInt8](repeating:0,count:ow*oh*4)
+        odd.getBytes(&oddBytes,bytesPerRow:ow*4,from:MTLRegionMake2D(0,0,ow,oh),mipmapLevel:0)
+        let ox=Int(geometry.x),oy=Int(geometry.y),scale=geometry.integerRows!
+        for y in 0..<oh{for x in 0..<ow{
+            let i=(y*ow+x)*4
+            if x<ox||x>=ox+w*scale||y<oy||y>=oy+h*scale{
+                guard oddBytes[i...i+3].elementsEqual([0,0,0,255]) else{throw PreviewError.mismatch}
+            }else{
+                let j=((y-oy)/scale*w+(x-ox)/scale)*4
+                guard oddBytes[i]==input[j+2],oddBytes[i+1]==input[j+1],oddBytes[i+2]==input[j],oddBytes[i+3]==input[j+3] else{throw PreviewError.mismatch}
+            }
+        }}
+        displayOptions = .standard
+        print("PASS: D1 GPU SDR reference, neutral identity, exact texture reuse/sequence preservation, identical motion pair and odd integer viewport")
+    }
+}
+
+// Size-aware RTG presenter. Explicit caller-owned command buffer allows SAGA
+// decode/PIP and presentation on a single queue, without CPU readback. This is
+// NOT connected to the Lotus OCS 320x200 path or guest mode switching.
+final class RTGPresenter {
+    let device:MTLDevice
+    private let pipeline:MTLRenderPipelineState,emptyFlow:MTLTexture,maskTiles:[MTLTexture]
+    init(device d:MTLDevice)throws{
+        device=d
+        let lib=try d.makeLibrary(source:shader,options:nil),desc=MTLRenderPipelineDescriptor()
+        desc.vertexFunction=lib.makeFunction(name:"amiga_crt_vertex");desc.fragmentFunction=lib.makeFunction(name:"amiga_crt_fragment")
+        desc.colorAttachments[0].pixelFormat = .bgra8Unorm
+        pipeline=try d.makeRenderPipelineState(descriptor:desc)
+        let md=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:CRTMask.tileSize,height:CRTMask.tileSize,mipmapped:false)
+        md.storageMode = .shared;md.usage = .shaderRead
+        var tiles=[MTLTexture]()
+        for m in CRTMask.allCases{
+            guard let t=d.makeTexture(descriptor:md) else{throw PreviewError.texture}
+            m.tileRGBA.withUnsafeBytes{t.replace(region:MTLRegionMake2D(0,0,CRTMask.tileSize,CRTMask.tileSize),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:CRTMask.tileSize*4)}
+            tiles.append(t)
+        };maskTiles=tiles
+        let fd=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:1,height:1,mipmapped:false);fd.storageMode = .shared;fd.usage = .shaderRead
+        guard let f=d.makeTexture(descriptor:fd) else{throw PreviewError.texture}
+        var zero:UInt64=0;f.replace(region:MTLRegionMake2D(0,0,1,1),mipmapLevel:0,withBytes:&zero,bytesPerRow:8);emptyFlow=f
+    }
+    func upload(_ data:Data,layout:RTGSurfaceLayout)throws->MTLTexture{
+        guard layout.accepts(data) else{throw PreviewError.mismatch}
+        let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:layout.width,height:layout.height,mipmapped:false);d.storageMode = .shared;d.usage = .shaderRead
+        guard let t=device.makeTexture(descriptor:d) else{throw PreviewError.texture}
+        data.withUnsafeBytes{t.replace(region:MTLRegionMake2D(0,0,layout.width,layout.height),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:layout.rowBytes)}
+        return t
+    }
+    // Distinct, nonaliasing textures, retained and immutable to the CPU until
+    // completion; caller must order all producer writes before this encoder.
+    func encode(_ command:MTLCommandBuffer,source:MTLTexture,target:MTLTexture,profile:CRTProfile)throws{
+        guard command.device === device,source.device === device,target.device === device,source !== target,
+              source.parentTexture==nil,target.parentTexture==nil,source.buffer==nil,target.buffer==nil,
+              source.textureType == .type2D,target.textureType == .type2D,source.sampleCount==1,target.sampleCount==1,
+              source.mipmapLevelCount==1,target.mipmapLevelCount==1,source.pixelFormat == .rgba8Unorm,target.pixelFormat == .bgra8Unorm,
+              source.usage.contains(.shaderRead),target.usage.contains(.renderTarget),
+              let layout=RTGSurfaceLayout(width:source.width,height:source.height),
+              let g=layout.viewport(targetWidth:target.width,targetHeight:target.height,profile:profile) else{throw PreviewError.mismatch}
+        var p=profile;p.normalize();let mode=CRTMode(rawValue:p.mode) ?? .pixel,mask=CRTMask(rawValue:p.mask) ?? .off
+        let pass=MTLRenderPassDescriptor();pass.colorAttachments[0].texture=target;pass.colorAttachments[0].loadAction = .clear;pass.colorAttachments[0].storeAction = .store;pass.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,1)
+        guard let e=command.makeRenderCommandEncoder(descriptor:pass) else{throw PreviewError.command};defer{e.endEncoding()}
+        e.setRenderPipelineState(pipeline);e.setViewport(MTLViewport(originX:g.x,originY:g.y,width:g.width,height:g.height,znear:0,zfar:1))
+        e.setFragmentTexture(source,index:0);e.setFragmentTexture(source,index:1);e.setFragmentTexture(emptyFlow,index:2);e.setFragmentTexture(emptyFlow,index:3);e.setFragmentTexture(maskTiles[mask.rawValue],index:4)
+        var crt=mode.parameters(Float(p.intensity)),viewport=g.shaderVector,style=mode.style,presentation=SIMD4<Float>(p.softPicture ? 1:0,1,0,0)
+        let scale=min(g.width/Double(source.width),g.height/Double(source.height)),fade=Float(max(0,min(1,(scale-0.75)/0.75)))
+        let strength=Float(p.maskStrength)*fade*fade*(3-2*fade),pitch=CRTMask.pitch(p.maskPitch,scale:scale)
+        let compensation:Float=p.maskCompensation && mask.rawValue>=2 ? min(1.2,1/max(0.01,1-strength*(1-mask.average))):1
+        var ms=SIMD4<Float>(Float(mask.rawValue),strength,Float(pitch),compensation),tone=p.tone.shaderParameters,edge=p.options.edgeParameters
+        e.setFragmentBytes(&crt,length:16,index:0);e.setFragmentBytes(&viewport,length:16,index:1);e.setFragmentBytes(&style,length:4,index:2);e.setFragmentBytes(&presentation,length:16,index:3);e.setFragmentBytes(&ms,length:16,index:4);e.setFragmentBytes(&tone,length:16,index:5);e.setFragmentBytes(&edge,length:16,index:6)
+        e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
     }
 }

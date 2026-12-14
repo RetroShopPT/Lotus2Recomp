@@ -82,7 +82,13 @@ struct AmigaGameConfiguration: Codable, Equatable {
     var videoStandard:AmigaVideoStandard?
     var enhancedNTSC:Bool?
     var presentationFPS:Int?
+    var promotionEnhanced:Bool?
+    var promotionEnabled:Bool {promotionEnhanced ?? false}
     var showFPS:Bool?
+    // Optional field preserves saved configurations from earlier versions.
+    var displayEngine:DisplayEngineOptions?
+    var crtProfiles:CRTProfileLibrary?
+    var displayOptions:DisplayEngineOptions {var v=displayEngine ?? .standard;v.normalize();return v}
     var shadowMask:Int?
     var maskStrength:Double?
     var maskPitch:Int?
@@ -91,8 +97,8 @@ struct AmigaGameConfiguration: Codable, Equatable {
     var shadowStrength:Double {let v=maskStrength ?? 0.55;return v.isFinite ? min(1,max(0,v)):0.55}
     var shadowPitch:Int {(0...3).contains(maskPitch ?? 0) ? (maskPitch ?? 0):0}
     var shadowCompensation:Bool {maskCompensation ?? true}
-    static let frameRates=[0,50,60,90,120]
-    static let frameRateTitles=["Auto — Display Refresh","50 FPS","60 FPS","90 FPS","120 FPS"]
+    static let frameRates=NEOHighRefresh.rates
+    static let frameRateTitles=NEOHighRefresh.titles
     var video:AmigaVideoStandard {enhancedNTSC==true ? .enhanced:(videoStandard ?? .pal)}
     mutating func selectVideo(_ mode:AmigaVideoStandard){
         videoStandard=mode == .ntsc ? .ntsc:.pal
@@ -101,12 +107,11 @@ struct AmigaGameConfiguration: Codable, Equatable {
     var fpsLimit:Int {Self.frameRates.contains(presentationFPS ?? 0) ? (presentationFPS ?? 0):0}
     var fpsVisible:Bool {showFPS ?? false}
     func preferredFPS(screenMaximum:Int,activeVideo:AmigaVideoStandard?=nil)->Int {
-        let maximum=screenMaximum>0 ? screenMaximum:60
-        return fpsLimit==0 ? min(maximum,(activeVideo ?? video) == .enhanced ? 60:maximum):min(maximum,fpsLimit)
+        return NEOHighRefresh.target(requested:fpsLimit,maximum:screenMaximum,enhanced:(activeVideo ?? video) == .enhanced,promotion:promotionEnabled)
     }
     var softEnabled:Bool {softPicture ?? false}
     var motionEnabled:Bool {motionEnabled(for:video)}
-    func motionEnabled(for standard:AmigaVideoStandard)->Bool {smoothMotion ?? (standard == .enhanced)}
+    func motionEnabled(for standard:AmigaVideoStandard)->Bool {smoothMotion ?? (standard == .enhanced || (promotionEnabled && standard == .pal))}
     mutating func normalize() {
         displayMode=min(3,max(0,displayMode))
         intensity=intensity.isFinite ? min(1,max(0,intensity)):1
@@ -115,6 +120,7 @@ struct AmigaGameConfiguration: Codable, Equatable {
         if let n=presentationFPS,!Self.frameRates.contains(n){presentationFPS=nil}
         if let n=shadowMask,CRTMask(rawValue:n)==nil{shadowMask=nil}
         if maskStrength != nil{maskStrength=shadowStrength}
+        if displayEngine != nil{displayEngine=displayOptions}
         if let p=maskPitch,!(0...3).contains(p){maskPitch=nil}
     }
     static func load(_ defaults:UserDefaults)->Self {
@@ -163,6 +169,10 @@ struct AmigaGameConfiguration: Codable, Equatable {
         precondition(recovered.video == .enhanced && recovered.motionEnabled)
         enhanced.smoothMotion=false;precondition(!enhanced.motionEnabled)
         enhanced.presentationFPS=120;precondition(enhanced.preferredFPS(screenMaximum:120)==120)
+        enhanced.presentationFPS=0;enhanced.promotionEnhanced=true
+        precondition(enhanced.preferredFPS(screenMaximum:120)==120 && enhanced.preferredFPS(screenMaximum:60)==60)
+        enhanced.presentationFPS=240;precondition(enhanced.preferredFPS(screenMaximum:165)==165)
+        enhanced.save(d);precondition(load(d).promotionEnabled)
         enhanced.selectVideo(.ntsc);precondition(enhanced.video == .ntsc && enhanced.enhancedNTSC==nil)
         var masks=Self();precondition(masks.selectedMask == .original && masks.shadowPitch==0 && masks.shadowStrength==0.55 && masks.shadowCompensation)
         masks.shadowMask=CRTMask.delta.rawValue;masks.maskStrength=0.8;masks.maskPitch=2;masks.maskCompensation=false
@@ -174,5 +184,67 @@ struct AmigaGameConfiguration: Codable, Equatable {
         AmigaPresentationTimeline.selfTest()
         AmigaFPSMeter.selfTest()
         print("PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy")
+    }
+}
+
+
+// Host-only presentation. No guest clock or sound adjustment.
+enum NEOHighRefresh {
+    static let rates = [0,50,60,90,120,144,165,240]
+    static let titles = ["Auto — Display Refresh","50 FPS","60 FPS","90 FPS","120 FPS","144 FPS","165 FPS","240 FPS"]
+    // Preserve legacy Enhanced Auto unless explicitly opted in.
+    static func target(requested:Int,maximum:Int,enhanced:Bool,promotion:Bool)->Int {
+        let cap = maximum > 0 ? maximum : 60
+        let limit = rates.contains(requested) ? requested : 0
+        return limit == 0 ? min(cap,enhanced && !promotion ? 60 : cap) : min(cap,limit)
+    }
+}
+// Diagnostics count accepted source fields, changed *pixels* (not game
+// simulation ticks), and successfully submitted presentation categories.
+// A GPU completion is not a guaranteed physical scanout.
+struct NEOFrameCounters {
+    private(set) var source:UInt64=0,changed:UInt64=0,rendered:UInt64=0,interpolated:UInt64=0,repeated:UInt64=0
+    private var lastSequence:UInt64?,lastPixels:Data?,lastPresented:UInt64?
+    mutating func resetHistory(){lastSequence=nil;lastPixels=nil;lastPresented=nil}
+    mutating func sourceFrame(sequence:UInt64,pixels:Data) {
+        guard !pixels.isEmpty else {resetHistory();return}
+        if sequence==lastSequence{return}
+        if let n=lastSequence,n==UInt64.max || sequence != n+1 {resetHistory()}
+        source &+= 1
+        if let previous=lastPixels, previous != pixels {changed &+= 1}
+        lastSequence=sequence;lastPixels=pixels
+    }
+    mutating func presented(sequence:UInt64?,interpolated synthetic:Bool) {
+        rendered &+= 1
+        if synthetic {interpolated &+= 1}
+        else if let s=sequence,s==lastPresented {repeated &+= 1}
+        lastPresented=sequence
+    }
+}
+struct NEOFrameRateMeter {
+    struct Rates {let source,changed,rendered,interpolated,repeated:Double}
+    private var start:Double?,previous=NEOFrameCounters()
+    mutating func reset(){start=nil}
+    mutating func sample(now:Double,counters c:NEOFrameCounters)->Rates? {
+        guard now.isFinite else {reset();return nil}
+        guard let t=start,now>=t,c.source>=previous.source,c.changed>=previous.changed,c.rendered>=previous.rendered,c.interpolated>=previous.interpolated,c.repeated>=previous.repeated else {start=now;previous=c;return nil}
+        let dt=now-t;guard dt>=1 else{return nil}
+        let rates=Rates(source:Double(c.source-previous.source)/dt,changed:Double(c.changed-previous.changed)/dt,rendered:Double(c.rendered-previous.rendered)/dt,interpolated:Double(c.interpolated-previous.interpolated)/dt,repeated:Double(c.repeated-previous.repeated)/dt)
+        start=now;previous=c;return rates
+    }
+}
+
+// Application-specific bridge; the reusable profile stores appearance only.
+extension CRTProfile {
+    static func capture(_ c:AmigaGameConfiguration)->CRTProfile{
+        let o=c.displayOptions
+        var p=CRTProfile(mode:c.displayMode,intensity:c.intensity,aspect43:c.aspect43,softPicture:c.softEnabled,integerScaling:o.integerScaling,mask:c.selectedMask.rawValue,maskStrength:c.shadowStrength,maskPitch:c.shadowPitch,maskCompensation:c.shadowCompensation,tone:o.tone,vignette:o.vignette,cornerRadius:o.cornerRadius)
+        p.normalize();return p
+    }
+    func apply(to c:inout AmigaGameConfiguration){
+        var p=self;p.normalize()
+        c.displayMode=p.mode;c.intensity=p.intensity;c.aspect43=p.aspect43;c.softPicture=p.softPicture
+        c.shadowMask=p.mask;c.maskStrength=p.maskStrength;c.maskPitch=p.maskPitch;c.maskCompensation=p.maskCompensation
+        var o=c.displayOptions;o.integerScaling=p.integerScaling;o.tone=p.tone;o.vignette=p.vignette;o.cornerRadius=p.cornerRadius;c.displayEngine=o
     }
 }

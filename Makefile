@@ -36,8 +36,8 @@ $(BUILD)/preview_core_test: preview/preview_core_test.c preview/lotus_preview.h 
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
 $(BUILD)/classic_hid.o: preview/classic_hid.c preview/classic_hid.h | $(BUILD)
 	$(CC) $(CFLAGS) -Werror -c $< -o $@
-$(BUILD)/InteractivePreview: preview/InteractivePreview.swift preview/GameConfiguration.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift preview/ConfigurationWindow.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(OBJECTS)
-	$(SWIFTC) -swift-version 5 -O -import-objc-header preview/PreviewBridge.h -framework Cocoa -framework Metal -framework MetalKit -framework GameController -framework AVFoundation -framework IOKit $< preview/GameConfiguration.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift preview/ConfigurationWindow.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
+$(BUILD)/InteractivePreview: preview/InteractivePreview.swift preview/GameConfiguration.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift preview/ConfigurationWindow.swift preview/GameArchive.swift preview/CRTDisplay.swift preview/DisplayEngine.swift preview/HostPCMOutput.swift saga/SagaOptions.swift saga/SagaOptionsView.swift saga/SagaPreferencesDialog.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(OBJECTS)
+	$(SWIFTC) -swift-version 5 -O -import-objc-header preview/PreviewBridge.h -framework Cocoa -framework PDFKit -framework UniformTypeIdentifiers -framework Metal -framework MetalKit -framework GameController -framework AVFoundation -framework IOKit $< preview/GameConfiguration.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift preview/ConfigurationWindow.swift preview/GameArchive.swift preview/CRTDisplay.swift preview/DisplayEngine.swift preview/HostPCMOutput.swift saga/SagaOptions.swift saga/SagaOptionsView.swift saga/SagaPreferencesDialog.swift $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
 preview: $(BUILD)/InteractivePreview $(BUILD)/preview_core_test
 preview-check: preview
 	$(BUILD)/InteractivePreview --input-test
@@ -106,8 +106,8 @@ SPARKLE_ENV = DYLD_FRAMEWORK_PATH="$(SPARKLE_DIR)"
 SPARKLE_FLAGS = -D LOTUS_SPARKLE -F "$(SPARKLE_DIR)" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 
 .PHONY: preview-hybrid-check preview-hybrid-app
-$(BUILD)/InteractivePreviewHybrid: preview/InteractivePreview.swift preview/GameConfiguration.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift preview/ConfigurationWindow.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS)
-	$(SWIFTC) -D LOTUS_HYBRID_PREVIEW $(SPARKLE_FLAGS) -swift-version 5 -O -import-objc-header preview/PreviewBridge.h -framework Cocoa -framework Metal -framework MetalKit -framework GameController -framework AVFoundation -framework IOKit $< preview/GameConfiguration.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift preview/ConfigurationWindow.swift preview/CRTDisplay.swift preview/HostPCMOutput.swift $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS) -o $@
+$(BUILD)/InteractivePreviewHybrid: preview/InteractivePreview.swift preview/GameConfiguration.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift preview/ConfigurationWindow.swift preview/GameArchive.swift preview/CRTDisplay.swift preview/DisplayEngine.swift preview/HostPCMOutput.swift saga/SagaOptions.swift saga/SagaOptionsView.swift saga/SagaPreferencesDialog.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS)
+	$(SWIFTC) -D LOTUS_HYBRID_PREVIEW $(SPARKLE_FLAGS) -swift-version 5 -O -import-objc-header preview/PreviewBridge.h -framework Cocoa -framework PDFKit -framework UniformTypeIdentifiers -framework Metal -framework MetalKit -framework GameController -framework AVFoundation -framework IOKit $< preview/GameConfiguration.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift preview/ConfigurationWindow.swift preview/GameArchive.swift preview/CRTDisplay.swift preview/DisplayEngine.swift preview/HostPCMOutput.swift saga/SagaOptions.swift saga/SagaOptionsView.swift saga/SagaPreferencesDialog.swift $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS) -o $@
 preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
 	$(SPARKLE_ENV) $(BUILD)/InteractivePreviewHybrid --update-test
 	$(SPARKLE_ENV) $(BUILD)/InteractivePreviewHybrid --configuration-test
@@ -116,7 +116,7 @@ preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
 	$(SPARKLE_ENV) $(BUILD)/InteractivePreviewHybrid --audio-test
 	$(SPARKLE_ENV) $(BUILD)/InteractivePreviewHybrid --hid-test
 preview-hybrid-app: $(BUILD)/InteractivePreviewHybrid
-	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interactive Preview 0.26 Hybrid.app" preview/Info-Hybrid.plist "$(PRIVATE_ADF)" "$(SPARKLE_DIR)"
+	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interface Studio INT-01.app" preview/Info-Hybrid.plist "$(PRIVATE_ADF)" "$(SPARKLE_DIR)"
 
 .PHONY: native-decode-check
 native-decode-check:
@@ -154,3 +154,20 @@ $(BUILD)/preview_timing_hybrid: preview/timing_test.c $(BUILD)/lotus_preview.o $
 preview-timing-check: $(BUILD)/preview_timing_test $(BUILD)/preview_timing_hybrid
 	$(BUILD)/preview_timing_test
 	$(BUILD)/preview_timing_hybrid
+
+# Explicit research targets, never part of the stable build/check path.
+.PHONY: saga-r4-check saga-r4-benchmark saga-r4-metal-benchmark
+saga-r4-check:
+	sh saga/check-r4.sh
+saga-r4-benchmark: | $(BUILD)
+	sh saga/check-benchmark.sh "$(abspath $(BUILD))/saga-r4-cpu.json"
+saga-r4-metal-benchmark: | $(BUILD)
+	SAGA_METAL=1 sh saga/check-benchmark.sh "$(abspath $(BUILD))/saga-r4-metal.json"
+
+.PHONY: display-engine-check
+display-engine-check:
+	sh display-tests/check-display.sh
+
+.PHONY: display-rtg-metal-check
+display-rtg-metal-check:
+	sh display-tests/check-rtg-metal.sh

@@ -47,8 +47,11 @@ final class GameView:MTKView {
     }
 }
 private enum PreviewBuild {
+    // Integration candidate: never share settings or an update channel with stable.
+    static let updatesAllowed=false
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int01.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.26 Hybrid"
+    static let version="0.26 Hybrid — Studio INT-01"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -73,6 +76,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private let startFullscreen:Bool,fullscreenSmoke:Bool,displaySmoke:Bool
     private let activeVideo:AmigaVideoStandard
     private var fpsMeter=AmigaFPSMeter(),fpsSamples=0
+    private var neoMeter=NEOFrameRateMeter()
+    private var neoRasterSample:(time:Double,count:UInt64)?
     private var recentFPS=[(Double,Double)]()
     private var fpsLabel:NSTextField!,fpsMenu:NSMenuItem?
     private var chromeViews=[NSView](),windowedConstraints=[NSLayoutConstraint](),fullscreenConstraints=[NSLayoutConstraint]()
@@ -128,7 +133,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.colorPixelFormat = .bgra8Unorm;game.clearColor=MTLClearColorMake(0,0,0,1)
         game.isPaused=true;game.enableSetNeedsDisplay=true;game.delegate=self
         game.pauseAction={[weak self] in self?.pauseButton()}
-        let settingsButton=NSButton(title:"Configuration…",target:self,action:#selector(showConfiguration))
+        let settingsButton=NSButton(title:"Interface Studio…",target:self,action:#selector(showConfiguration))
         settingsButton.image=NSImage(systemSymbolName:"gearshape",accessibilityDescription:"Configuration")
         settingsButton.imagePosition = .imageLeading
         let fullScreen=NSButton(title:"Full Screen",target:self,action:#selector(toggleFullScreen))
@@ -164,7 +169,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         fpsLabel=fps
         installMenu()
         window.contentView=root
-        if !smoke && !audioSmoke && PreviewBuild.hybridAvailable{
+        if !smoke && !audioSmoke && PreviewBuild.hybridAvailable && PreviewBuild.updatesAllowed{
             #if LOTUS_SPARKLE
             sparkle.deferred=startFullscreen
             sparkle.notice={[weak self] version in self?.updateMenu?.title=version.map{"Update Available — "+$0} ?? "Check for Updates…"}
@@ -198,7 +203,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let menu=NSMenu(title:"Ultimate Lotus 2");appItem.submenu=menu
         let about=NSMenuItem(title:"About Ultimate Lotus 2",action:#selector(showAbout),keyEquivalent:"")
         about.target=self;menu.addItem(about)
-        if PreviewBuild.hybridAvailable{
+        if PreviewBuild.hybridAvailable && PreviewBuild.updatesAllowed{
             let check=NSMenuItem(title:"Check for Updates…",action:#selector(checkForUpdates),keyEquivalent:"")
             check.target=self;menu.addItem(check);updateMenu=check
             let auto=NSMenuItem(title:"Automatically Check for Updates",action:#selector(toggleUpdateChecks),keyEquivalent:"")
@@ -211,7 +216,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             #endif
         }
         menu.addItem(.separator())
-        let item=NSMenuItem(title:"Configuration…",action:#selector(showConfiguration),keyEquivalent:",")
+        let item=NSMenuItem(title:"Interface Studio…",action:#selector(showConfiguration),keyEquivalent:",")
         item.target=self;menu.addItem(item)
         menu.addItem(.separator());menu.addItem(withTitle:"Quit Ultimate Lotus 2",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let viewItem=NSMenuItem();main.addItem(viewItem);let view=NSMenu(title:"View");viewItem.submenu=view
@@ -235,6 +240,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     @objc private func toggleExperimentalUpdates(){sparkle.toggleExperimental();refreshSparkleMenu()}
     #endif
     @objc private func toggleUpdateChecks(){
+        guard PreviewBuild.updatesAllowed else{return}
         #if LOTUS_SPARKLE
         if sparkle.active{sparkle.toggleAutomatic();refreshSparkleMenu();return}
         #endif
@@ -243,14 +249,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if enabled{checkUpdates(manual:false)}
     }
     @objc private func checkForUpdates(){
-        guard !gameOnly else{return}
+        guard !gameOnly,PreviewBuild.updatesAllowed else{return}
         #if LOTUS_SPARKLE
         if sparkle.active{sparkle.check();return}
         #endif
         checkUpdates(manual:true)
     }
     private func checkUpdates(manual:Bool){
-        guard !updateInFlight,PreviewBuild.hybridAvailable else{return}
+        guard !updateInFlight,PreviewBuild.hybridAvailable,PreviewBuild.updatesAllowed else{return}
         updateInFlight=true;updateMenu?.title="Checking for Updates…"
         AmigaUpdateCheck.fetch(from:updateURL){[weak self] feed in
             DispatchQueue.main.async{
@@ -280,8 +286,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         presenter.shadowStrength=Float(value.shadowStrength)
         presenter.shadowPitch=value.shadowPitch
         presenter.shadowCompensation=value.shadowCompensation
+        presenter.displayOptions=value.displayOptions
         presenter.softPicture=value.softEnabled
-        presenter.enhancedMotion=activeVideo == .enhanced
+        presenter.enhancedMotion=activeVideo == .enhanced || (value.promotionEnabled && activeVideo == .pal)
         presenter.smoothMotion=value.motionEnabled(for:activeVideo)
         presenter.motionInterval=activeVideo.interval
         // Presentation timing is independent of CPU/audio time. Normal
@@ -289,7 +296,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         motionRendering=(!smoke && !audioSmoke)||displaySmoke
         updatePresentationRate()
         fpsLabel?.isHidden = !value.fpsVisible;fpsMenu?.state=value.fpsVisible ? .on:.off
-        fpsMeter.reset()
+        fpsMeter.reset();neoMeter.reset();neoRasterSample=nil
         game.enableSetNeedsDisplay = !motionRendering
         game.isPaused = !motionRendering || paused
         pictureLabel?.stringValue=presenter.mode.name+(value.selectedMask == .original ? "":" / "+value.selectedMask.name)
@@ -304,6 +311,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     private func updatePresentationRate(){
         game.preferredFramesPerSecond=configuration.preferredFPS(screenMaximum:window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60,activeVideo:activeVideo)
+        presenter.presentationFPS=game.preferredFramesPerSecond
     }
     @objc private func toggleFPSCounter(){
         var value=configuration;value.showFPS = !value.fpsVisible
@@ -313,7 +321,18 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         guard configuration.fpsVisible,!paused else{return}
         if let rates=fpsMeter.sample(now:ProcessInfo.processInfo.systemUptime,draws:draws,fields:status.frame){
             fpsSamples+=1;recentFPS.append(rates);if recentFPS.count>5{recentFPS.removeFirst()}
-            fpsLabel.stringValue=String(format:"  Render %.1f FPS  |  %@ %.1f Hz  ",rates.0,activeVideo.shortName,rates.1)
+            let stamp=ProcessInfo.processInfo.systemUptime
+            let details=neoMeter.sample(now:stamp,counters:presenter.neoCounters)
+            let old=neoRasterSample;neoRasterSample=(stamp,status.changed_rasters)
+            let rasterRate=old.map{stamp>$0.time && status.changed_rasters >= $0.count ? Double(status.changed_rasters-$0.count)/(stamp-$0.time):0} ?? 0
+            if let d=details {
+                fpsLabel.stringValue=String(format:"  Render %.1f | %@ %.1f | Δ Raster %.1f | Interp %.1f | Repeat %.1f  ",rates.0,activeVideo.shortName,rates.1,rasterRate,d.interpolated,d.repeated)
+            }else{fpsLabel.stringValue=String(format:"  Render %.1f FPS  |  %@ %.1f Hz  ",rates.0,activeVideo.shortName,rates.1)}
+            if configuration.displayOptions.telemetry {fpsLabel.stringValue += " | " + presenter.displayCounters.summary + " | " + presenter.pacingSummary}
+            if ProcessInfo.processInfo.arguments.contains("--fps-trace") {
+                let c=presenter.neoCounters
+                print("NEO_FPS time=\(stamp) field=\(status.frame) raster=\(status.changed_rasters) cycles=\(status.cycles) rendered=\(c.rendered) interpolated=\(c.interpolated) repeated=\(c.repeated) target=\(game.preferredFramesPerSecond)")
+            }
         }
     }
     @objc private func showConfiguration(){
@@ -326,6 +345,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             changed:{[weak self] value in self?.applyConfiguration(value)},
             fullscreen:{[weak self] in self?.toggleFullScreen()},
             configureControllers:{[weak self] in self?.showControllerMapping()},
+            buildVersion:PreviewBuild.version,
+            checkUpdates:PreviewBuild.hybridAvailable && PreviewBuild.updatesAllowed ? {[weak self] in self?.checkForUpdates()} : nil,
+            showAbout:{[weak self] in self?.showAbout()},themeDefaults:defaults,
             closed:{[weak self] in
                 guard let self=self else{return}
                 self.mappingPanel?.close();self.configurationPanel=nil
@@ -343,8 +365,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         guard enabled != gameOnly else{return}
         gameOnly=enabled
         #if LOTUS_SPARKLE
-        sparkle.deferred=enabled
-        if !enabled{sparkle.resumeChecks()}
+        if PreviewBuild.updatesAllowed{
+            sparkle.deferred=enabled
+            if !enabled{sparkle.resumeChecks()}
+        }
         #endif
         NSLayoutConstraint.deactivate(enabled ? windowedConstraints:fullscreenConstraints)
         for view in chromeViews {view.isHidden=enabled}
@@ -439,19 +463,34 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             return AmigaControllerSample(model:"GC:"+name+":"+c.productCategory,connection:"GC:"+String(describing:ObjectIdentifier(c)),name:name,buttons:mask,directions:dirs,gameController:true)
         }
     }
+    private func blissBoxIndex(_ sample:AmigaControllerSample)->UInt32? {
+        // Only the paused, explicit editor may use synchronous control transfers.
+        // Match connection identity again for every call, never just port index.
+        guard paused,classicMode,hidAvailable,sample.blissBoxPort != nil else{return nil}
+        return (0..<classic_hid_count()).first(where:{"HID:"+String(classic_hid_connection_id($0))==sample.connection})
+    }
     private func readBlissBoxStatus(_ sample:AmigaControllerSample)->String{
-        // Explicit read in a paused editor only. Never poll a feature
-        // report in the frame loop; never transmit vendor write commands.
-        guard paused,classicMode,hidAvailable,sample.blissBoxPort != nil else{return "Select USB HID and pause before reading adapter status"}
-        guard let index=(0..<classic_hid_count()).first(where:{"HID:"+String(classic_hid_connection_id($0))==sample.connection}) else{return "Adapter disconnected"}
+        guard let index=blissBoxIndex(sample) else{return "Adapter unavailable; select USB HID and pause"}
         var bytes=[UInt8](repeating:0,count:5)
         let ok=bytes.withUnsafeMutableBufferPointer{classic_hid_blissbox_status(index,$0.baseAddress,5)}
         guard ok==1 else{return "Status unavailable / unsupported report • ordinary HID mapping remains available"}
         let family=bytes[2]==4 ? "GPA/4-Play Advanced class":"Bliss-Box legacy"
         let flags=bytes[1]
-        let mode=(flags&1 != 0 ? "Searching":"Type "+String(format:"0x%02X",bytes[0])) +
+        let mode=(flags&1 != 0 ? "Searching":BlissBoxNativeInfo.name(bytes[0])+" ["+String(format:"0x%02X",bytes[0])+"]") +
             (flags&8 != 0 ? " • hot swap off":"")+(flags&16 != 0 ? " • UDLR":"")+(flags&64 != 0 ? " • auto-pause off":"")+(flags&128 != 0 ? " • D-pad only":"")
         return family+" • FW "+String(bytes[2])+"."+String(format:"%02d",Int(bytes[4]))+" • Port "+String(Int(bytes[3])-3)+" • "+mode
+    }
+    private func readBlissBoxPressure(_ sample:AmigaControllerSample)->String {
+        guard let index=blissBoxIndex(sample) else{return "Adapter unavailable; select USB HID and pause"}
+        var bytes=[UInt8](repeating:0,count:12)
+        let ok=bytes.withUnsafeMutableBufferPointer{classic_hid_blissbox_pressure(index,$0.baseAddress,12)}
+        return ok==1 ? BlissBoxNativeInfo.pressureText(bytes):"Pressure unavailable • requires a compatible controller (type 121) and FW 4.x"
+    }
+    private func testBlissBoxRumble(_ sample:AmigaControllerSample)->String {
+        guard let index=blissBoxIndex(sample) else{return "Adapter unavailable; select USB HID and pause"}
+        return classic_hid_blissbox_rumble_test(index)==1 ?
+            "Finite rumble request accepted by USB • verify physical motor response":
+            "Rumble unavailable • incompatible controller/firmware or USB transfer failed"
     }
     private func showControllerMapping(){
         guard !closing,configurationPanel != nil else{return}
@@ -464,12 +503,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 if !self.smoke && !self.audioSmoke{profiles.save(self.defaults)}
             },
             diagnose:{[weak self] sample in self?.readBlissBoxStatus(sample) ?? "Adapter unavailable"},
+            pressure:{[weak self] sample in self?.readBlissBoxPressure(sample) ?? "Adapter unavailable"},
+            rumble:{[weak self] sample in self?.testBlissBoxRumble(sample) ?? "Adapter unavailable"},
             closed:{[weak self] in self?.mappingPanel=nil;self?.resetControllerRuntime()})
         mappingPanel=panel;panel.window?.center();panel.showWindow(nil);panel.window?.makeKeyAndOrderFront(nil)
     }
     private func togglePause() {
         paused.toggle();epoch &+= 1;game.pressed.removeAll();resetControllerRuntime()
-        presenter.resetMotion();fpsMeter.reset();recentFPS.removeAll()
+        presenter.resetMotion();fpsMeter.reset();neoMeter.reset();neoRasterSample=nil;recentFPS.removeAll()
         if paused{fpsLabel?.stringValue="  PAUSED  "}
         game.isPaused = !motionRendering || paused
         if paused {audio?.suspend();statusLabel.stringValue="PAUSA — Esc para continuar"}
@@ -658,7 +699,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if audio != nil && !smoke{tick()}
     }
     func draw(in view:MTKView) {
-        guard presenter.canSubmit,let pass=view.currentRenderPassDescriptor,let drawable=view.currentDrawable else{return}
+        guard presenter.canSubmit else{presenter.noteBackpressure();return}
+        guard let pass=view.currentRenderPassDescriptor,let drawable=view.currentDrawable else{return}
         do{
             try presenter.encode(pass,width:drawable.texture.width,height:drawable.texture.height,present:drawable){[weak self] ok in
                 guard let self=self,!self.closing else{return}
@@ -696,7 +738,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 exit(0)
             }
             #endif
-            if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
+            if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();try LotusGameArchive.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
             if args.contains("--input-test"){Controls.selfTest();AmigaControllerRuntime.selfTest();AmigaControllerMappingWindow.selfTest();exit(0)}
             if args.contains("--audio-test"){try HostPCMOutput.selfTest();exit(0)}
             if args.contains("--hid-test"){exit(classic_hid_self_test() != 0 ? 0:1)}
@@ -709,7 +751,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let displaySmoke=args.contains("--display-smoke-test")||realtimeDisplay
             let smoke=args.contains("--smoke-test")||args.contains("--race-smoke-test")||fullscreenSmoke||args.contains("--display-smoke-test")
             let audioSmoke=args.contains("--audio-smoke-test")||realtimeDisplay
-            let defaults=UserDefaults(suiteName:"com.retroshoppt.ultimatelotus2.configuration")!
+            let defaults=UserDefaults(suiteName:PreviewBuild.preferencesSuite)!
             let automated=smoke||audioSmoke
             var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.load(defaults)
             let timingFlags=["--pal","--ntsc-force","--ntsc-enhanced"].filter{args.contains($0)}
@@ -721,7 +763,20 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 guard let fps=Int(option.dropFirst(6)),AmigaGameConfiguration.frameRates.contains(fps) else{throw ConfigurationError.invalidFPS}
                 config.presentationFPS=fps
             }
-            if args.contains("--show-fps")||displaySmoke{config.showFPS=true}
+            if args.contains("--promotion-enhanced"){config.promotionEnhanced=true}
+            if args.contains("--no-promotion-enhanced"){config.promotionEnhanced=false}
+            if args.contains("--show-fps")||args.contains("--fps-trace")||displaySmoke{config.showFPS=true}
+            // Explicit optional display qualification flags. Automated
+            // smoke tests use isolated settings, not the user preferences.
+            if args.contains("--display-integer") || args.contains("--display-reuse") || args.contains("--display-low-latency") || args.contains("--display-telemetry") || args.contains("--display-adaptive") {
+                var options=config.displayOptions
+                if args.contains("--display-integer"){options.integerScaling=true}
+                if args.contains("--display-reuse"){options.exactTextureReuse=true}
+                if args.contains("--display-low-latency"){options.queueDepth=1;options.adaptiveQueue=false}
+                if args.contains("--display-adaptive"){options.adaptiveQueue=true}
+                if args.contains("--display-telemetry"){options.telemetry=true;config.showFPS=true}
+                config.displayEngine=options
+            }
             if let option=args.first(where:{$0.hasPrefix("--mask=")}){
                 guard let m=CRTMask.allCases.first(where:{$0.key==String(option.dropFirst(7))}) else{throw ConfigurationError.invalidMask}
                 config.shadowMask=m.rawValue
@@ -740,7 +795,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if args.contains("--no-smooth-motion"){config.smoothMotion=false}
             let engine=try AmigaCPUEngine.resolve(Array(args.dropFirst()),preferred:config.engine,hybridAvailable:PreviewBuild.hybridAvailable,automated:automated)
             let explicitPath=args.dropFirst().first{!$0.hasPrefix("--")}
-            let bundledPath=PrivateGameData.resolve(bundled:Bundle.main.url(forResource:"reference",withExtension:"adf"),persist:!automated)?.path
+            let bundledPath=PrivateGameData.resolve(bundled:Bundle.main.url(forResource:"reference",withExtension:"adf"),persist:false)?.path
             let path=explicitPath ?? bundledPath
             // A private packaged game opens directly, with an explicit windowed override.
             let directStart=explicitPath==nil && bundledPath != nil && !automated
