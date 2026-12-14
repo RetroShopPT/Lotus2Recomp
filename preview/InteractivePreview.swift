@@ -50,9 +50,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.display.d8.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.display.d9.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.26 Hybrid — Display D8 Experimental"
+    static let version="0.26 Hybrid — Display D9 Experimental"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -132,7 +132,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         help.font=NSFont.systemFont(ofSize:12);help.textColor = .secondaryLabelColor
         game=GameView(frame:.zero,device:presenter.device)
         let d7env=ProcessInfo.processInfo.environment
-        presenter.d7Settings=DisplayD7Settings(edrRequested:d7env["LOTUS_D7_EDR"]=="1",bloom:Float(d7env["LOTUS_D7_BLOOM"] ?? "") ?? 0,pacing:d7env["LOTUS_D7_PACING"]=="1",motion:d7env["LOTUS_D7_MOTION"]=="1",radius:Int(d7env["LOTUS_D7_RADIUS"] ?? "") ?? 2,halfBloom:d7env["LOTUS_D8_HALF_BLOOM"]=="1",reuseScratch:d7env["LOTUS_D8_REUSE_SCRATCH"]=="1")
+        presenter.d7Settings=DisplayD7Settings(edrRequested:d7env["LOTUS_D7_EDR"]=="1",bloom:Float(d7env["LOTUS_D7_BLOOM"] ?? "") ?? 0,pacing:d7env["LOTUS_D7_PACING"]=="1",motion:d7env["LOTUS_D7_MOTION"]=="1",radius:Int(d7env["LOTUS_D7_RADIUS"] ?? "") ?? 2,halfBloom:d7env["LOTUS_D8_HALF_BLOOM"]=="1",reuseScratch:d7env["LOTUS_D8_REUSE_SCRATCH"]=="1",adaptiveBloom:d7env["LOTUS_D9_ADAPTIVE_BLOOM"]=="1")
         if let path=d7env["LOTUS_D8_MASK"],!path.isEmpty{
             do{presenter.d8Mask=try DisplayD8MaskFile.load(url:URL(fileURLWithPath:path))}
             catch{print("D8_MASK_FALLBACK: invalid/unreadable file; procedural mask retained")}
@@ -675,6 +675,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 guard recentFPS.count>=3 else{exit(8)}
                 let rates=(recentFPS.map{$0.0}.reduce(0,+)/Double(recentFPS.count),recentFPS.map{$0.1}.reduce(0,+)/Double(recentFPS.count))
                 let target=Double(game.preferredFramesPerSecond)
+                print("D9_RUNTIME \(presenter.d7PacingSummary) | \(presenter.d9BloomSummary) | \(presenter.d8ScratchSummary)")
                 print("REALTIME_DISPLAY timing=\(activeVideo.rawValue) target=\(target) render=\(rates.0) fields=\(rates.1) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden) motionPairs=\(presenter.compensatedPairs)")
                 let rateOK=abs(rates.1-1/activeVideo.interval)<3 && rates.0>5 && rates.0<=target+5
                 guard rateOK,fpsSamples>0,!fpsLabel.isHidden else{exit(8)}
