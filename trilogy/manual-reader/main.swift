@@ -3,11 +3,17 @@ import AppKit
 let app = NSApplication.shared
 let resourceRoot = Bundle.main.resourceURL!.appendingPathComponent("Manuals", isDirectory: true)
 let library = ManualLibrary(root: resourceRoot)
-if CommandLine.arguments.contains("--self-test") {
+let worker = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/lotus2-worker")
+let arguments = CommandLine.arguments
+if arguments.contains("--self-test") {
     app.setActivationPolicy(.accessory)
     do {
         try selfTest(library)
-        print("PASS offline manual reader: all seven editions")
+        guard let index = arguments.firstIndex(of: "--fixture"), arguments.indices.contains(index + 1) else {
+            throw CollectionError.protocolError("Synthetic fixture executable required for collection self-test.")
+        }
+        try collectionSelfTest(library: library, fixture: URL(fileURLWithPath: arguments[index + 1]), bundledWorker: worker)
+        print("PASS MG-03A collection and seven offline manuals")
         exit(0)
     } catch {
         fputs("FAIL \(error.localizedDescription)\n", stderr)
@@ -15,6 +21,6 @@ if CommandLine.arguments.contains("--self-test") {
     }
 }
 app.setActivationPolicy(.regular)
-let delegate = ManualApp(library: library)
+let delegate = CollectionApp(library: library, worker: worker)
 app.delegate = delegate
 withExtendedLifetime(delegate) { app.run() }

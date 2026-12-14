@@ -10,11 +10,13 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
 SOURCES = ROOT / "trilogy" / "manual-reader"
+COLLECTION = ROOT / "trilogy" / "collection"
+MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
 
 
 def check_document(path, locale):
@@ -42,11 +44,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--localizations", required=True, type=Path,
                         help="Private directory containing pt-PT.md, es.md, fr.md, de.md, it.md and ja.md")
+    parser.add_argument("--musashi", required=True, type=Path, help="Prebuilt pinned Musashi checkout")
     parser.add_argument("--output", required=True, type=Path, help="New .app path; existing apps are preserved")
     args = parser.parse_args()
     output = args.output.resolve()
     if output.suffix != ".app" or output.exists():
         parser.error("output must be a new .app path")
+    musashi = args.musashi.resolve()
+    if subprocess.check_output(["git", "-C", str(musashi), "rev-parse", "HEAD"], text=True).strip() != MUSASHI_PIN:
+        parser.error("Musashi checkout does not match the pinned commit")
+    subprocess.run(["make", "build/lotus_preview.o", "MUSASHI=" + str(musashi)], cwd=ROOT, check=True)
     canonical, english_blocks = check_document(MANUAL, "en")
     documents = {"en": canonical}
     for locale in LOCALES[1:]:
@@ -54,7 +61,7 @@ def main():
         if blocks != english_blocks:
             raise ValueError(f"{locale}: technical examples must exactly match English")
         documents[locale] = data
-    if len(set(documents.values())) != len(LOCALES):
+    if len({b"\n".join(data.splitlines()[3:]) for data in documents.values()}) != len(LOCALES):
         raise ValueError("Duplicate manuals")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".trilogy-manual-", dir=output.parent) as temp:
@@ -64,6 +71,22 @@ def main():
         macos = contents / "MacOS"
         resources.mkdir(parents=True)
         macos.mkdir()
+        helpers = contents / "Helpers"
+        helpers.mkdir()
+        worker = helpers / "lotus2-worker"
+        run("clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
+            ROOT / "trilogy" / "lotus2_worker.c", ROOT / "build" / "lotus_preview.o",
+            musashi / "m68kcpu.o", musashi / "m68kops.o", musashi / "m68kdasm.o",
+            musashi / "softfloat" / "softfloat.o", "-o", worker)
+        fixture = Path(temp) / "protocol-fixture"
+        run("clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
+            COLLECTION / "protocol_fixture.c", "-o", fixture)
+        invalid = Path(temp) / "invalid.adf"
+        invalid.write_bytes(b"synthetic invalid resource")
+        rejected = subprocess.run([str(worker), "--pal", str(invalid)], capture_output=True, timeout=5)
+        if rejected.returncode == 0 or not rejected.stdout.startswith(b"ERR OPEN "):
+            raise RuntimeError("Bundled reference worker did not reject invalid media")
+        run("codesign", "--force", "--sign", "-", worker)
         for locale, data in documents.items():
             (resources / (locale + ".md")).write_bytes(data)
         manifest = {"edition": VERSION, "locales": {locale: hashlib.sha256(data).hexdigest()
@@ -76,7 +99,7 @@ def main():
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "1",
+            "CFBundleVersion": "2",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
@@ -84,11 +107,13 @@ def main():
             plistlib.dump(metadata, file)
         executable = macos / "UltimateLotusTrilogy"
         run("swiftc", "-swift-version", "5", "-O", "-framework", "AppKit",
-            SOURCES / "ManualReader.swift", SOURCES / "main.swift", "-o", executable)
+            SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
+            COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionTests.swift",
+            SOURCES / "main.swift", "-o", executable)
         run("codesign", "--force", "--sign", "-", stage)
         run("codesign", "--verify", "--deep", "--strict", stage)
-        run(executable, "--self-test")
-        # No game assets, worker binaries, translations in source, or updater.
+        run(executable, "--self-test", "--fixture", fixture)
+        # No game assets, synthetic fixture, translations in source, or updater.
         expected = set(locale + ".md" for locale in LOCALES) | {"manifest.json"}
         if {path.name for path in resources.iterdir()} != expected:
             raise RuntimeError("Unexpected help resources")

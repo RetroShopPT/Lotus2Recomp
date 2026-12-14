@@ -1,7 +1,7 @@
-<!-- manual-version: 0.1.1 -->
+<!-- manual-version: 0.1.2 -->
 <!-- locale: en -->
 # Ultimate Lotus Trilogy
-User and developer manual · Edition 0.1.1 · MG-02 · 14 December 2026
+User and developer manual · Edition 0.1.2 · MG-03A · 14 December 2026
 
 ## 1. About this edition
 Ultimate Lotus Trilogy is an independent research project for running the three classic Amiga Lotus games in one Apple Silicon macOS application, using AmigaRecompKit. It is not an official release of the original games.
@@ -10,10 +10,10 @@ Ultimate Lotus Trilogy is an independent research project for running the three 
 • Lotus Turbo Challenge II (1991): isolated reference worker implemented and tested on M1 Pro; uses Musashi.
 • Lotus III: The Ultimate Challenge (1992): planned; its adapter and RECS track generation need qualification.
 
-The current development app provides the embedded manual. It does not yet offer playable game selection. The separate Ultimate Lotus II application is unchanged. Native ARM64 host execution does not imply a complete native translation of the original 68000 game.
+The current development app provides a three-title collection, the embedded manual and the experimental Lotus II reference diagnostic. Lotus I and III remain unavailable; the separate Ultimate Lotus II application is unchanged. Native ARM64 host execution does not imply a complete native translation of the original 68000 game.
 
 ## 2. Requirements and first test
-Use an Apple Silicon Mac with Xcode Command Line Tools, Python 3 and the separately built Musashi revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. Supply your own lawful Lotus II reference ADF. The worker checks its exact size and SHA-256; other editions are not currently supported. The source and manual-only app do not include original games, ADFs, ROMs, graphics or music.
+Use an Apple Silicon Mac with Xcode Command Line Tools, Python 3 and the separately built Musashi revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. Supply your own lawful Lotus II reference ADF. The worker checks its exact size and SHA-256; other editions are not currently supported. The source and reference-diagnostic app do not include original games, ADFs, ROMs, graphics or music.
 
 From the repository root, with Musashi already built:
 ```sh
@@ -27,10 +27,10 @@ The diagnostic rejects invalid resources and commands, launches two independent 
 ## 3. Application and embedded help
 Open Help > User Manual in the development app. Use the language selector to read the complete bundled edition in English, Portuguese (Portugal), Spanish, French, German, Italian or Japanese. The manual works offline; the chosen language is saved independently of game settings. If a translation is missing or invalid, English is the fallback. No online manual, account or game resource is needed to read the help.
 
-Planned collection interface: select one of the three games, check local resources, start, pause or exit a session, and return to the collection. Only one guest will run at a time; the previous guest must terminate safely before a new session starts. Invalid resource preflight must preserve the active session. Fullscreen play, keyboard controls and local one- or two-player gameplay remain pending.
+Choose a title in the collection. For Lotus II, select your lawful reference ADF, then choose Start Reference Session. The app checks size and SHA-256 before stopping any active guest, and uses a private temporary read-only copy. Advance 8 Fields runs one bounded request; Run Boot Probe runs up to 160 scripted batches from a fresh session and shows the latest valid image and PCM counters. PCM is drained but not played. Stop Session terminates the worker; Collection > Show Collection returns to the catalog. Only one guest is allowed at a time; a failed shutdown blocks replacement. Unsupported titles remain disabled. Fullscreen play, live keyboard/controllers, audio playback and one-/two-player racing remain pending.
 
 ## 4. Game settings and personal data
-The following are planned Trilogy integrations, not available in the manual-only development app.
+The following are planned Trilogy integrations, not available in the current reference-diagnostic application.
 
 • Display: original PAL by default; optional Enhanced presentation, CRT filters and shadow masks, HDR/EDR, 60/120 Hz and experimental NTSC when qualified. Presentation refresh must remain separate from guest simulation timing.
 • Sound: original mix by default; Paula HD, equalization, enhanced audio and capture after qualification. The current worker returns PCM and does not play audio.
@@ -57,6 +57,8 @@ ERR
 ```
 Input bits range from 0 to 31 per player, and a request advances 1 to 8 fields. A FRAME header is followed by 0 or 256000 RGBA8888 bytes and up to 16384 signed little-endian 16-bit stereo PCM frames (4 bytes/frame). rc 0 reaches the requested field boundary; rc 1 indicates a bounded slice ended. Intermediate fields in a batch may not be transferred. ERR terminates the worker. Validate lengths, timeouts and complete payloads. The final host must neutralize input, drain GPU/audio, reject stale events and reset per-session history. The current diagnostic client is not yet a full host.
 
+The new collection supervisor serializes worker operations, validates payload lengths and monotonic counters, rejects obsolete session generations, and bounds I/O and shutdown. Invalid resources preserve an active session. The current native collection can display a diagnostic raster but has no real-time audio, Metal pacing or gameplay input.
+
 ## 7. Adding another game
 1. Identify the exact authorized original version, record hashes locally and inventory hardware dependencies and private resources.
 2. Establish independent reference traces for startup, menus, gameplay, 1P/2P, image, sound and input.
@@ -75,6 +77,6 @@ Input bits range from 0 to 31 per player, and a request advances 1 to 8 fields. 
 • No initial image: valid raster output can take time.
 • No audible sound in the diagnostic: PCM is returned, not sent to speakers.
 
-MG-01 established a synthetic multi-game lifecycle. MG-02 compiled on Apple Silicon and reproduced identical traces across two independent Lotus II reference sessions (1280 fields each). These are not independent original-hardware or complete native CPU parity tests. Full game switching, completed races in all three titles, physical input and audio, GPU pacing, saves and recoverable updates remain release gates. See VALIDATION.md for evidence.
+MG-01 established a synthetic lifecycle. MG-02 previously reproduced identical Lotus II reference traces on Apple Silicon (1280 fields each). MG-03A builds a native collection shell and reference worker; synthetic subprocess tests qualify preflight, independent sessions, generation tokens, bounded protocol failures and shutdown recovery. The original Lotus II ADF was not available at this checkpoint, so no new game trace or real inter-title switch is claimed. Actual Lotus I/III adapters, full races, physical input and audio, GPU pacing, saves and recoverable updates remain release gates. See VALIDATION.md and collection/REFERENCE-RESEARCH.md.
 
 Original games: Magnetic Fields / Gremlin. Trademarks and original game content belong to their respective owners. The project is independent; keep applicable source and third-party licenses, including Musashi. Do not distribute original game data or derived binaries without sufficient rights.
