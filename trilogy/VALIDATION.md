@@ -55,3 +55,7 @@ LivePreview.swift implements a main-thread keyboard snapshot for two ports and o
 Native M1 Pro qualification using check-ark.sh exited 0. Existing synthetic catalog/protocol/fault tests passed; the new live-control gate passed. Four actual reference sessions alternated PAL/NTSC twice, reproducing matching full payload/counter trace hashes within each mode (1280 fields each; PAL 109 valid image batches / 1226827 PCM frames, NTSC 100 / 1023071). The actual AppKit timer test reached boot field 1280, paused at 1380, resumed to 1400 and drained 115015 PCM frames during live requests; verified no field advancement while paused after the in-flight request drained, neutral keys, valid raster and clean worker stop. Keyboard state was programmatically exercised; no manual physical keyboard race or two-player race, display-rate measurement, audible audio or actual inter-title switch is claimed. Existing linker alignment warning only.
 
 Seven complete eight-chapter manual editions updated to 0.1.3, retaining matching technical examples. English-only source documentation; private translated manuals are included at packaging. Lotus I and III remain pending authorized reference versions and adapters. Main, previous app builds, Sparkle and MiSTer storage untouched.
+
+## INT-09 shared continuous preview
+
+See [ARK INT-09](collection/ARK-INT09.md) for merged MG-03B live scheduling, actual Metal readback and offline PCM retirement, including the native timer pause/resume qualification.

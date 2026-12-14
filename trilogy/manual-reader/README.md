@@ -107,3 +107,7 @@ The collection also links the pinned shared Original media source and Display D7
 The shared Session Engine pin and headless reproduction command are in
 [ARK-INT07.md](../collection/ARK-INT07.md). MG-03B extends that gate; use
 the 0.1.3 private manual directory.
+
+## INT-09 build supplement
+
+The shared Original media consumer is retained in the continuous reference preview. Build with the new kit pin and seven private manual editions 0.1.3. See [INT-09 qualification](../collection/ARK-INT09.md). The app remains a local development candidate, not an installed update.
