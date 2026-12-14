@@ -42,6 +42,11 @@ size_t lotus_preview_audio_drain(int16_t *interleaved,size_t frame_capacity);
 void lotus_preview_audio_status(LotusAudioStatus *out);
 #ifdef LOTUS_ARK_PAULA
 int lotus_preview_ark_audio_finish(void);
+#ifdef LOTUS_ARK_CAPTURE_RC1
+int lotus_preview_ark_capture_start(void);
+size_t lotus_preview_ark_capture_pop(float *out,size_t cap);
+int lotus_preview_ark_capture_finish(uint64_t expected);
+#endif
 #endif
 const char *lotus_preview_fault(void);
 #ifdef __cplusplus

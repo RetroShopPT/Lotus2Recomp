@@ -361,6 +361,19 @@ void lotus_preview_audio_status(LotusAudioStatus *out){
  }
 }
 
+#ifdef LOTUS_ARK_CAPTURE_RC1
+int lotus_preview_ark_capture_start(void){
+ return ark_audio&&ark_paula_capture_start(ark_audio,PAULA_TAP_RAW4,32768);
+}
+size_t lotus_preview_ark_capture_pop(float *out,size_t cap){
+ return ark_audio?ark_paula_capture_pop(ark_audio,out,cap):0;
+}
+int lotus_preview_ark_capture_finish(uint64_t expected){
+ if(!ark_audio||!ark_paula_flush(ark_audio)||!ark_paula_capture_stop(ark_audio))return 0;
+ paula_host_capture_info ci=ark_paula_capture_info(ark_audio);
+ return ci.complete&&ci.channels==4&&ci.accepted_frames==expected&&ci.drained_frames==expected;
+}
+#endif
 #ifdef LOTUS_ARK_PAULA
 /* Qualification ends on the owning thread after draining the last frame.
  * The existing preview is a process-lifetime singleton, not a session API. */

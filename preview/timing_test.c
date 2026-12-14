@@ -14,6 +14,26 @@ extern void lotus_native_set_enabled(int);
 extern uint64_t lotus_native_executions(void),lotus_native_fetched(void);
 #endif
 static int16_t pcm[4096*2];
+#ifdef LOTUS_ARK_CAPTURE_RC1
+extern int lotus_ark_apple_probe(const float *raw4,size_t frames);
+static float raw4[4096*4],probe4[8192*4];
+static size_t probe_frames;
+static uint64_t captured;
+static unsigned active_mask;
+static void check_raw(size_t n){
+ assert(lotus_preview_ark_capture_pop(raw4,n)==n);
+ for(size_t i=0;i<n;++i){
+  const float *v=raw4+i*4;
+  assert((v[0]+v[3])*.5f==(float)pcm[2*i]/32768.f);
+  assert((v[1]+v[2])*.5f==(float)pcm[2*i+1]/32768.f);
+  for(unsigned c=0;c<4;++c)if(v[c]!=0.f)active_mask|=1u<<c;
+  if(probe_frames<8192 && (probe_frames||v[0]!=0.f||v[1]!=0.f||v[2]!=0.f||v[3]!=0.f)){
+   memcpy(probe4+4*probe_frames,v,4*sizeof(float)); ++probe_frames;
+  }
+ }
+ captured+=n;
+}
+#endif
 static uint8_t rgba[LOTUS_RGBA_BYTES];
 static uint16_t blank(void *ctx,uint32_t addr){(void)ctx;(void)addr;return 0;}
 static void test_clocks(void){
@@ -40,6 +60,9 @@ int main(int argc,char **argv){
  assert(lotus_preview_open(argv[1])==0);
  assert(!lotus_preview_set_ntsc(!ntsc));
  assert(lotus_preview_audio_enable());
+#ifdef LOTUS_ARK_CAPTURE_RC1
+ assert(lotus_preview_ark_capture_start());
+#endif
  LotusPreviewStatus s={0};
  lotus_preview_status(&s);
  uint64_t samples=0,nonzero=0,hash=1469598103934665603ULL,image_hash=1469598103934665603ULL;
@@ -63,6 +86,9 @@ int main(int argc,char **argv){
   lotus_preview_status(&s);
   if(s.frame==prior){if(++stalls>10){puts("FAULT no frame progress");return 1;}}else{stalls=0;prior=s.frame;}
   size_t n;while((n=lotus_preview_audio_drain(pcm,4096))){
+#ifdef LOTUS_ARK_CAPTURE_RC1
+   check_raw(n);
+#endif
    for(size_t i=0;i<n;i++){nonzero+=(pcm[2*i]!=0||pcm[2*i+1]!=0);hash=(hash^(uint16_t)pcm[2*i])*1099511628211ULL;hash=(hash^(uint16_t)pcm[2*i+1])*1099511628211ULL;}samples+=n;
   }
   if(s.valid_image&&lotus_preview_copy_rgba(rgba,sizeof rgba))for(unsigned i=0;i<sizeof rgba;i+=257)image_hash=(image_hash^rgba[i])*1099511628211ULL;
@@ -79,6 +105,12 @@ int main(int argc,char **argv){
  for(unsigned i=0;i<4;i++)assert(!a.out_of_bounds[i]);
 #ifdef LOTUS_ARK_QUALIFICATION
  lotus_native_state_report();
+#endif
+#ifdef LOTUS_ARK_CAPTURE_RC1
+ assert(captured==samples&&lotus_preview_ark_capture_finish(captured));
+ assert(probe_frames==8192&&active_mask==15);
+ printf("PASS: RAW4 reconstructed all %llu original stereo frames; four active voices; no capture losses\n",(unsigned long long)captured);
+ assert(lotus_ark_apple_probe(probe4,probe_frames));
 #endif
 #ifdef LOTUS_ARK_PAULA
  assert(lotus_preview_ark_audio_finish());
