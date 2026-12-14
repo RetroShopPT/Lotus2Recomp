@@ -30,8 +30,10 @@ swiftc -swift-version 5 -Onone "$ROOT/interface/InterfaceEngine.swift" "$ROOT/pr
 "$TMP/interface_engine"
 swiftc -swift-version 5 -Onone "$ROOT/interface/InterfaceEngine.swift" "$ROOT/preview/LotusInterfaceProfile.swift" "$HERE/tests/InterfaceDashboardTest.swift" -o "$TMP/dashboard"
 "$TMP/dashboard"
+swiftc -swift-version 5 -Onone "$ROOT/interface/InterfaceInteraction.swift" "$ROOT/interface/InterfaceQuickMenu.swift" "$ROOT/preview/LotusQuickSettings.swift" "$ROOT/preview/GameConfiguration.swift" "$ROOT/preview/DisplayEngine.swift" "$ROOT/preview/PresentationTimeline.swift" "$TMP/CRTMaskPortable.swift" "$HERE/tests/InterfaceQuickMenuTest.swift" -o "$TMP/quick_menu"
+"$TMP/quick_menu"
 swiftc -swift-version 5 -Onone "$ROOT/interface/InterfaceInteraction.swift" "$ROOT/preview/LotusShowcase.swift" "$ROOT/preview/GameArchive.swift" "$HERE/tests/InterfaceInteractionTest.swift" -o "$TMP/interaction"
 "$TMP/interaction"
-swiftc -frontend -parse "$ROOT/interface/InterfaceInteraction.swift" "$ROOT/interface/InterfaceEngine.swift" "$ROOT/preview/LotusInterfaceProfile.swift"
+swiftc -frontend -parse "$ROOT/interface/InterfaceInteraction.swift" "$ROOT/interface/InterfaceEngine.swift" "$ROOT/interface/InterfaceQuickMenu.swift" "$ROOT/interface/InterfaceQuickOverlay.swift" "$ROOT/preview/LotusInterfaceProfile.swift" "$ROOT/preview/LotusQuickSettings.swift"
 for f in LotusShowcase LotusShowcaseView ArchiveReaderState ArchiveReaderWindow GameArchive ConfigurationWindow InteractivePreview CRTDisplay GameConfiguration ControllerMapping ControllerMappingWindow CRTMaskLibrary PresentationTimeline DemosceneTheme; do swiftc -frontend -parse "$ROOT/preview/$f.swift"; done
-printf '%s\n' 'PASS: syntax parse of seventeen Swift files (not AppKit/Metal type checking)'
+printf '%s\n' 'PASS: syntax parse of twenty Swift files (not AppKit/Metal type checking)'

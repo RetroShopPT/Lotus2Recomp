@@ -36,11 +36,14 @@ enum Controls {
 final class GameView:MTKView {
     var pressed=Set<UInt16>()
     var pauseAction:(()->Void)?
+    var quickSettingsAction:(()->Void)?
     var keyboard:UInt32 {pressed.reduce(0){$0|Controls.key($1)}}
     override var acceptsFirstResponder:Bool {true}
     override func keyDown(with event:NSEvent) {
         if event.keyCode==53 {if !event.isARepeat {pauseAction?()};return}
-        if Controls.key(event.keyCode) != 0 {pressed.insert(event.keyCode)} else {super.keyDown(with:event)}
+        if event.keyCode==122 {if !event.isARepeat {quickSettingsAction?()};return}
+        // A held key cleared on pause/focus change cannot re-enter the guest via auto-repeat.
+        if Controls.key(event.keyCode) != 0 {if !event.isARepeat{pressed.insert(event.keyCode)}} else {super.keyDown(with:event)}
     }
     override func keyUp(with event:NSEvent) {
         if Controls.key(event.keyCode) != 0 {pressed.remove(event.keyCode)} else {super.keyUp(with:event)}
@@ -49,9 +52,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int02.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.fusion.ie04.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.26 Hybrid — Studio INT-02"
+    static let version="0.26 Hybrid — Fusion IE-04"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -84,6 +87,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var gameOnly=false,fullscreenTestFinishing=false
     private var configuration:AmigaGameConfiguration
     private var configurationPanel:AmigaConfigurationWindow?
+    private var quickOverlay:InterfaceQuickOverlay?
+    private var quickSession:InterfaceOverlaySession?
     private var attractCapture=LotusAttractCapture()
     private var studioReturnGate=InterfaceReturnGate()
     private var mappingPanel:AmigaControllerMappingWindow?
@@ -130,12 +135,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         statusLabel.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.textColor=AmigaDemosceneTheme.cyan
-        let help=NSTextField(labelWithString:"Setas / WASD • Espaço / Enter = Fire • Esc = Pausa • ⌘, = Configuração • Gamepad: D-pad / stick + A")
+        let help=NSTextField(labelWithString:"Setas / WASD • Espaço / Enter = Fire • Esc = Pausa • F1 = Quick Settings • ⌘, = Studio")
         help.font=NSFont.systemFont(ofSize:12);help.textColor = .secondaryLabelColor
         game=GameView(frame:.zero,device:presenter.device)
         game.colorPixelFormat = .bgra8Unorm;game.clearColor=MTLClearColorMake(0,0,0,1)
         game.isPaused=true;game.enableSetNeedsDisplay=true;game.delegate=self
         game.pauseAction={[weak self] in self?.pauseButton()}
+        game.quickSettingsAction={[weak self] in self?.toggleQuickSettings()}
         let settingsButton=NSButton(title:"Interface Studio…",target:self,action:#selector(showConfiguration))
         settingsButton.image=NSImage(systemSymbolName:"gearshape",accessibilityDescription:"Configuration")
         settingsButton.imagePosition = .imageLeading
@@ -225,6 +231,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let viewItem=NSMenuItem();main.addItem(viewItem);let view=NSMenu(title:"View");viewItem.submenu=view
         let full=NSMenuItem(title:"Toggle Full Screen",action:#selector(toggleFullScreen),keyEquivalent:"f")
         full.keyEquivalentModifierMask=[.command,.control];full.target=self;view.addItem(full)
+        let quick=NSMenuItem(title:"Quick Settings…",action:#selector(toggleQuickSettings),keyEquivalent:"o")
+        quick.keyEquivalentModifierMask=[.command,.control];quick.target=self;view.addItem(quick)
         let fps=NSMenuItem(title:"Show FPS Counter",action:#selector(toggleFPSCounter),keyEquivalent:"")
         fps.target=self;fps.state=configuration.fpsVisible ? .on:.off;view.addItem(fps);fpsMenu=fps
         NSApp.mainMenu=main
@@ -317,6 +325,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         presenter.presentationFPS=game.preferredFramesPerSecond
     }
     @objc private func toggleFPSCounter(){
+        guard quickOverlay==nil else{return}
         var value=configuration;value.showFPS = !value.fpsVisible
         applyConfiguration(value)
     }
@@ -360,7 +369,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         ]
     }
     @objc private func showConfiguration(){
-        guard ready,!closing,!gameOnly else{return}
+        guard ready,!closing,!gameOnly,quickOverlay==nil else{return}
         if let panel=configurationPanel {panel.window?.makeKeyAndOrderFront(nil);return}
         let dashboardSnapshot=interfaceDashboardSnapshot()
         attractCapture.stop()
@@ -389,9 +398,46 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             })
         configurationPanel=panel;panel.window?.center();panel.showWindow(nil);panel.window?.makeKeyAndOrderFront(nil)
     }
-    @objc private func pauseButton(){if ready && configurationPanel==nil {togglePause()}}
+    @objc private func toggleQuickSettings(){
+        if quickOverlay != nil{closeQuickSettings();return}
+        guard ready,!closing,configurationPanel==nil,mappingPanel==nil,status.fault==0,
+              !smoke,!audioSmoke,window.isKeyWindow,window.attachedSheet==nil,let root=window.contentView else{return}
+        let settings=LotusQuickSettings(configuration:configuration,activeVideo:activeVideo,pictureNames:CRTMode.allCases.map{$0.name})
+        let theme=InterfaceTheme.load(defaults,fallback:LotusInterfaceProfile.make(hybridAvailable:PreviewBuild.hybridAvailable).initialTheme)
+        // Controller polling is opt-in, shared with the existing Studio preference.
+        let sample:(()->(id:String,mask:UInt8)?)? = defaults.bool(forKey:"InterfaceEngine.ControllerNavigation.v1") ? {[weak self] in
+            guard let s=self?.controllerSamples().first else{return nil}
+            return (s.connection,InterfaceCommand.normalizedMask(directions:s.directions,buttons:s.buttons))
+        }:nil
+        let overlay=InterfaceQuickOverlay(menu:settings.menu,theme:theme,sampler:sample){[weak self] draft in
+            guard let self=self else{return}
+            if let draft=draft,let value=settings.applying(draft,to:self.configuration),value != self.configuration{
+                self.applyConfiguration(value)
+            }
+            self.closeQuickSettings()
+        }
+        quickSession=InterfaceOverlaySession(alreadyPaused:paused)
+        if quickSession?.shouldPause==true{togglePause()}
+        game.pressed.removeAll();resetControllerRuntime()
+        quickOverlay=overlay;overlay.translatesAutoresizingMaskIntoConstraints=false
+        root.addSubview(overlay,positioned:.above,relativeTo:nil)
+        NSLayoutConstraint.activate([overlay.leadingAnchor.constraint(equalTo:root.leadingAnchor),overlay.trailingAnchor.constraint(equalTo:root.trailingAnchor),overlay.topAnchor.constraint(equalTo:root.topAnchor),overlay.bottomAnchor.constraint(equalTo:root.bottomAnchor)])
+        root.layoutSubtreeIfNeeded()
+        guard window.makeFirstResponder(overlay) else{closeQuickSettings();return}
+        overlay.startInput()
+    }
+    private func closeQuickSettings(allowResume:Bool=true){
+        guard let overlay=quickOverlay else{return}
+        overlay.stopInput();overlay.removeFromSuperview();quickOverlay=nil
+        game.pressed.removeAll();resetControllerRuntime();studioReturnGate.begin()
+        let resume=quickSession?.finish(allowResume:allowResume && !closing && status.fault==0) ?? false
+        quickSession=nil
+        if resume && paused{togglePause()}
+        if !closing{window.makeFirstResponder(game)}
+    }
+    @objc private func pauseButton(){if ready && configurationPanel==nil && quickOverlay==nil {togglePause()}}
     @objc private func toggleFullScreen(){
-        configurationPanel?.close()
+        closeQuickSettings();configurationPanel?.close()
         window.toggleFullScreen(nil)
     }
     private func setGameOnly(_ enabled:Bool){
@@ -411,7 +457,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.draw()
     }
     func windowWillEnterFullScreen(_ notification:Notification){
-        configurationPanel?.close()
+        closeQuickSettings();configurationPanel?.close()
         setGameOnly(true)
     }
     func windowDidEnterFullScreen(_ notification:Notification){
@@ -425,6 +471,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             fflush(stdout)
         }
     }
+    func windowWillExitFullScreen(_ notification:Notification){closeQuickSettings()}
     func windowDidExitFullScreen(_ notification:Notification){
         setGameOnly(false)
         if fullscreenTestFinishing {
@@ -436,7 +483,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
     }
     func windowDidFailToEnterFullScreen(_ window:NSWindow){
-        setGameOnly(false)
+        closeQuickSettings();setGameOnly(false)
         if fullscreenSmoke {exit(8)}
     }
     func window(_ window:NSWindow,willUseFullScreenPresentationOptions proposedOptions:NSApplication.PresentationOptions)->NSApplication.PresentationOptions{
@@ -551,7 +598,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     private func tick() {
         attractCapture.expire(now:ProcessInfo.processInfo.systemUptime)
-        guard ready,!closing,!paused,!busy else{return}
+        guard ready,!closing,!paused,!busy,quickOverlay==nil else{return}
         if let a=audio,!a.running {
             a.shutdown();audio=nil;audioError="Dispositivo de áudio interrompido"
             if audioSmoke {exit(5)}
@@ -654,14 +701,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         #endif
         raceInputs |= packet.inputFlags
         if let err=packet.error {
-            attractCapture.stop();paused=true;game.isPaused=true;presenter.resetMotion();audio?.suspend();statusLabel.stringValue="Motor interrompido: \(err)"
+            closeQuickSettings(allowResume:false);attractCapture.stop();paused=true;game.isPaused=true;presenter.resetMotion();audio?.suspend();statusLabel.stringValue="Motor interrompido: \(err)"
             if smoke || audioSmoke {print("GUI fault: \(err)");exit(3)}
             return
         }
         if packet.status.valid_image==0 || packet.epoch != epoch {presenter.resetMotion()}
         if let rgba=packet.rgba {
             guard presenter.upload(rgba,sequence:packet.status.valid_image != 0 && packet.epoch==epoch ? packet.status.frame:nil) else{
-                attractCapture.stop();renderErrors+=1;paused=true;game.isPaused=true;audio?.suspend()
+                closeQuickSettings(allowResume:false);attractCapture.stop();renderErrors+=1;paused=true;game.isPaused=true;audio?.suspend()
                 statusLabel.stringValue="Metal texture allocation failed"
                 if smoke || audioSmoke{exit(3)}
                 return
@@ -757,7 +804,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
     func windowDidChangeScreen(_ notification:Notification){if game != nil{updatePresentationRate()}}
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}
-    func windowWillClose(_ notification:Notification) {closing=true;mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
+    func windowWillClose(_ notification:Notification) {closing=true;closeQuickSettings(allowResume:false);mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }
 @main struct PreviewMain {
@@ -784,6 +831,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 exit(0)
             }
             #endif
+            if args.contains("--quick-settings-test"){InterfaceQuickOverlay.selfTest();exit(0)}
             if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();try LotusGameArchive.selfTest();LotusArchiveReaderWindow.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
             if args.contains("--input-test"){Controls.selfTest();AmigaControllerRuntime.selfTest();AmigaControllerMappingWindow.selfTest();exit(0)}
             if args.contains("--audio-test"){try HostPCMOutput.selfTest();exit(0)}

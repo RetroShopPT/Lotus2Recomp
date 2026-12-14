@@ -1,0 +1,87 @@
+Fusion IE-04 / D5 qualification, 14 December 2026
+Base: Fusion INT-02 6e15ac8c98f99b79d099466ebd97e965d3cf9e4a
+IE-04 source: ea4ab1efb53fa305ab60338e2836f26d628633cf
+Four file conflicts resolved, preserving D5/SAGA and isolated update policy.
+Quick Settings Soft Picture explicitly identifies Legacy filter.
+Portable tests include non-default D5 options, stored CRT profiles and all 14 masks.
+Apple M1 Pro macOS 27.3: portable suite, preview-hybrid-check,
+display-engine-check and display-rtg-metal-check exit 0.
+Synthetic checks only; physical controllers, actual OSD race use and release pending.
+
+--- lotus-fusion-ie04-portable.log ---
+PASS: fourteen procedural mask tiles, neutral RGB averages, zero strength and pitch policy
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS: measured FPS/field rates, reset and pause
+PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy
+PASS: Classic AutoFire naming, v0.20 serialized keys preserved
+PASS: LLAPI 3/3 cadence, manual override, independent ports, toggle reset, GPA USB IDs and adapter-owned turbo
+PASS: v1 profile migration, separate v2 persistence and older-version rollback
+PASS: controller profiles, assignment release guard, primary/alternate, normal/hold/toggle, PAL autofire, neutralization, reconnect and invalid persistence
+PASS integrated model, controller mapping, CRT tiles (portable), and GPA status formatting
+PASS HighRefresh 320 rate policies, PAL 50→60/90/120/144/165/240 synthetic counters, gap/duplicate/reset
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS Lotus timeline: 8690 requests, 7 refresh rates, bounded adjacent source fields and discontinuities
+PASS GPA pure status/pressure/rumble guards: 184380 scenarios, output canaries intact
+PASS GPA pure status/pressure/rumble guards: 184380 scenarios, output canaries intact
+PASS: Game Archive private storage, missing files, format/size guards, exact bytes and separate cover/manual slots
+PASS: archive reader 17257 navigation and dimension scenarios, bookmarks per PDF identity, fit scaling
+PASS: showcase press metadata, isolated local review slots, 28902 timeline/replay/capture cases, immutable RGBA, rate and memory bounds, expiry, no synthetic backfill
+PASS: Interface Engine portable navigation, profile validation, ten shortcuts, theme persistence and palette contrast — 66189 assertions
+PASS: Engine Dashboard profile routes, source/setting/snapshot distinction, freshness and missing readings — 17534 assertions
+PASS: Quick Settings menu, bounded navigation, transactional settings, stale-draft rejection, pause ownership and host-only adapter — 58234 assertions
+PASS: Interface Engine input normalization, command/reconnect/focus routing, release gate and complete attract playlist — 814687 assertions
+PASS: syntax parse of twenty Swift files (not AppKit/Metal type checking)
+
+--- lotus-fusion-ie04-native.log ---
+PASS: update version ordering, bounded feed validation, opt-out and daily check policy
+PASS: missing/invalid private game data rejected
+PASS: private update HTTP path allowlist
+PASS: fourteen procedural mask tiles, neutral RGB averages, swatches, zero strength and pitch policy
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS: measured FPS/field rates, reset and pause
+PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy
+PASS: Game Archive private storage, missing files, format/size guards, exact bytes and separate cover/manual slots
+PASS: native archive PDFKit / ImageIO synthetic decode
+PASS: Interface Studio ten pages, three persisted themes, original control bindings, CRT masks, deferred timing, defaults and close
+PASS: Studio native controller focus, page routing, slider target/action and close
+PASS: native Quick Settings overlay layout, draft adjustment, Apply/Cancel and single close callback
+PASS: keyboard map, joystick thresholds, diagonal, Fire and opposite-direction neutralization
+PASS: Classic AutoFire naming, v0.20 serialized keys preserved
+PASS: LLAPI 3/3 cadence, manual override, independent ports, toggle reset, GPA USB IDs and adapter-owned turbo
+PASS: v1 profile migration, separate v2 persistence and older-version rollback
+PASS: controller profiles, assignment release guard, primary/alternate, normal/hold/toggle, PAL autofire, neutralization, reconnect and invalid persistence
+PASS: GPA status UI, explicit read callback and adapter turbo ownership
+PASS: AppKit controller editor, physical-input capture, draft, wizard, skip/cancel, alternate, no-device and save
+PASS: Metal presentation on Apple M1 Pro, 307200 BGRA pixels, nearest sampling and letterbox
+PASS: NeoGeo scanlines/CRT, 2464000 pixels, 2x/2.5x/3x, 18% beam, 6% mask, 10% vignette, <=1 channel rounding
+PASS: classic monitor RGB mask, NeoGeo/classic zero-intensity bypass, 4:3 viewport
+PASS: optional Soft Picture edge interpolation, nearest rollback, experimental motion phase and discontinuity reset
+PASS: bidirectional tile motion midpoint 48384/48384, exact endpoints, pair cache, scene-cut fallback and reset
+PASS: 12 custom masks x three physical pitches, 9216000 GPU pixels, compensation, letterbox, zero strength and no double mask
+PASS: D5 OCS pool, 24 changing frames with two source allocations
+PASS: D1 GPU SDR reference, neutral identity, exact texture reuse/sequence preservation, identical motion pair and odd integer viewport
+PASS: bounded PCM queue, backpressure, flush and stale callback epochs
+PASS: AVAudioEngine offline 4096 stereo frames, 4096 nonzero, channel ratio preserved, max error 0.0
+PASS: Bliss-Box pressure parser and guarded finite rumble packet; no physical device required
+PASS: Bliss-Box read-only report parser, port and VID/PID checks, short/foreign/bootloader reply rejection
+PASS: classic HID signed/unsigned axes, hats (4/8 positions), diagonals, neutral and opposite-direction handling
+
+--- lotus-fusion-ie04-display.log ---
+PASS: 49248 exact comparison cases, unaligned ranges, tails and mismatch locations (NEON=1)
+PASS: 30411 D4 spatial filter fixtures, constant preservation, texel centers, clamped access, symmetry, kernels, downscale policy and migration
+PASS: 24000 D5 pool operations, lease pinning, budget, fallback, eviction, disable, concurrent returns; 257 Swift comparison fixtures and preference migration; native NEON=true
+PASS: 254200 viewport cases, exact legacy geometry and integer fit/fallback
+PASS: 104976 SDR reference colors, finite ranges, neutral identity and luminance
+PASS: 1000 exact repeat decisions incl. single-byte differences, enable/disable, byte counters and reset
+PASS: legacy preference migration, complete round-trip, isolated normalization and malformed enhancement recovery
+PASS: 14 mask tiles, 8064 RGBA texels, neutral RGB averages, stable IDs
+PASS: 12012 timeline phase cases incl. counters > 2^53 and UInt64.max, wrap and nonfinite interval
+PASS: 81120 D2 edge-filter cases, neutral identity, bounds and symmetry
+PASS: 2940 D2 completion cases across 7 refresh rates, hysteresis, p90, invalid timestamps, generation reset and pressure
+PASS: D2 preference roundtrip and D1 migration, malformed fields isolated
+PASS: 2023 RTG layout cases and 15876 size-aware viewport cases, padding and 64 MiB limit
+PASS: 896 CRT profile roundtrips and appearance isolation, 16-profile capacity, malformed entry recovery and duplicate guards
+PASS: seven Swift files parsed; AppKit and Metal not typechecked by this script
+PASS: 57 D4 GPU filter cases, 9732 pixels, maximum channel error 1
+PASS: D5 RTG pool, overlapping commands, padded uploads, exact pixels and recycling
+PASS: 10 RTG Metal cases, padded CPU upload and SAGA GPU decode-to-render, exact BGRA and letterbox

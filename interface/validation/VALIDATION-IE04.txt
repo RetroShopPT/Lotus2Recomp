@@ -1,0 +1,71 @@
+Interface Engine 0.4.0 / IE-04 — 14 December 2026
+Pinned upstream parent: aed3123d5e26ebe66cee4492dc230cc6ac159307 (IE-03 R2)
+Portable checks: Linux Swift compiler, clang; complete suite PASS.
+PASS: ten procedural mask tiles, neutral RGB averages, zero strength and pitch policy
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS: measured FPS/field rates, reset and pause
+PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy
+PASS: Classic AutoFire naming, v0.20 serialized keys preserved
+PASS: LLAPI 3/3 cadence, manual override, independent ports, toggle reset, GPA USB IDs and adapter-owned turbo
+PASS: v1 profile migration, separate v2 persistence and older-version rollback
+PASS: controller profiles, assignment release guard, primary/alternate, normal/hold/toggle, PAL autofire, neutralization, reconnect and invalid persistence
+PASS integrated model, controller mapping, CRT tiles (portable), and GPA status formatting
+PASS HighRefresh 320 rate policies, PAL 50→60/90/120/144/165/240 synthetic counters, gap/duplicate/reset
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS Lotus timeline: 8690 requests, 7 refresh rates, bounded adjacent source fields and discontinuities
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.000s
+
+OK
+PASS GPA pure status/pressure/rumble guards: 184380 scenarios, output canaries intact
+PASS GPA pure status/pressure/rumble guards: 184380 scenarios, output canaries intact
+PASS: Game Archive private storage, missing files, format/size guards, exact bytes and separate cover/manual slots
+PASS: archive reader 17257 navigation and dimension scenarios, bookmarks per PDF identity, fit scaling
+PASS: showcase press metadata, isolated local review slots, 28902 timeline/replay/capture cases, immutable RGBA, rate and memory bounds, expiry, no synthetic backfill
+PASS: Interface Engine portable navigation, profile validation, ten shortcuts, theme persistence and palette contrast — 66189 assertions
+PASS: Engine Dashboard profile routes, source/setting/snapshot distinction, freshness and missing readings — 17534 assertions
+PASS: Quick Settings menu, bounded navigation, transactional settings, stale-draft rejection, pause ownership and host-only adapter — 58044 assertions
+PASS: Interface Engine input normalization, command/reconnect/focus routing, release gate and complete attract playlist — 814687 assertions
+PASS: syntax parse of twenty Swift files (not AppKit/Metal type checking)
+
+Native Mac checks: Apple M1 Pro, macOS 27.3, Apple Swift 6.4.2 (Swift 5 language mode).
+Initial AppKit compile caught a name collision with NSResponder.menu; renamed the overlay property draftMenu and rebuilt.
+PASS: compatibility build (arm64)
+PASS: compatibility --quick-settings-test (native synthetic overlay)
+PASS: Hybrid build (Mach-O 64-bit executable arm64)
+PASS: generated native table byte-identical to previous local worktree
+PASS: all 11 changed code/test blobs match the tested Mac checkout
+PASS: make preview-hybrid-check, exit code 0
+PASS: update version ordering, bounded feed validation, opt-out and daily check policy
+PASS: missing/invalid private game data rejected
+PASS: private update HTTP path allowlist
+PASS: ten procedural mask tiles, neutral RGB averages, swatches, zero strength and pitch policy
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS: measured FPS/field rates, reset and pause
+PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy
+PASS: Game Archive private storage, missing files, format/size guards, exact bytes and separate cover/manual slots
+PASS: native archive PDFKit / ImageIO synthetic decode
+PASS: Interface Engine + Interface Studio ten pages, three persisted themes, original control bindings, CRT masks, deferred timing, defaults and close
+PASS: Studio native controller focus, page routing, slider target/action and close
+PASS: native Quick Settings overlay layout, draft adjustment, Apply/Cancel and single close callback
+PASS: keyboard map, joystick thresholds, diagonal, Fire and opposite-direction neutralization
+PASS: Classic AutoFire naming, v0.20 serialized keys preserved
+PASS: LLAPI 3/3 cadence, manual override, independent ports, toggle reset, GPA USB IDs and adapter-owned turbo
+PASS: v1 profile migration, separate v2 persistence and older-version rollback
+PASS: controller profiles, assignment release guard, primary/alternate, normal/hold/toggle, PAL autofire, neutralization, reconnect and invalid persistence
+PASS: GPA status UI, explicit read callback and adapter turbo ownership
+PASS: AppKit controller editor, physical-input capture, draft, wizard, skip/cancel, alternate, no-device and save
+PASS: Metal presentation on Apple M1 Pro, 307200 BGRA pixels, nearest sampling and letterbox
+PASS: NeoGeo scanlines/CRT, 2464000 pixels, 2x/2.5x/3x, 18% beam, 6% mask, 10% vignette, <=1 channel rounding
+PASS: classic monitor RGB mask, NeoGeo/classic zero-intensity bypass, 4:3 viewport
+PASS: optional Soft Picture edge interpolation, nearest rollback, experimental motion phase and discontinuity reset
+PASS: bidirectional tile motion midpoint 48384/48384, exact endpoints, pair cache, scene-cut fallback and reset
+PASS: eight custom masks x three physical pitches, 6144000 GPU pixels, compensation, letterbox, zero strength and no double mask
+PASS: bounded PCM queue, backpressure, flush and stale callback epochs
+PASS: AVAudioEngine offline 4096 stereo frames, 4096 nonzero, channel ratio preserved, max error 0.0
+PASS: Bliss-Box pressure parser and guarded finite rumble packet; no physical device required
+PASS: Bliss-Box read-only report parser, port and VID/PID checks, short/foreign/bootloader reply rejection
+PASS: classic HID signed/unsigned axes, hats (4/8 positions), diagonals, neutral and opposite-direction handling
+Existing AVAudioEngine API deprecation and linker alignment warnings observed; not changed by IE-04.
+PENDING: actual game fullscreen overlay, manual visual review, physical controllers, full gameplay test. No public game data or private media included.
