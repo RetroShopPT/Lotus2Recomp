@@ -99,6 +99,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var motionRendering=false
     private var busy=false,paused=false,ready=false,closing=false
     private var status=LotusPreviewStatus()
+    private var dashboardNativeCounts:(native:UInt64,fetched:UInt64)?
     private var draws=0,renderErrors=0
     #if LOTUS_SPARKLE
     private lazy var sparkle=UltimateSparkleUpdates(settings:defaults)
@@ -341,14 +342,17 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let sample = !paused && configuration.fpsVisible ? recentFPS.last : nil
         let stamp = sample != nil ? neoRasterSample?.time : nil
         let hostAudio = audio.map { paused ? "Paused" : ($0.running ? "Available" : "Stopped") }
+        let nativeShare=dashboardNativeCounts.map{String(format:"%.1f%%",Double($0.native)*100/Double($0.fetched))}
         return [
-            "cpu":[.init("Guest cycle count",String(status.cycles),.snapshot)],
+            "cpu":[.init("Guest cycle count",String(status.cycles),.snapshot),
+                   .init("Native dispatch share (not speedup)",nativeShare,.snapshot)],
             "display":[.rate("Render draws/s",sample?.0,unit:"FPS",sampledAt:stamp,now:now),
                        .rate("Guest fields/s",sample?.1,unit:"Hz",sampledAt:stamp,now:now),
                        .init("Host render request",game.map { String($0.preferredFramesPerSecond)+" FPS" },.snapshot),
                        .init("Render errors",String(renderErrors),.snapshot)],
-            "controller":[.init("Active host backend",classicMode ? "Classic USB HID" : "GameController",.snapshot)],
-            "audio":[.init("Host audio output",hostAudio,.snapshot)],
+            "controller":[.init("Active host backend",classicMode ? (hidAvailable ? "Classic USB HID":"Classic USB HID unavailable") : "GameController",.snapshot)],
+            "audio":[.init("Host audio output",hostAudio,.snapshot),
+                     .init("Queued PCM frames",audio.map{String($0.budget.pending)},.snapshot)],
             "chipset":[.init("Guest fields",String(status.frame),.snapshot),.init("Blitter operations",String(status.blits),.snapshot)]
         ]
     }
@@ -640,6 +644,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         busy=false
         guard !closing else{return}
         status=packet.status
+        #if LOTUS_HYBRID_PREVIEW
+        if packet.error == nil && packet.fetchedCount>0 && packet.nativeCount<=packet.fetchedCount {
+            dashboardNativeCounts=(packet.nativeCount,packet.fetchedCount)
+        }else{dashboardNativeCounts=nil}
+        #endif
         raceInputs |= packet.inputFlags
         if let err=packet.error {
             attractCapture.stop();paused=true;game.isPaused=true;presenter.resetMotion();audio?.suspend();statusLabel.stringValue="Motor interrompido: \(err)"

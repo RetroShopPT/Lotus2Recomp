@@ -504,7 +504,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         append("interface",.init("Theme",interfaceProfile.title(for:studioTheme),.setting))
         append("interface",.init("Controller navigation",controllerNavigation ? "On":"Off",.setting))
         // Bad adapter data must not prevent access to the settings or credits.
-        guard let dashboard=(try? InterfaceDashboard(profile:interfaceProfile,destinations:LotusInterfaceProfile.dashboardDestinations,readings:readings)) ?? (try? InterfaceDashboard(profile:interfaceProfile)) else{return}
+        guard let dashboard=(try? InterfaceDashboard(profile:interfaceProfile,destinations:LotusInterfaceProfile.dashboardDestinations,readings:readings)) ?? (try? InterfaceDashboard(profile:interfaceProfile,destinations:LotusInterfaceProfile.dashboardDestinations)) else{return}
         for item in dashboard.rows {
             let module=item.module
             let heading=NSTextField(labelWithString:module.title+"  /  "+module.state.rawValue)

@@ -1,13 +1,18 @@
 # AmigaRecompKit Interface Engine 0.3.0 — Lotus II IE-03
 
-Experimental source candidate, not a compiled macOS application. Extends the published IE-02 branch at `cf85755575a9226c7babc9c79c976d5707aaf18f`. All existing IE-02 functionality and candidate isolation are retained. The stable main and release feeds are unchanged.
+Experimental source candidate, not a compiled macOS application. Extends the published IE-02 branch at `cf85755575a9226c7babc9c79c976d5707aaf18f`. The source candidate retains IE-02 features and isolates its app identity and preferences. The stable main and release feeds are unchanged.
 
 ## Engine Dashboard
 - The tenth page (Control-0) now provides the six-module Engine Dashboard and credits. Play has a direct shortcut; each card has a validated route to the relevant existing settings page. Chipset links to Display timing, not a new chipset control API.
 - The generic Foundation-only dashboard model validates module IDs, page routes and reading labels. A game adapter supplies its own readings and destinations. Source capability states remain separate from observations and settings.
-- Host observations are captured when Studio opens, before the pause routine clears the timing meter. The dashboard distinguishes **At entry**, **Setting** and **Not measured**. Render draws/s and guest fields/s use only an existing completed FPS sample no older than three seconds; absent, stale or invalid readings remain unavailable. Host render request is not measured scanout or actual game animation FPS. Counts are cumulative guest/host counters, not performance estimates. There is no new GPU, CPU, guest or USB polling. The game is paused in Studio; telemetry is a snapshot, not live monitoring.
+- Host observations are captured when Studio opens, before the pause routine clears the timing meter. The dashboard distinguishes **At entry**, **Setting** and **Not measured**. Render draws/s and guest fields/s use only an existing completed FPS sample no older than three seconds; absent, stale or invalid readings remain unavailable. Host render request is not measured scanout or actual game animation FPS. Counts are cumulative guest/host counters, not performance estimates. Native dispatch share uses the last successful packet with a nonzero fetched count and a valid native count; it is not a speedup measurement. The host audio queue and HID backend availability are also reported. There is no new GPU, CPU, guest or USB polling. The game is paused in Studio; telemetry is a snapshot, not live monitoring.
 - Current configuration choices, including next-launch CPU and timing, are displayed separately. No newer CPU, SAGA, Display or PaulaHD research is integrated by this change. IE-03 has its own app identifier and preferences suite, with updates disabled.
 - 17,534 dashboard assertions passed, alongside the full IE-02 portable suite and 17 Swift syntax parses. Native AppKit target/action test is added but not executed. Native build, visual layout and physical hardware remain pending.
+
+## Recover this source candidate from the package
+The cumulative `Interface-Engine-IE03.patch` applies to pinned upstream 0.26 `8fca5e4d5ae2a3c894ad887a386a1918c7032f95` using `apply_integration.py`. The incremental `Interface-Engine-IE03-from-IE02.patch` applies to the IE-02 source files; when using the published IE-02 branch, use the IE-03 branch instead for the updated repository tests/docs. Never apply both patches. `reusable/` duplicates the independent model/adapter source for inspection.
+
+`check_portable.sh /path/to/checkout` runs all included portable tests; on macOS, validate `make preview-hybrid-check` and `make preview-hybrid-app`, using existing dependencies and private game data. Keep stable and experimental builds separate.
 
 # IE-02 — inherited features and prior validation
 
@@ -56,4 +61,4 @@ The portable suite and syntax checks are not a macOS build. Native AppKit/PDFKit
 - Longplay indexed by Lemon Amiga: https://www.youtube.com/watch?v=oLQiwjGrEjE
 
 ## Validation and provenance
-Source candidate IE-02 was prepared in a partial recovery snapshot with the 17 exact upstream blobs. The cumulative source changes are based on upstream commit `8fca5e4d5ae2a3c894ad887a386a1918c7032f95`. See `VALIDATION.txt` under `interface/validation` for the recorded portable checks. This is not a native application release; IE-03 validation is recorded in the updated validation log. No claim is made that the newer experimental CPU, audio or chipset research has been merged.
+Source candidate IE-02 was prepared in a partial recovery snapshot with the 17 exact upstream blobs. The cumulative source changes are based on upstream commit `8fca5e4d5ae2a3c894ad887a386a1918c7032f95`. See `VALIDATION.txt` under `interface/validation` for the recorded portable checks. This is not a native application release. No claim is made that the newer experimental CPU, audio or chipset research has been merged.
