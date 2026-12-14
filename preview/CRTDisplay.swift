@@ -290,7 +290,20 @@ final class Presenter {
     private let sourcePool=DisplayLeasePool<RTGSurfaceLayout,MTLTexture>(limit:12,budget:3*1024*1024)
     var texturePoolStats:DisplayPoolStats{sourcePool.snapshot}
     private var inFlight=0
-    var d7Settings=DisplayD7Settings() {didSet{d7Pacing.reset(fps:presentationFPS);quality.invalidate()}}
+    var d7Settings=DisplayD7Settings() {didSet{
+        if oldValue != d7Settings{d7Pacing.reset(fps:presentationFPS);quality.invalidate()}
+    }}
+    var d8Mask:DisplayD8MaskFile?{didSet{d8MaskCache=nil;quality.invalidate()}}
+    var d8MaskRotated=false{didSet{if oldValue != d8MaskRotated{d8MaskCache=nil;quality.invalidate()}}}
+    private var d8MaskCache:(resolution:Int,texture:MTLTexture)?
+    private(set) var d8BloomBypasses=0
+    var d8ScratchSummary:String{d7Postprocess?.poolSummary ?? "Scratch inactive"}
+    private func d8MaskTexture(height:Int)->MTLTexture?{
+        guard let mask=d8Mask?.variant(forHeight:height) else{return nil}
+        if let c=d8MaskCache,c.resolution==mask.minimumHeight{return c.texture}
+        guard let t=try? mask.texture(device:device,rotated:d8MaskRotated) else{return nil}
+        d8MaskCache=(mask.minimumHeight,t);return t
+    }
     var d7Headroom:Float=1
     private var d7Postprocess:DisplayD7Postprocess?
     private var d7Pacing=DisplayD7Pacing()
@@ -310,7 +323,7 @@ final class Presenter {
     private var quality=DisplayAdaptiveQuality()
     var presentationFPS=60 {didSet{if oldValue != presentationFPS{pacing.reset(fps:presentationFPS);quality.invalidate();d7Pacing.reset(fps:presentationFPS)}}}
     var activeQueueDepth:Int{displayOptions.adaptiveQueue ? pacing.depth:displayOptions.queueDepth}
-    var pacingSummary:String{"Queue \(activeQueueDepth) | " + pacing.summary + (displayOptions.adaptiveQuality ? " | "+quality.summary:"") + (displayOptions.texturePool ? " | "+texturePoolStats.summary:"") + (d7Settings.pacing ? " | "+d7Pacing.summary:"")}
+    var pacingSummary:String{"Queue \(activeQueueDepth) | " + pacing.summary + (displayOptions.adaptiveQuality ? " | "+quality.summary:"") + (displayOptions.texturePool ? " | "+texturePoolStats.summary:"") + (d7Settings.pacing ? " | "+d7Pacing.summary:"") + (d7Settings.reuseScratch ? " | "+d8ScratchSummary+" | bloom bypass "+String(d8BloomBypasses):"")}
     var canSubmit:Bool {inFlight<activeQueueDepth}
     func noteBackpressure(){displayCounters.queueFull();if displayOptions.adaptiveQueue{pacing.queueFull()}}
     var mode:CRTMode = .arcade {didSet{if oldValue != mode{quality.invalidate()}}}
@@ -449,7 +462,7 @@ final class Presenter {
             }
         }
         var d7=d7Settings.normalized
-        var post:DisplayD7Postprocess?,scratch:(MTLTexture,MTLTexture?)?
+        var post:DisplayD7Postprocess?,scratch:DisplayD8Scratch?
         var scenePass=pass
         let wantsEDR=pass.colorAttachments[0].texture?.pixelFormat == .rgba16Float
         if wantsEDR || d7.bloom>0 {
@@ -459,19 +472,20 @@ final class Presenter {
             }
             post=d7Postprocess
             if let p=post {
-                do{scratch=try p.scratch(width:width,height:height,bloom:d7.bloom>0)}
+                do{scratch=try p.borrow(width:width,height:height,bloom:d7.bloom>0,half:d7.halfBloom,reuse:d7.reuseScratch,command:cmd)}
                 catch{
                     // Bounded scratch: skip bloom rather than exceed budget.
+                    if d7.bloom>0{d8BloomBypasses+=1}
                     d7.bloom=0
                     if wantsEDR{
-                        do{scratch=try p.scratch(width:width,height:height,bloom:false)}
+                        do{scratch=try p.borrow(width:width,height:height,bloom:false,half:false,reuse:d7.reuseScratch,command:cmd)}
                         catch{flowCache=nil;throw error}
                     }
                 }
             }
             if let surfaces=scratch {
                 let p=MTLRenderPassDescriptor()
-                p.colorAttachments[0].texture=surfaces.0
+                p.colorAttachments[0].texture=surfaces.source
                 p.colorAttachments[0].clearColor=pass.colorAttachments[0].clearColor
                 p.colorAttachments[0].loadAction = .clear
                 p.colorAttachments[0].storeAction = .store
@@ -503,7 +517,12 @@ final class Presenter {
         let pitch=CRTMask.pitch(shadowPitch,scale:scale)
         let compensation:Float=shadowCompensation && shadowMask.rawValue>=2 ? min(1.2,1/max(0.01,1-strength*(1-shadowMask.average))):1
         var mask=SIMD4<Float>(Float(shadowMask.rawValue),strength,Float(pitch),compensation)
-        e.setFragmentTexture(maskTiles[shadowMask.rawValue],index:4)
+        if let imported=d8MaskTexture(height:height){
+            // Imported gains already include on/off modulation; do not apply
+            // the procedural-mask compensation a second time.
+            mask=SIMD4<Float>(2,strength,Float(pitch),1)
+            e.setFragmentTexture(imported,index:4)
+        }else{e.setFragmentTexture(maskTiles[shadowMask.rawValue],index:4)}
         e.setFragmentBytes(&mask,length:MemoryLayout<SIMD4<Float>>.stride,index:4)
         var tone=displayOptions.tone.shaderParameters
         e.setFragmentBytes(&tone,length:MemoryLayout<SIMD4<Float>>.stride,index:5)
@@ -512,7 +531,7 @@ final class Presenter {
         e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
         e.endEncoding()
         if let p=post,let surfaces=scratch{
-            do{try p.encode(cmd,source:surfaces.0,temporary:surfaces.1,output:pass,viewport:geometry.shaderVector,settings:d7,headroom:d7Headroom)}
+            do{try p.encode(cmd,source:surfaces.source,temporary:surfaces.temporary,bright:surfaces.bright,output:pass,viewport:geometry.shaderVector,settings:d7,headroom:d7Headroom)}
             catch{flowCache=nil;throw error}
         }
         // The command retains textures but not pool leases. The asynchronous
@@ -894,6 +913,36 @@ final class Presenter {
         pooled.displayOptions.texturePool=false
         guard pooled.texturePoolStats.idle==0 else{throw PreviewError.mismatch}
         print("PASS: D5 OCS pool, 24 changing frames with two source allocations")
+        // External pattern goes through the actual OCS shader. The
+        // original mask, strength-zero bypass and letterbox remain intact.
+        pooled.d8Mask=try DisplayD8MaskFile.parse("v2\n2,1\n40a,10a")
+        pooled.shadowPitch=1;pooled.shadowStrength=1
+        guard pooled.upload(gray) else{throw PreviewError.texture}
+        try pooled.encode(pass,width:640,height:480)
+        poolOutput.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        guard rgb(0,40)==[80,80,128],rgb(1,40)==[128,80,80],rgb(0,0)==[0,0,0] else{throw PreviewError.mismatch}
+        pooled.shadowStrength=0
+        try pooled.encode(pass,width:640,height:480)
+        poolOutput.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        guard rgb(0,40)==[128,128,128],rgb(1,40)==[128,128,128] else{throw PreviewError.mismatch}
+        pooled.d8Mask=nil
+        // Actual Presenter: postprocess renders both SDR and floating EDR
+        // targets using D8 pooled half-bloom, not only the isolated kernel.
+        pooled.d7Settings=DisplayD7Settings(edrRequested:true,bloom:0.6,halfBloom:true,reuseScratch:true)
+        try pooled.encode(pass,width:640,height:480)
+        poolOutput.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        guard rgb(100,100)==[128,128,128],rgb(0,0)==[0,0,0] else{throw PreviewError.mismatch}
+        let edrDesc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:640,height:480,mipmapped:false)
+        edrDesc.storageMode = .shared;edrDesc.usage = .renderTarget
+        guard let edrOut=pooled.device.makeTexture(descriptor:edrDesc) else{throw PreviewError.texture}
+        pooled.d7Headroom=2
+        pass.colorAttachments[0].texture=edrOut
+        guard pooled.upload(white) else{throw PreviewError.texture}
+        try pooled.encode(pass,width:640,height:480)
+        var sample=[UInt16](repeating:0,count:4)
+        sample.withUnsafeMutableBytes{edrOut.getBytes($0.baseAddress!,bytesPerRow:8,from:MTLRegionMake2D(320,240,1,1),mipmapLevel:0)}
+        guard sample.prefix(3).allSatisfy({Float16(bitPattern:$0)>1 && Float16(bitPattern:$0)<=2}),Float16(bitPattern:sample[3])==1 else{throw PreviewError.mismatch}
+        print("PASS: D8 imported mask in OCS shader, strength bypass, pooled half bloom and EDR Presenter")
         print("PASS: D1 GPU SDR reference, neutral identity, exact texture reuse/sequence preservation, identical motion pair and odd integer viewport")
     }
 }

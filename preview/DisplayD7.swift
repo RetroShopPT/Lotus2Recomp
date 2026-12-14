@@ -2,12 +2,14 @@ import Foundation
 import Metal
 
 // D7: host-only output policy. No changes to guest timing or raster.
-struct DisplayD7Settings {
+struct DisplayD7Settings:Equatable {
     var edrRequested=false
     var bloom:Float=0
     var pacing=false
     var motion=false
     var radius:Int=2
+    var halfBloom=false
+    var reuseScratch=false
     var normalized:Self {
         var s=self
         s.bloom=s.bloom.isFinite ? min(1,max(0,s.bloom)):0
@@ -98,8 +100,29 @@ kernel void d7_horizontal(texture2d<float,access::read> src [[texture(0)]],
     }
     dst.write(half4(half3(sum),0),id);
 }
+// D8: threshold in linear light before averaging the 2x2 pixel blocks.
+kernel void d8_prefilter(texture2d<float,access::read> src [[texture(0)]],
+    texture2d<half,access::write> dst [[texture(1)]],constant float4 &v [[buffer(0)]],
+    uint2 id [[thread_position_in_grid]]) {
+    if(id.x>=dst.get_width()||id.y>=dst.get_height())return;
+    int2 p=int2(id)*2;
+    float3 c=d7_highlight(src,p,v)+d7_highlight(src,p+int2(1,0),v)
+        +d7_highlight(src,p+int2(0,1),v)+d7_highlight(src,p+int2(1,1),v);
+    dst.write(half4(half3(c*0.25),0),id);
+}
+kernel void d8_horizontal(texture2d<half,access::read> src [[texture(0)]],
+    texture2d<half,access::write> dst [[texture(1)]],constant uint &radius [[buffer(0)]],
+    uint2 id [[thread_position_in_grid]]) {
+    if(id.x>=dst.get_width()||id.y>=dst.get_height())return;
+    float3 sum=float3(0);
+    for(int i=-2;i<=2;++i){
+        int x=int(id.x)+i*int(radius);
+        if(x>=0&&x<int(src.get_width()))sum+=d7_weights[i+2]*float3(src.read(uint2(x,id.y)).rgb);
+    }
+    dst.write(half4(half3(sum),0),id);
+}
 fragment float4 d7_output(D7V in [[stage_in]],texture2d<float,access::read> src [[texture(0)]],
-    texture2d<float,access::read> horizontal [[texture(1)]],
+    texture2d<float,access::sample> horizontal [[texture(1)]],
     constant float4 &v [[buffer(0)]],constant float4 &settings [[buffer(1)]]) {
     int2 p=int2(in.position.xy);
     float4 raw=src.read(uint2(p));
@@ -110,10 +133,20 @@ fragment float4 d7_output(D7V in [[stage_in]],texture2d<float,access::read> src 
     if(d7_inside(p,v)){
         if(settings.x>0){
             float3 halo=float3(0);
-            for(int i=-2;i<=2;++i){
-                int2 q=p+int2(0,i*int(settings.y));
-                if(d7_inside(q,v)&&all(q>=0)&&q.x<int(horizontal.get_width())&&q.y<int(horizontal.get_height()))
-                    halo+=d7_weights[i+2]*horizontal.read(uint2(q)).rgb;
+            if(settings.y<0){
+                // Half-res image: sample at full-pixel centres mapped into
+                // the 2x2 block grid. Zero outside the allocated texture.
+                constexpr sampler linear(coord::pixel,address::clamp_to_zero,filter::linear);
+                float2 uv=(float2(p)+0.5)*0.5;
+                float r=-settings.y;
+                for(int i=-2;i<=2;++i)
+                    halo+=d7_weights[i+2]*horizontal.sample(linear,uv+float2(0,float(i)*r)).rgb;
+            }else{
+                for(int i=-2;i<=2;++i){
+                    int2 q=p+int2(0,i*int(settings.y));
+                    if(d7_inside(q,v)&&all(q>=0)&&q.x<int(horizontal.get_width())&&q.y<int(horizontal.get_height()))
+                        halo+=d7_weights[i+2]*horizontal.read(uint2(q)).rgb;
+                }
             }
             c+=settings.x*halo;
         }
@@ -131,13 +164,19 @@ enum DisplayD7Error:Error {case pipeline,texture,command,format}
 final class DisplayD7Postprocess {
     private let device:MTLDevice
     private let horizontal:MTLComputePipelineState
+    private let prefilter:MTLComputePipelineState,halfHorizontal:MTLComputePipelineState
+    private let scratchPool=DisplayD8ScratchPool()
+    var poolSummary:String{scratchPool.summary}
     private let sdr:MTLRenderPipelineState,edr:MTLRenderPipelineState
     init(device:MTLDevice)throws {
         self.device=device
         let lib=try device.makeLibrary(source:d7MetalSource,options:nil)
         guard let h=lib.makeFunction(name:"d7_horizontal"),let v=lib.makeFunction(name:"d7_vertex"),
-              let f=lib.makeFunction(name:"d7_output") else{throw DisplayD7Error.pipeline}
+              let f=lib.makeFunction(name:"d7_output"),
+              let a=lib.makeFunction(name:"d8_prefilter"),let b=lib.makeFunction(name:"d8_horizontal") else{throw DisplayD7Error.pipeline}
         horizontal=try device.makeComputePipelineState(function:h)
+        prefilter=try device.makeComputePipelineState(function:a)
+        halfHorizontal=try device.makeComputePipelineState(function:b)
         func make(_ format:MTLPixelFormat)throws->MTLRenderPipelineState {
             let d=MTLRenderPipelineDescriptor()
             d.vertexFunction=v;d.fragmentFunction=f;d.colorAttachments[0].pixelFormat=format
@@ -159,7 +198,28 @@ final class DisplayD7Postprocess {
         guard let temp=device.makeTexture(descriptor:b) else{throw DisplayD7Error.texture}
         return(source,temp)
     }
-    func encode(_ cmd:MTLCommandBuffer,source:MTLTexture,temporary:MTLTexture?,
+    func borrow(width:Int,height:Int,bloom:Bool,half:Bool,reuse:Bool,command:MTLCommandBuffer)throws->DisplayD8Scratch {
+        let key=DisplayD8ScratchKey(width:width,height:height,bloom:bloom,half:half && bloom)
+        guard key.bytes>0,key.bytes<=64*1024*1024 else{throw DisplayD7Error.texture}
+        let make:()->DisplayD8Scratch?={
+            let a=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:width,height:height,mipmapped:false)
+            a.storageMode = .private;a.usage=[.shaderRead,.renderTarget]
+            guard let source=self.device.makeTexture(descriptor:a) else{return nil}
+            if !bloom{return DisplayD8Scratch(source:source,temporary:nil,bright:nil)}
+            let b=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:key.blurWidth,height:key.blurHeight,mipmapped:false)
+            b.storageMode = .private;b.usage=[.shaderRead,.shaderWrite]
+            guard let temp=self.device.makeTexture(descriptor:b) else{return nil}
+            let bright=key.half ? self.device.makeTexture(descriptor:b):nil
+            if key.half && bright==nil{return nil}
+            return DisplayD8Scratch(source:source,temporary:temp,bright:bright)
+        }
+        // A lease is pinned until completion, or until a discarded uncommitted
+        // buffer releases its completion closure. Never recycle live surfaces.
+        let lease=try scratchPool.take(key:key,reuse:reuse,make:make)
+        command.addCompletedHandler{[lease] _ in lease.finish()}
+        return lease.scratch
+    }
+    func encode(_ cmd:MTLCommandBuffer,source:MTLTexture,temporary:MTLTexture?,bright:MTLTexture?=nil,
                 output:MTLRenderPassDescriptor,viewport:SIMD4<Float>,settings:DisplayD7Settings,headroom:Float)throws {
         let cfg=settings.normalized
         guard let target=output.colorAttachments[0].texture,
@@ -175,18 +235,36 @@ final class DisplayD7Postprocess {
         let isEDR=target.pixelFormat == .rgba16Float
         var v=viewport
         if cfg.bloom>0 {
-            guard let t=temporary,t.width==source.width,t.height==source.height,t.device===device,
+            let half=cfg.halfBloom
+            let bw=half ? (source.width+1)/2:source.width,bh=half ? (source.height+1)/2:source.height
+            guard let t=temporary,t.width==bw,t.height==bh,t.device===device,
                   t.pixelFormat == .rgba16Float,t.usage.contains(.shaderRead),t.usage.contains(.shaderWrite),
-                  t !== target,t !== source,t.parent==nil,t.buffer==nil,
-                  let e=cmd.makeComputeCommandEncoder() else{throw DisplayD7Error.command}
-            var r=UInt32(cfg.radius)
-            e.setComputePipelineState(horizontal);e.setTexture(source,index:0);e.setTexture(t,index:1)
-            e.setBytes(&v,length:16,index:0);e.setBytes(&r,length:4,index:1)
-            let x=horizontal.threadExecutionWidth,y=max(1,min(8,horizontal.maxTotalThreadsPerThreadgroup/x))
-            e.dispatchThreads(MTLSize(width:source.width,height:source.height,depth:1),threadsPerThreadgroup:MTLSize(width:x,height:y,depth:1));e.endEncoding()
+                  t !== target,t !== source,t.parent==nil,t.buffer==nil else{throw DisplayD7Error.command}
+            func dispatch(_ e:MTLComputeCommandEncoder,_ pipe:MTLComputePipelineState) {
+                let x=pipe.threadExecutionWidth,y=max(1,min(8,pipe.maxTotalThreadsPerThreadgroup/x))
+                e.dispatchThreads(MTLSize(width:bw,height:bh,depth:1),threadsPerThreadgroup:MTLSize(width:x,height:y,depth:1))
+                e.endEncoding()
+            }
+            var r=UInt32(half ? max(1,(cfg.radius+1)/2):cfg.radius)
+            if half{
+                guard let b=bright,b.width==bw,b.height==bh,b.device===device,
+                      b.pixelFormat == .rgba16Float,b.usage.contains(.shaderRead),b.usage.contains(.shaderWrite),
+                      b !== source,b !== target,b !== t,b.parent==nil,b.buffer==nil,
+                      let e=cmd.makeComputeCommandEncoder() else{throw DisplayD7Error.command}
+                e.setComputePipelineState(prefilter);e.setTexture(source,index:0);e.setTexture(b,index:1)
+                e.setBytes(&v,length:16,index:0);dispatch(e,prefilter)
+                guard let h=cmd.makeComputeCommandEncoder() else{throw DisplayD7Error.command}
+                h.setComputePipelineState(halfHorizontal);h.setTexture(b,index:0);h.setTexture(t,index:1)
+                h.setBytes(&r,length:4,index:0);dispatch(h,halfHorizontal)
+            }else{
+                guard let e=cmd.makeComputeCommandEncoder() else{throw DisplayD7Error.command}
+                e.setComputePipelineState(horizontal);e.setTexture(source,index:0);e.setTexture(t,index:1)
+                e.setBytes(&v,length:16,index:0);e.setBytes(&r,length:4,index:1);dispatch(e,horizontal)
+            }
         }
         guard let e=cmd.makeRenderCommandEncoder(descriptor:output) else{throw DisplayD7Error.command}
-        var p=SIMD4<Float>(cfg.bloom,Float(cfg.radius),isEDR ? 1:0,Self.safeHeadroom(headroom))
+        let radius=cfg.halfBloom ? -Float(max(1,(cfg.radius+1)/2)):Float(cfg.radius)
+        var p=SIMD4<Float>(cfg.bloom,radius,isEDR ? 1:0,Self.safeHeadroom(headroom))
         e.setRenderPipelineState(isEDR ? edr:sdr)
         e.setFragmentTexture(source,index:0);e.setFragmentTexture(cfg.bloom>0 ? temporary:source,index:1)
         e.setFragmentBytes(&v,length:16,index:0);e.setFragmentBytes(&p,length:16,index:1)
@@ -195,3 +273,139 @@ final class DisplayD7Postprocess {
     static func safeHeadroom(_ value:Float)->Float{value.isFinite ? max(1,min(4,value)):1}
 }
 
+
+// D8 scratch cache is independent of guest textures. Total tracked logical
+// bytes include active and idle leases. No unbounded allocation fallback.
+struct DisplayD8ScratchKey:Equatable {
+    let width:Int,height:Int,bloom:Bool,half:Bool
+    var blurWidth:Int{half ? (width+1)/2:width}
+    var blurHeight:Int{half ? (height+1)/2:height}
+    var bytes:Int{
+        guard width>0,height>0,width<=8192,height<=8192 else{return 0}
+        return width*height*4+(bloom ? blurWidth*blurHeight*(half ? 16:8):0)
+    }
+}
+struct DisplayD8Scratch {let source:MTLTexture,temporary:MTLTexture?,bright:MTLTexture?}
+final class DisplayD8ScratchLease {
+    let scratch:DisplayD8Scratch
+    private let lock=NSLock()
+    private var release:(()->Void)?
+    init(_ scratch:DisplayD8Scratch,release:@escaping ()->Void){self.scratch=scratch;self.release=release}
+    func finish(){
+        lock.lock();let f=release;release=nil;lock.unlock();f?()
+    }
+    deinit{finish()}
+}
+final class DisplayD8ScratchPool {
+    private let lock=NSLock()
+    private let budget:Int
+    private var idle:[(DisplayD8ScratchKey,DisplayD8Scratch)]=[]
+    private var bytes=0,active=0,hits=0,allocs=0,refused=0
+    init(budget:Int=96*1024*1024){self.budget=max(0,budget)}
+    var summary:String{
+        lock.lock();defer{lock.unlock()}
+        return "Scratch active \(active) idle \(idle.count) bytes \(bytes) hits \(hits) alloc \(allocs) refused \(refused)"
+    }
+    func take(key:DisplayD8ScratchKey,reuse:Bool,make:()->DisplayD8Scratch?)throws->DisplayD8ScratchLease{
+        lock.lock();defer{lock.unlock()}
+        let cost=key.bytes
+        guard cost>0,cost<=budget else{refused+=1;throw DisplayD7Error.texture}
+        let scratch:DisplayD8Scratch
+        if reuse,let i=idle.lastIndex(where:{$0.0==key}){
+            scratch=idle.remove(at:i).1;hits+=1
+        }else{
+            while !idle.isEmpty && (bytes>budget-cost || !reuse){
+                bytes-=idle.removeFirst().0.bytes
+            }
+            guard bytes<=budget-cost,let made=make() else{refused+=1;throw DisplayD7Error.texture}
+            scratch=made;bytes+=cost;allocs+=1
+        }
+        active+=1
+        return DisplayD8ScratchLease(scratch){[weak self] in
+            self?.put(key:key,scratch:scratch,reuse:reuse)
+        }
+    }
+    private func put(key:DisplayD8ScratchKey,scratch:DisplayD8Scratch,reuse:Bool){
+        lock.lock();defer{lock.unlock()}
+        active-=1
+        if reuse{
+            // Keep the most recently returned surfaces; small stale entries
+            // must not prevent reuse of a new output resolution.
+            while idle.count>=4{bytes-=idle.removeFirst().0.bytes}
+            idle.append((key,scratch))
+        }else{bytes-=key.bytes}
+    }
+}
+
+// MiSTer shadow-mask file compatibility, original parser. Input assets are
+// user-supplied; this does not redistribute any third-party mask patterns.
+// https://github.com/MiSTer-devel/ShadowMasks_MiSTer (format specification).
+// Main_MiSTer legacy v1 defaults to on nibble 2 / off nibble A.
+enum DisplayD8MaskError:Error {case size,syntax,dimension,duplicate}
+struct DisplayD8MaskVariant {
+    let minimumHeight:Int,width:Int,height:Int,cells:[UInt16]
+    // RGB palette bits (4,2,1); inactive gain off/16, active 1+on/16.
+    static func color(_ word:UInt16)->SIMD4<Float16>{
+        let palette=word>>8,high=Float16(1)+Float16((word>>4)&15)/16,low=Float16(word&15)/16
+        return SIMD4(palette&4 != 0 ? high:low,palette&2 != 0 ? high:low,palette&1 != 0 ? high:low,1)
+    }
+    func texture(device:MTLDevice,rotated:Bool)throws->MTLTexture {
+        let w=rotated ? height:width,h=rotated ? width:height
+        let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:w,height:h,mipmapped:false)
+        d.storageMode = .shared;d.usage = .shaderRead
+        guard let t=device.makeTexture(descriptor:d) else{throw DisplayD7Error.texture}
+        var colors=[SIMD4<Float16>]()
+        for y in 0..<h{for x in 0..<w{
+            let sx=rotated ? y:x,sy=rotated ? height-1-x:y
+            colors.append(Self.color(cells[sy*width+sx]))
+        }}
+        colors.withUnsafeBytes{t.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:w*8)}
+        return t
+    }
+}
+struct DisplayD8MaskFile {
+    let variants:[DisplayD8MaskVariant]
+    static func load(url:URL)throws->Self{
+        let file=try FileHandle(forReadingFrom:url);defer{try? file.close()}
+        let d=try file.read(upToCount:65537) ?? Data()
+        guard d.count<=65536,let s=String(data:d,encoding:.utf8) else{throw DisplayD8MaskError.size}
+        return try parse(s)
+    }
+    static func parse(_ raw:String)throws->Self {
+        guard raw.utf8.count<=65536 else{throw DisplayD8MaskError.size}
+        let lines=raw.replacingOccurrences(of:"\u{FEFF}",with:"").components(separatedBy:.newlines).map{
+            $0.split(separator:"#",maxSplits:1,omittingEmptySubsequences:false).first.map(String.init)?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+        }.filter{!$0.isEmpty}
+        guard !lines.isEmpty else{throw DisplayD8MaskError.syntax}
+        func parts(_ s:String)->[String]{s.split(separator:",",omittingEmptySubsequences:false).map{$0.trimmingCharacters(in:.whitespaces)}}
+        var i=0,result=[DisplayD8MaskVariant](),seen=Set<Int>()
+        while i<lines.count{
+            var minHeight=0,version2=false
+            if lines[i].lowercased().hasPrefix("resolution="){
+                guard let h=Int(lines[i].dropFirst(11)),h>=0,h<=16384 else{throw DisplayD8MaskError.syntax}
+                minHeight=h;i+=1
+            }else if !result.isEmpty{throw DisplayD8MaskError.syntax}
+            if i<lines.count && lines[i].lowercased()=="v2"{version2=true;i+=1}
+            guard i<lines.count else{throw DisplayD8MaskError.syntax}
+            let dim=parts(lines[i]);i+=1
+            guard dim.count==2,let w=Int(dim[0]),let h=Int(dim[1]),(1...16).contains(w),(1...16).contains(h) else{throw DisplayD8MaskError.dimension}
+            guard !seen.contains(minHeight),result.count<32 else{throw DisplayD8MaskError.duplicate}
+            seen.insert(minHeight)
+            var cells=[UInt16]()
+            for _ in 0..<h{
+                guard i<lines.count else{throw DisplayD8MaskError.syntax}
+                let row=parts(lines[i]);i+=1
+                guard row.count==w else{throw DisplayD8MaskError.dimension}
+                for c in row{
+                    guard !c.isEmpty,c.count<=(version2 ? 3:1),
+                          c.utf8.allSatisfy({(48...57).contains($0)||(65...70).contains($0)||(97...102).contains($0)}),
+                          let v=UInt16(c,radix:16),v<=(version2 ? 0x7ff:7) else{throw DisplayD8MaskError.syntax}
+                    cells.append(version2 ? v:(v<<8)|0x2a)
+                }
+            }
+            result.append(DisplayD8MaskVariant(minimumHeight:minHeight,width:w,height:h,cells:cells))
+        }
+        return Self(variants:result.sorted{$0.minimumHeight<$1.minimumHeight})
+    }
+    func variant(forHeight height:Int)->DisplayD8MaskVariant?{variants.last{$0.minimumHeight<=height}}
+}
