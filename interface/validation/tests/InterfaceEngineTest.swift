@@ -12,7 +12,7 @@ import Foundation
         let lotus=LotusInterfaceProfile.make(hybridAvailable:true)
         verify(lotus.gameTitle == "Ultimate Lotus 2")
         verify(lotus.pages.map(\.id) == [5,1,2,3,4,0,6,7,9,8])
-        verify(lotus.initialPageID == 5 && lotus.initialTheme == .motorsport)
+        verify(lotus.initialPageID == 5 && lotus.initialTheme == .demoscene)
         verify(lotus.title(for:.motorsport) == "Lotus Motorsport" && lotus.title(for:.classic) == "Classic 1991")
         verify(lotus.modules.map(\.id) == ["cpu","controller","display","audio","chipset","interface"])
         verify(lotus.modules.first?.state == .experimental)

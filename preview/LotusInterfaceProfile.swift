@@ -27,6 +27,6 @@ enum LotusInterfaceProfile {
         ]
         // Fixed source literals are covered by the portable profile test.
         return try! InterfaceProfile(gameTitle:"Ultimate Lotus 2",pages:pages,initialPageID:5,
-                     initialTheme:.motorsport,themeTitles:[.motorsport:"Lotus Motorsport",.classic:"Classic 1991"],modules:modules)
+                     initialTheme:.demoscene,themeTitles:[.motorsport:"Lotus Motorsport",.classic:"Classic 1991"],modules:modules)
     }
 }

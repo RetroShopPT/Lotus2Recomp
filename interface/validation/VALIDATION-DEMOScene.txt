@@ -1,0 +1,69 @@
+Lotus II Amiga Demoscene UI, 14 December 2026
+Base: Pitlane D9 checkpoint 62cc619306cca07ba52b2225051dba013c4f2085.
+Reusable InterfaceDemosceneFX: CoreText vector chrome wordmark, static starfield/wireframe header and multicolour copper rule; Demoscene styling shared across main window, Interface Studio and Quick Settings. Classic and Motorsport themes remain selectable. Demoscene is the fallback when no theme is saved; --ui-theme=demoscene explicitly selects that theme without modifying other preferences. No timers, extra game frame rendering, assets or font files bundled. No changes to guest, renderer, audio, input protocols, updater or version.
+Apple M1 Pro macOS 27.3: portable suite PASS, full native preview-hybrid-check PASS, including three window sizes x three themes, AppKit/Quick Settings, D9 Metal, offline audio and synthetic HID. Packaged candidate ad-hoc signature verified, no ADF bundled. Native AppKit preview generated and visually inspected with synthetic viewport and example HUD values. Running candidate opened windowed using user's private reference data, selected theme verified. Manual gameplay, physical controllers and visual inspection of the full Studio during actual use remain pending. No stable release or installation.
+Reproduce synthetic chrome preview:
+  swiftc -swift-version 5 interface/InterfaceEngine.swift interface/InterfaceDemosceneFX.swift preview/DemosceneTheme.swift preview/LotusPitlaneChrome.swift interface/validation/tools/PitlanePreview.swift -o /tmp/lotus-demoscene-preview
+  /tmp/lotus-demoscene-preview /tmp/Lotus-Demoscene-Preview.png
+
+lotus-demoscene-portable.log
+PASS: fourteen procedural mask tiles, neutral RGB averages, zero strength and pitch policy
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS: measured FPS/field rates, reset and pause
+PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy
+PASS: Classic AutoFire naming, v0.20 serialized keys preserved
+PASS: LLAPI 3/3 cadence, manual override, independent ports, toggle reset, GPA USB IDs and adapter-owned turbo
+PASS: v1 profile migration, separate v2 persistence and older-version rollback
+PASS: controller profiles, assignment release guard, primary/alternate, normal/hold/toggle, PAL autofire, neutralization, reconnect and invalid persistence
+PASS integrated model, controller mapping, CRT tiles (portable), and GPA status formatting
+PASS HighRefresh 320 rate policies, PAL 50→60/90/120/144/165/240 synthetic counters, gap/duplicate/reset
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS Lotus timeline: 8690 requests, 7 refresh rates, bounded adjacent source fields and discontinuities
+PASS GPA pure status/pressure/rumble guards: 184380 scenarios, output canaries intact
+PASS GPA pure status/pressure/rumble guards: 184380 scenarios, output canaries intact
+PASS: Game Archive private storage, missing files, format/size guards, exact bytes and separate cover/manual slots
+PASS: archive reader 17257 navigation and dimension scenarios, bookmarks per PDF identity, fit scaling
+PASS: showcase press metadata, isolated local review slots, 28902 timeline/replay/capture cases, immutable RGBA, rate and memory bounds, expiry, no synthetic backfill
+PASS: Interface Engine portable navigation, profile validation, ten shortcuts, theme persistence and palette contrast — 66189 assertions
+PASS: Engine Dashboard profile routes, source/setting/snapshot distinction, freshness and missing readings — 17534 assertions
+PASS: Quick Settings menu, bounded navigation, transactional settings, stale-draft rejection, pause ownership and host-only adapter — 58044 assertions
+PASS: Interface Engine input normalization, command/reconnect/focus routing, release gate and complete attract playlist — 814687 assertions
+PASS: syntax parse of twenty Swift files (not AppKit/Metal type checking)
+
+lotus-demoscene-native.log
+PASS: update version ordering, bounded feed validation, opt-out and daily check policy
+PASS: missing/invalid private game data rejected
+PASS: private update HTTP path allowlist
+PASS: fourteen procedural mask tiles, neutral RGB averages, swatches, zero strength and pitch policy
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS: measured FPS/field rates, reset and pause
+PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy
+PASS: Game Archive private storage, missing files, format/size guards, exact bytes and separate cover/manual slots
+PASS: native archive PDFKit / ImageIO synthetic decode
+PASS: Interface Studio ten pages, three persisted themes, original control bindings, CRT masks, deferred timing, defaults and close
+PASS: Studio native controller focus, page routing, slider target/action and close
+PASS: native Quick Settings overlay layout, draft adjustment, Apply/Cancel and single close callback
+PASS: Pitlane chrome layout, three window sizes x three themes, pause action labels, bounded FPS text
+PASS: keyboard map, joystick thresholds, diagonal, Fire and opposite-direction neutralization
+PASS: Classic AutoFire naming, v0.20 serialized keys preserved
+PASS: LLAPI 3/3 cadence, manual override, independent ports, toggle reset, GPA USB IDs and adapter-owned turbo
+PASS: v1 profile migration, separate v2 persistence and older-version rollback
+PASS: controller profiles, assignment release guard, primary/alternate, normal/hold/toggle, PAL autofire, neutralization, reconnect and invalid persistence
+PASS: GPA status UI, explicit read callback and adapter turbo ownership
+PASS: AppKit controller editor, physical-input capture, draft, wizard, skip/cancel, alternate, no-device and save
+PASS: Metal presentation on Apple M1 Pro, 307200 BGRA pixels, nearest sampling and letterbox
+PASS: NeoGeo scanlines/CRT, 2464000 pixels, 2x/2.5x/3x, 18% beam, 6% mask, 10% vignette, <=1 channel rounding
+PASS: classic monitor RGB mask, NeoGeo/classic zero-intensity bypass, 4:3 viewport
+PASS: optional Soft Picture edge interpolation, nearest rollback, experimental motion phase and discontinuity reset
+PASS: bidirectional tile motion midpoint 48384/48384, exact endpoints, pair cache, scene-cut fallback and reset
+PASS: D7 motion 48384/48384 midpoint, exact endpoints, scene cut fallback
+PASS: 12 custom masks x three physical pitches, 9216000 GPU pixels, compensation, letterbox, zero strength and no double mask
+PASS: D5 OCS pool, 24 changing frames with two source allocations
+PASS: D8 imported mask in OCS shader, strength bypass, pooled half bloom and EDR Presenter
+PASS: D9 OCS session boundary, black reset, old-generation rejection and fresh frame
+PASS: D1 GPU SDR reference, neutral identity, exact texture reuse/sequence preservation, identical motion pair and odd integer viewport
+PASS: bounded PCM queue, backpressure, flush and stale callback epochs
+PASS: AVAudioEngine offline 4096 stereo frames, 4096 nonzero, channel ratio preserved, max error 0.0
+PASS: Bliss-Box pressure parser and guarded finite rumble packet; no physical device required
+PASS: Bliss-Box read-only report parser, port and VID/PID checks, short/foreign/bootloader reply rejection
+PASS: classic HID signed/unsigned axes, hats (4/8 positions), diagonals, neutral and opposite-direction handling

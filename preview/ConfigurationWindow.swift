@@ -58,7 +58,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private var controllerNavigation=false, controlIndex:Int?=nil
     private weak var highlighted:NSControl?
     private let inputHint=NSTextField(wrappingLabelWithString:"")
-    private let rootView=NSView(), sidebarView=NSView(), accentRule=NSView()
+    private let rootView=NSView(), sidebarView=NSView(), accentRule=InterfaceCopperRule()
     private let contents=NSStackView(), scroll=NSScrollView()
     private let brand=NSTextField(labelWithString:"")
     private let studioTitle=NSTextField(labelWithString:"")
@@ -235,8 +235,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private func refreshChrome(){
         let t=studioTheme
         window?.backgroundColor=t.background;rootView.layer?.backgroundColor=t.background.cgColor
-        sidebarView.layer?.backgroundColor=t.sidebar.cgColor;accentRule.layer?.backgroundColor=t.accent.cgColor
+        sidebarView.layer?.backgroundColor=t.sidebar.cgColor;accentRule.theme=t
         brand.textColor=t.accent;studioTitle.textColor=t.muted;pageTitle.textColor=t.ink;pageDetail.textColor=t.muted
+        brand.font=t == .demoscene ? (NSFont(name:"AvenirNext-HeavyItalic",size:25) ?? .systemFont(ofSize:25,weight:.heavy)):.monospacedSystemFont(ofSize:23,weight:.heavy)
         footerStatus.textColor=t.muted;inputHint.textColor=t.accent
         let item=navigation.selectedPage
         pageTitle.stringValue=item.title;pageDetail.stringValue=item.detail
@@ -244,6 +245,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             let active=b.tag==page;b.state=active ? .on:.off
             b.contentTintColor=active ? t.accent:t.ink
             b.layer?.backgroundColor=(active ? t.selected:NSColor.clear).cgColor
+            b.layer?.borderWidth=active && t == .demoscene ? 1:0
+            b.layer?.borderColor=t.accent.withAlphaComponent(0.6).cgColor
         }
         themeControl?.selectItem(at:InterfaceTheme.allCases.firstIndex(of:t) ?? 0)
         updateReadouts()

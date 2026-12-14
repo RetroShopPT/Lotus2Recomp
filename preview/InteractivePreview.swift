@@ -893,6 +893,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let audioSmoke=args.contains("--audio-smoke-test")||realtimeDisplay
             let defaults=UserDefaults(suiteName:PreviewBuild.preferencesSuite)!
             let automated=smoke||audioSmoke
+            // Explicit choice for this launch; all other preferences remain unchanged.
+            if !automated,let flag=args.first(where:{$0.hasPrefix("--ui-theme=")}),
+               let theme=InterfaceTheme(rawValue:String(flag.dropFirst(11))){theme.save(defaults)}
             var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.load(defaults)
             let timingFlags=["--pal","--ntsc-force","--ntsc-enhanced"].filter{args.contains($0)}
             if timingFlags.count>1{throw ConfigurationError.conflictingTiming}

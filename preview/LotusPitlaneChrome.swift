@@ -2,13 +2,38 @@ import Cocoa
 
 // Original, game-specific branding. No artwork or pixels from the Amiga game.
 private final class PitlaneHeaderSurface:NSView {
-    var palette=InterfaceTheme.motorsport.palette {didSet{needsDisplay=true}}
+    var theme=InterfaceTheme.motorsport {didSet{needsDisplay=true}}
+    private var palette:InterfacePalette{theme.palette}
     private func color(_ rgb:UInt32)->NSColor {NSColor(srgbRed:CGFloat((rgb>>16)&255)/255,green:CGFloat((rgb>>8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)}
     override func draw(_ dirtyRect:NSRect){
         let base=color(palette.sidebar),accent=color(palette.accent)
         base.setFill();NSBezierPath(roundedRect:bounds,xRadius:10,yRadius:10).fill()
         NSGraphicsContext.saveGraphicsState();defer{NSGraphicsContext.restoreGraphicsState()}
         NSBezierPath(roundedRect:bounds,xRadius:10,yRadius:10).addClip()
+        if theme == .demoscene,let context=NSGraphicsContext.current?.cgContext {
+            InterfaceDemosceneFX.gradient(context,rect:bounds,colors:[0x0B0B23,0x251A52,0x101C43],locations:[0,0.48,1])
+            // Restrained stars and a wireframe horizon behind the typography.
+            for i in 0..<72 {
+                let x=CGFloat((i*137+17)%1139)/1139*bounds.width
+                let y=CGFloat((i*47+11)%79)/79*(bounds.height-8)+4
+                color(i%4==0 ? 0xFB72D7:0x84E7FF).withAlphaComponent(i%5==0 ? 0.45:0.19).setFill()
+                NSBezierPath(rect:NSRect(x:x,y:y,width:i%7==0 ? 1.5:0.75,height:1)).fill()
+            }
+            let horizon=NSBezierPath();let vx=bounds.midX+100
+            for i in -5...5 {horizon.move(to:NSPoint(x:vx+CGFloat(i)*14,y:25));horizon.line(to:NSPoint(x:vx+CGFloat(i)*85,y:4))}
+            for y in [CGFloat(5),9,15,24] {horizon.move(to:NSPoint(x:bounds.midX-150,y:y));horizon.line(to:NSPoint(x:bounds.midX+260,y:y))}
+            color(0x4F8CF5).withAlphaComponent(0.13).setStroke();horizon.lineWidth=0.6;horizon.stroke()
+            let colors=InterfaceDemosceneFX.copper
+            for (i,rgb) in colors.enumerated(){
+                let x=bounds.width*CGFloat(i)/CGFloat(colors.count),end=bounds.width*CGFloat(i+1)/CGFloat(colors.count)
+                let band=CGRect(x:x,y:0,width:end-x,height:4)
+                context.saveGState();context.clip(to:band)
+                InterfaceDemosceneFX.gradient(context,rect:band,colors:[0x251432,rgb,0xDFF7FF],locations:[0,0.44,1])
+                context.restoreGState()
+            }
+            color(0x33DEFF).withAlphaComponent(0.45).setFill();NSBezierPath(rect:NSRect(x:0,y:0,width:2,height:bounds.height)).fill()
+            return
+        }
         // Static, low-contrast motorsport diagonals; no animation over gameplay.
         for i in 0..<4 {
             let x=bounds.width-260+CGFloat(i)*28
@@ -25,7 +50,7 @@ final class LotusPitlaneChrome {
     let header=NSView(), toolbar=NSStackView(), footer=NSStackView()
     let status=NSTextField(labelWithString:"Starting…"), picture=NSTextField(labelWithString:"")
     private let surface=PitlaneHeaderSurface()
-    private let brand=NSTextField(labelWithString:"LOTUS II"), eyebrow=NSTextField(labelWithString:"ULTIMATE  /  AMIGA 1991")
+    private let brand=InterfaceChromeWordmark("LOTUS II"), eyebrow=NSTextField(labelWithString:"ULTIMATE  /  AMIGA 1991")
     private let kit=NSTextField(labelWithString:"AMIGARECOMPKIT"), version=NSTextField(labelWithString:"")
     private let help=NSTextField(labelWithString:"F1 Quick  ·  Esc Pause  ·  ⌘, Studio")
     private let backend=NSTextField(labelWithString:"")
@@ -43,10 +68,9 @@ final class LotusPitlaneChrome {
     init(root:NSView,theme:InterfaceTheme,build:String,backendTitle:String,buttons:[NSButton],pause:NSButton){
         self.root=root;self.theme=theme;self.buttons=buttons;self.pause=pause
         version.stringValue=build;backend.stringValue=backendTitle
-        brand.font=NSFont(name:"AvenirNext-HeavyItalic",size:35) ?? .systemFont(ofSize:34,weight:.black)
         for t in [eyebrow,kit,version,backend,help]{t.font=NSFont.monospacedSystemFont(ofSize:10,weight:.semibold)}
         status.font=NSFont.systemFont(ofSize:12,weight:.semibold);picture.font=NSFont.systemFont(ofSize:11,weight:.medium)
-        for t in [status,picture,backend,help,brand,kit,version,eyebrow]{t.lineBreakMode = .byTruncatingTail;t.maximumNumberOfLines=1}
+        for t in [status,picture,backend,help,kit,version,eyebrow]{t.lineBreakMode = .byTruncatingTail;t.maximumNumberOfLines=1}
         status.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         picture.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         help.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
@@ -67,12 +91,19 @@ final class LotusPitlaneChrome {
         apply(theme)
     }
     func apply(_ value:InterfaceTheme){
-        theme=value;let p=value.palette;surface.palette=p
+        theme=value;let p=value.palette;surface.theme=value;brand.theme=value
         root?.wantsLayer=true;root?.layer?.backgroundColor=Self.color(p.background).cgColor
-        brand.textColor=Self.color(p.accent);eyebrow.textColor=Self.color(p.accent);kit.textColor=Self.color(p.accent);version.textColor=Self.color(p.muted)
+        eyebrow.textColor=Self.color(p.accent);kit.textColor=Self.color(p.accent);version.textColor=Self.color(p.muted)
         backend.textColor=Self.color(p.accent);help.textColor=Self.color(p.muted);picture.textColor=Self.color(p.muted);status.textColor=Self.color(p.ink)
         footer.layer?.backgroundColor=Self.color(p.sidebar).cgColor
-        for b in buttons{b.contentTintColor=Self.color(p.ink)}
+        for b in buttons{
+            b.contentTintColor=Self.color(p.ink)
+            b.wantsLayer=true;b.layer?.cornerRadius=6
+            b.layer?.borderWidth=value == .demoscene ? 0.8:0
+            b.layer?.borderColor=Self.color(0x6256A0).withAlphaComponent(0.65).cgColor
+        }
+        footer.layer?.borderWidth=value == .demoscene ? 0.8:0
+        footer.layer?.borderColor=Self.color(0x6256A0).withAlphaComponent(0.65).cgColor
     }
     func setPaused(_ value:Bool){
         pause.title=value ? "Resume":"Pause"
@@ -84,6 +115,7 @@ final class LotusPitlaneChrome {
         label.drawsBackground=true;label.backgroundColor=Self.color(theme.palette.background).withAlphaComponent(0.92)
         label.wantsLayer=true;label.layer?.cornerRadius=5;label.layer?.masksToBounds=true
         label.lineBreakMode = .byTruncatingTail;label.maximumNumberOfLines=1;label.alignment = .center
+        label.layer?.borderWidth=theme == .demoscene ? 0.75:0;label.layer?.borderColor=Self.color(theme.palette.accent).withAlphaComponent(0.45).cgColor
         label.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
     }
     static func rateText(_ render:Double,_ guest:Double)->String {
