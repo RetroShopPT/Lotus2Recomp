@@ -757,3 +757,7 @@ game prompt, measuring 59.70 render FPS and 50.35 emulated fields/s,
 errors, PCM drops or rejected buffers. Audio output was muted in
 the automated test. Actual perceived CRT appearance, brightness
 and motion quality remain subject to user evaluation.
+
+## User manual
+
+[Manual de utilização — Português de Portugal](docs/manual/Manual-PT-PT.md). The same version-controlled manual is bundled as offline HTML and accessible from Help > User Manual (Português)… in the packaged app. Update the manual alongside any user-facing feature changes.

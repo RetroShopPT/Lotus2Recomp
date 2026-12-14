@@ -241,6 +241,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let item=NSMenuItem(title:"Interface Studio…",action:#selector(showConfiguration),keyEquivalent:",")
         item.target=self;menu.addItem(item)
         menu.addItem(.separator());menu.addItem(withTitle:"Quit Ultimate Lotus 2",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        let backupItem=NSMenuItem();main.addItem(backupItem);let backup=NSMenu(title:"Save & Backup");backupItem.submenu=backup
+        let save=NSMenuItem(title:"Create Settings Backup",action:#selector(createSettingsBackup),keyEquivalent:"")
+        save.target=self;backup.addItem(save)
+        let restore=NSMenuItem(title:"Restore Settings Backup…",action:#selector(restoreSettingsBackup),keyEquivalent:"")
+        restore.target=self;backup.addItem(restore)
+        let history=NSMenuItem(title:"Show Backup Folder…",action:#selector(showBackupFolder),keyEquivalent:"")
+        history.target=self;backup.addItem(history)
+        backup.addItem(.separator());let unavailable=NSMenuItem(title:"Race Save States — not available yet",action:nil,keyEquivalent:"");unavailable.isEnabled=false;backup.addItem(unavailable)
         let viewItem=NSMenuItem();main.addItem(viewItem);let view=NSMenu(title:"View");viewItem.submenu=view
         let full=NSMenuItem(title:"Toggle Full Screen",action:#selector(toggleFullScreen),keyEquivalent:"f")
         full.keyEquivalentModifierMask=[.command,.control];full.target=self;view.addItem(full)
@@ -248,7 +256,74 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         quick.keyEquivalentModifierMask=[.command,.control];quick.target=self;view.addItem(quick)
         let fps=NSMenuItem(title:"Show FPS Counter",action:#selector(toggleFPSCounter),keyEquivalent:"")
         fps.target=self;fps.state=configuration.fpsVisible ? .on:.off;view.addItem(fps);fpsMenu=fps
-        NSApp.mainMenu=main
+        let helpItem=NSMenuItem();main.addItem(helpItem);let help=NSMenu(title:"Help");helpItem.submenu=help
+        let manual=NSMenuItem(title:"User Manual (Português)…",action:#selector(openUserManual),keyEquivalent:"")
+        manual.target=self;help.addItem(manual)
+        NSApp.mainMenu=main;NSApp.helpMenu=help
+    }
+    @objc private func openUserManual(){
+        guard let u=Bundle.main.url(forResource:"User-Manual-PT-PT",withExtension:"html") else{
+            backupNotice("Manual unavailable","Open docs/manual/Manual-PT-PT.md in the source checkout or use the packaged application.");return
+        }
+        if ready && !paused && quickOverlay==nil && configurationPanel==nil && mappingPanel==nil{togglePause()}
+        NSWorkspace.shared.open(u)
+    }
+    private var backupActionsAllowed:Bool {
+        ready && !closing && !smoke && !audioSmoke && !gameOnly && quickOverlay==nil && configurationPanel==nil && mappingPanel==nil && window.attachedSheet==nil
+    }
+    private func backupNotice(_ title:String,_ message:String){
+        let a=NSAlert();a.messageText=title;a.informativeText=message;a.addButton(withTitle:"OK");a.beginSheetModal(for:window)
+    }
+    private func settingsArchive()throws->Data {
+        try LotusSettingsBackup.capture(configuration:configuration,controllers:controllerProfiles,defaults:defaults).archive(build:PreviewBuild.version)
+    }
+    @discardableResult private func writeSettingsBackup(onlyIfChanged:Bool=false)throws->URL? {
+        let data=try settingsArchive(),folder=LotusSettingsBackup.folder
+        let digest=try BackupEngine.inspect(data,game:LotusSettingsBackup.gameID).sha256
+        if onlyIfChanged,BackupEngine.latestDigest(folder:folder,game:LotusSettingsBackup.gameID)==digest{return nil}
+        return try BackupEngine.save(data,game:LotusSettingsBackup.gameID,folder:folder)
+    }
+    @objc private func createSettingsBackup(){
+        guard backupActionsAllowed else{return}
+        if !paused{togglePause()}
+        do{let u=try writeSettingsBackup();backupNotice("Settings backup created",u?.lastPathComponent ?? "Settings unchanged.")}
+        catch{backupNotice("Backup failed",error.localizedDescription)}
+    }
+    @objc private func showBackupFolder(){
+        guard backupActionsAllowed else{return}
+        if !paused{togglePause()}
+        do{try FileManager.default.createDirectory(at:LotusSettingsBackup.folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700]);NSWorkspace.shared.open(LotusSettingsBackup.folder)}
+        catch{backupNotice("Backup folder unavailable",error.localizedDescription)}
+    }
+    @objc private func restoreSettingsBackup(){
+        guard backupActionsAllowed else{return}
+        if !paused{togglePause()}
+        let panel=NSOpenPanel();panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
+        panel.title="Restore Settings Backup";panel.message="Choose a private .lotusbackup file. Race progress is not included."
+        panel.beginSheetModal(for:window){[weak self] result in
+            guard let self=self,result == .OK,let url=panel.url,!self.closing else{return}
+            do{
+                let data=try BackupEngine.read(url),incoming=try LotusSettingsBackup.load(data)
+                let confirm=NSAlert();confirm.messageText="Restore saved settings?"
+                confirm.informativeText="A verified backup of your current settings is created first. Display, audio and controller settings are restored; CPU and video timing changes apply on the next launch. The race stays paused."
+                confirm.addButton(withTitle:"Restore");confirm.addButton(withTitle:"Cancel")
+                confirm.beginSheetModal(for:self.window){[weak self] response in
+                    guard let self=self,response == .alertFirstButtonReturn,!self.closing else{return}
+                    do{
+                        _=try self.writeSettingsBackup()
+                        try incoming.restore(to:self.defaults)
+                        self.controllerProfiles=incoming.controllers;self.resetControllerRuntime();self.studioReturnGate.begin()
+                        self.applyConfiguration(incoming.configuration,persist:false)
+                        self.backupNotice("Settings restored","Previous settings saved in Backup Folder. Press Esc to resume or restart to apply CPU/timing changes.")
+                    }catch{self.backupNotice("Restore failed",error.localizedDescription)}
+                }
+            }catch{self.backupNotice("Backup rejected",error.localizedDescription)}
+        }
+    }
+    func applicationWillTerminate(_ notification:Notification){
+        guard ready,!smoke,!audioSmoke else{return}
+        do{_ = try writeSettingsBackup(onlyIfChanged:true)}
+        catch{fputs("Automatic settings backup failed: \(error.localizedDescription)\n",stderr)}
     }
     @objc private func showAbout(){
         let credits=NSAttributedString(string:"Ultimate Lotus 2 for Mac\nAmigaRecompKit • ARM64 / Metal / Paula\nActive engine: "+activeEngine.title+"\n\nRetrobyte / Ultimate MiSTer\nIndependent research port. Private local builds may include user-supplied game data. Source distribution includes none.\nMusashi compatibility remains available.\n\nSource: github.com/RetroShopPT/Lotus2Recomp",attributes:[.font:NSFont.monospacedSystemFont(ofSize:11,weight:.regular)])
@@ -870,6 +945,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
             #endif
             if args.contains("--quick-settings-test"){InterfaceQuickOverlay.selfTest();exit(0)}
+            if args.contains("--backup-test"){try LotusSettingsBackup.selfTest();exit(0)}
             if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();try LotusGameArchive.selfTest();LotusArchiveReaderWindow.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
             if args.contains("--input-test"){Controls.selfTest();AmigaControllerRuntime.selfTest();AmigaControllerMappingWindow.selfTest();exit(0)}
             if args.contains("--audio-test"){try HostPCMOutput.selfTest();exit(0)}

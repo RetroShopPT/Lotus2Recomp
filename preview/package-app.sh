@@ -34,5 +34,7 @@ if [ -n "$sparkle_dir" ]; then
     mkdir -p "$app/Contents/Frameworks"
     ditto "$sparkle_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 fi
+# Generate the offline user manual from the version-controlled PT-PT source.
+python3 "$src/../docs/manual/render_manual.py" "$src/../docs/manual/Manual-PT-PT.md" "$app/Contents/Resources/User-Manual-PT-PT.html"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"

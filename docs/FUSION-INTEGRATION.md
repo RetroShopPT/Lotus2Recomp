@@ -94,3 +94,11 @@ the same integration line, independently pinned and qualified. User-owned
 MiSTer mask path remains explicit (no persistent file picker or bundled
 assets); iPadOS, sustained adaptive quality/pacing, real 1P/2P, physical
 HID/audio and final single-app release gates remain pending.
+
+## Save & Backup Engine / Trainer Engine / Manual — 14 December 2026
+
+Integration candidate based on qualified D8/IE04 checkpoint `ff95c4ec7484f10896489046c70503e5941667ba`, isolated from a concurrently modified checkout. Canonical reusable modules are maintained in AmigaRecompKit (`a2cb72f4da61c8c4858178bea7489590da609f91`); the Lotus adapter consumes a pinned identical BackupEngine.swift source until the shared dependency is consolidated. The Save & Backup menu supports manual settings backups, validated restore with pre-restore recovery copy, local history and best-effort changed-settings backup on normal exit. No guest RAM save state, cloud sync, actual game trainer or profile addresses yet. The kit trainer transaction is tested only on synthetic guest RAM. Backups exclude ADFs, ROMs, imported media and unrelated preferences; SHA-256 is integrity, not authentication/encryption.
+
+The PT-PT user manual is canonical at `docs/manual/Manual-PT-PT.md`. Packaging generates an offline HTML resource and Help > User Manual (Português)… opens it locally in the default browser. Preserve the same manual in Git and each packaged app; update it in the same milestone as user-facing features. Manual and source must distinguish qualified functionality from roadmap items. No parallel distributed edition or Sparkle feed change.
+
+Full `preview-hybrid-check` passed twice on M1 Pro with expanded private AOT profile, including new backup roundtrip/integrity/size/schema/symlink/restore tests, D8 Metal, IE04 quick settings, controller mapping, offline audio and HID. Manual HTML generated and bundled; app ad hoc signature and absence of bundled ADF verified. Manual UI click/visual appearance, actual interactive restore, shutdown backup, physical controls and new race validation remain untested. Existing SDK warnings remain. No release published.
