@@ -46,3 +46,10 @@ core
 # AOT game-derived source must be generated locally, never published.
 native_generated.h
 native_test_generated.h
+
+# Official manual is English-only. Private translation inputs and output
+# must never be published through this source repository.
+/docs/manual/translations/
+/docs/manual/Manual-*.md
+!/docs/manual/Manual-EN.md
+/docs/manual/Manual-*.html

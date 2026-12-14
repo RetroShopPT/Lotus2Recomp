@@ -2,6 +2,19 @@ import Foundation
 
 /// Main-thread adapter between the native Lotus host and the shared IE06 coordinator.
 /// The actual preview remains responsible for pausing, applying settings and input safety.
+enum LotusStudioAction: CaseIterable {
+    case createBackup, restoreBackup, backupFolder, userManual
+    var feature: InterfaceFeature { self == .userManual ? .help : .saveBackup }
+    var title: String {
+        switch self {
+        case .createBackup: return "Create Settings Backup"
+        case .restoreBackup: return "Restore Settings Backup…"
+        case .backupFolder: return "Show Backup Folder…"
+        case .userManual: return "Open User Manual…"
+        }
+    }
+}
+
 struct LotusInterfaceSession {
     struct Overlay {
         let session: InterfaceSessionToken
@@ -15,17 +28,19 @@ struct LotusInterfaceSession {
     }
     private var host = InterfaceHostSession()
     private var sequence: UInt64 = 0
+    private var manualAvailable = false
+    private var backupAvailable = false
 
-    static func configuration(_ settings: LotusQuickSettings) throws -> InterfaceHostConfiguration {
+    static func configuration(_ settings: LotusQuickSettings, manualAvailable: Bool = false, backupAvailable: Bool = false) throws -> InterfaceHostConfiguration {
         let features: [InterfaceFeature: InterfaceFeatureStatus] = [
             .display: .init(.available, detail: "Existing Metal D9 renderer and host picture settings; advanced D7–D9 options apply at next launch."),
             .audio: .init(.available, detail: "Original Paula PCM and master volume/mute. Paula HD is not integrated in this build."),
             .controllers: .init(.experimental, detail: "Existing USB HID/GameController mapping and opt-in OSD navigation. Dev 7 analog driving is not wired to this guest."),
-            .saveBackup: .init(.unavailable, detail: "Save Studio is not merged into this D9 qualification build."),
+            .saveBackup: .init(backupAvailable ? .available : .unavailable, detail: backupAvailable ? "Settings backups and validated restore; no race progress. Use the private qualification folder." : "Settings backup actions are unavailable in this session."),
             .saveStates: .init(.unavailable, detail: "Complete game state capture and restore are not implemented."),
             .trainers: .init(.unavailable, detail: "No qualified game-specific trainer patches."),
             .gameLibrary: .init(.unavailable, detail: "Single-title host; Trilogy is a separate candidate."),
-            .help: .init(.unavailable, detail: "Offline multilingual manual reader is developed in a separate branch."),
+            .help: .init(manualAvailable ? .available : .unavailable, detail: manualAvailable ? "Validated offline manual catalogue; select an included language." : "No valid offline manual catalogue in this build."),
             .performance: .init(.readOnly, detail: "Entry snapshot from host counters, not a physical latency measurement.")
         ]
         let rows = settings.menu.initialRows.map { row in
@@ -35,9 +50,10 @@ struct LotusInterfaceSession {
     }
 
     mutating func start(configuration: AmigaGameConfiguration, video: AmigaVideoStandard,
-                        pictureNames: [String]) {
+                        pictureNames: [String], manualAvailable: Bool = false, backupAvailable: Bool = false) {
+        self.manualAvailable = manualAvailable; self.backupAvailable = backupAvailable
         let settings = LotusQuickSettings(configuration: configuration, activeVideo: video, pictureNames: pictureNames)
-        guard let config = try? Self.configuration(settings) else { close(); return }
+        guard let config = try? Self.configuration(settings, manualAvailable: manualAvailable, backupAvailable: backupAvailable) else { close(); return }
         _ = try? host.open(gameID: "ultimate-lotus-2", configuration: config)
         sequence = 0
     }
@@ -48,8 +64,20 @@ struct LotusInterfaceSession {
     }
 
     private mutating func synchronize(_ settings: LotusQuickSettings) -> Bool {
-        guard let token = host.token, let config = try? Self.configuration(settings) else { return false }
+        guard let token = host.token, let config = try? Self.configuration(settings, manualAvailable: manualAvailable, backupAvailable: backupAvailable) else { return false }
         return host.refresh(config, session: token)
+    }
+
+    /// Reconcile resource availability and preferences before rendering or dispatching a Studio action.
+    mutating func synchronize(configuration: AmigaGameConfiguration, video: AmigaVideoStandard,
+                              pictureNames: [String], manualAvailable: Bool, backupAvailable: Bool) -> Bool {
+        self.manualAvailable = manualAvailable; self.backupAvailable = backupAvailable
+        return synchronize(LotusQuickSettings(configuration: configuration, activeVideo: video, pictureNames: pictureNames))
+    }
+
+    func actionTicket(for action: LotusStudioAction) -> InterfaceActionTicket? { host.actionTicket(for: action.feature) }
+    func canOpen(_ action: LotusStudioAction, ticket: InterfaceActionTicket) -> Bool {
+        action.feature == ticket.feature && host.canOpen(ticket)
     }
 
     mutating func begin(configuration: AmigaGameConfiguration, video: AmigaVideoStandard,
@@ -83,7 +111,7 @@ struct LotusInterfaceSession {
     mutating func acknowledge(_ submission: Submission, actual: AmigaGameConfiguration,
                               video: AmigaVideoStandard, pictureNames: [String]) -> Bool {
         let settings = LotusQuickSettings(configuration: actual, activeVideo: video, pictureNames: pictureNames)
-        guard let readback = try? Self.configuration(settings) else {
+        guard let readback = try? Self.configuration(settings, manualAvailable: manualAvailable, backupAvailable: backupAvailable) else {
             close()
             return false
         }
@@ -141,10 +169,20 @@ struct LotusInterfaceSession {
         precondition(rows.count == 9)
         precondition(rows.first { $0.feature == .saveStates }?.status.access == .unavailable)
         precondition(rows.first { $0.feature == .performance }?.readings.first?.origin == .snapshot)
+        precondition(host.actionTicket(for: .createBackup) == nil && host.actionTicket(for: .userManual) == nil)
+        precondition(host.synchronize(configuration:current,video:.pal,pictureNames:names,manualAvailable:true,backupAvailable:true))
+        let backup=host.actionTicket(for:.createBackup)!
+        let help=host.actionTicket(for:.userManual)!
+        precondition(host.canOpen(.restoreBackup,ticket:backup) && host.canOpen(.userManual,ticket:help))
+        precondition(!host.canOpen(.userManual,ticket:backup))
+        precondition(host.synchronize(configuration:current,video:.pal,pictureNames:names,manualAvailable:false,backupAvailable:true))
+        precondition(!host.canOpen(.userManual,ticket:help) && !host.canOpen(.createBackup,ticket:backup))
+        let newBackup=host.actionTicket(for:.createBackup)!
+        precondition(host.canOpen(.createBackup,ticket:newBackup) && host.actionTicket(for:.userManual)==nil)
         let stale = host.begin(configuration: current, video: .pal, pictureNames: names)!
         host.close()
         host.start(configuration: current, video: .pal, pictureNames: names)
         precondition(host.prepare(stale, edited: stale.settings.menu, current: current) == nil)
-        print("PASS: real Lotus IE06 adapter — scoped F1 draft, stale callbacks, readback, preserved guest/input/D9 preferences and capability snapshot")
+        print("PASS: real Lotus IE07 adapter — scoped F1 draft, stale callbacks, readback, preserved guest/input/D9 preferences and capability snapshot and guarded Studio actions")
     }
 }

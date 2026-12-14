@@ -75,6 +75,12 @@ public struct InterfaceSessionToken: Equatable, Hashable {
 
 /// One submission per draft. Host must validate this immediately before applying,
 /// serialize its own side effects and acknowledge only after actual completion.
+public struct InterfaceActionTicket: Equatable {
+    public let feature: InterfaceFeature
+    public let session: InterfaceSessionToken
+    public let configurationRevision: UUID
+}
+
 public struct InterfaceSettingsIntent: Equatable {
     fileprivate let identity: UUID
     public let session: InterfaceSessionToken
@@ -169,6 +175,18 @@ public struct InterfaceHostSession {
     }
 
     /// Revalidate a rendered dashboard action just before dispatching it to the host.
+    /// Ticket for a native dashboard action. It is not permission to perform an operation
+    /// after a session or capability change; validate it on the owning host thread.
+    public func actionTicket(for feature: InterfaceFeature) -> InterfaceActionTicket? {
+        guard let session = token, let configurationRevision = revision,
+              canOpen(feature, session: session, configurationRevision: configurationRevision) else { return nil }
+        return InterfaceActionTicket(feature: feature, session: session, configurationRevision: configurationRevision)
+    }
+
+    public func canOpen(_ ticket: InterfaceActionTicket) -> Bool {
+        canOpen(ticket.feature, session: ticket.session, configurationRevision: ticket.configurationRevision)
+    }
+
     public func canOpen(_ feature: InterfaceFeature, session: InterfaceSessionToken,
                         configurationRevision: UUID) -> Bool {
         token == session && revision == configurationRevision &&

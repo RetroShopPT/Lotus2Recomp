@@ -757,3 +757,7 @@ game prompt, measuring 59.70 render FPS and 50.35 emulated fields/s,
 errors, PCM drops or rejected buffers. Audio output was muted in
 the automated test. Actual perceived CRT appearance, brightness
 and motion quality remain subject to user evaluation.
+
+## User manual
+
+[Official user manual (English)](docs/manual/Manual-EN.md). **Help > User Manual…** opens the built-in offline reader with language selection, chapter navigation, search and zoom. English is the only manual committed to GitHub. Private multilingual builds accept complete translations through `LOTUS_MANUAL_TRANSLATIONS_DIR`; translated source and rendered manuals are not committed. See [manual build policy](docs/manual/README.md). Update the manual and all private translations together with user-facing features.

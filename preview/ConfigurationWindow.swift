@@ -36,6 +36,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let buildVersion: String
     private let dashboardSnapshot: [String:[InterfaceReading]]
     private let featureSnapshot:[InterfaceFeatureRow]
+    private let featureTicket:((LotusStudioAction)->InterfaceActionTicket?)?
+    private let featureAction:((LotusStudioAction,InterfaceActionTicket)->Void)?
+    private var featureButtons:[ObjectIdentifier:(LotusStudioAction,InterfaceActionTicket)]=[:]
     private let checkUpdates: (() -> Void)?
     private let showAbout: (() -> Void)?
     private let themeDefaults: UserDefaults
@@ -73,12 +76,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     init(title:String,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,hybridAvailable:Bool,
          displayNames:[String],activeVideo:AmigaVideoStandard = .pal,changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,buildVersion:String="Research preview",
          checkUpdates:(()->Void)?=nil,showAbout:(()->Void)?=nil,themeDefaults:UserDefaults = .standard,
-         dashboardSnapshot:[String:[InterfaceReading]]=[:],featureSnapshot:[InterfaceFeatureRow]=[],studioSampler:(()->[AmigaControllerSample])?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,closed:@escaping()->Void) {
+         dashboardSnapshot:[String:[InterfaceReading]]=[:],featureSnapshot:[InterfaceFeatureRow]=[],featureTicket:((LotusStudioAction)->InterfaceActionTicket?)?=nil,featureAction:((LotusStudioAction,InterfaceActionTicket)->Void)?=nil,studioSampler:(()->[AmigaControllerSample])?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,closed:@escaping()->Void) {
         config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
         self.activeVideo=activeVideo;self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.configureControllers=configureControllers;self.closed=closed
         self.buildVersion=buildVersion;self.checkUpdates=checkUpdates;self.showAbout=showAbout
         self.captureFrames=captureFrames;self.recordCapture=recordCapture;self.eraseCapture=eraseCapture
-        self.studioSampler=studioSampler;self.dashboardSnapshot=dashboardSnapshot;self.featureSnapshot=featureSnapshot
+        self.studioSampler=studioSampler;self.dashboardSnapshot=dashboardSnapshot;self.featureSnapshot=featureSnapshot;self.featureTicket=featureTicket;self.featureAction=featureAction
         let profile=LotusInterfaceProfile.make(hybridAvailable:hybridAvailable)
         self.interfaceProfile=profile;self.navigation=InterfaceNavigation(profile)
         self.themeDefaults=themeDefaults;self.studioTheme=InterfaceTheme.load(themeDefaults,fallback:profile.initialTheme)
@@ -545,7 +548,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             }
         }
         if !featureSnapshot.isEmpty {
-            note("IE06 / HOST CAPABILITIES — ENTRY SNAPSHOT")
+            note("IE07 / HOST CAPABILITIES — ENTRY SNAPSHOT")
             for feature in featureSnapshot {
                 let heading=NSTextField(labelWithString:feature.feature.title+"  /  "+feature.status.access.rawValue)
                 heading.font=NSFont.systemFont(ofSize:13,weight:.semibold);heading.textColor=studioTheme.accent
@@ -557,13 +560,23 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                     let label=text(line);card.addArrangedSubview(label)
                     label.widthAnchor.constraint(equalTo:card.widthAnchor,constant:-18).isActive=true
                 }
+                for action in LotusStudioAction.allCases where action.feature == feature.feature {
+                    guard let ticket=featureTicket?(action),featureAction != nil else{continue}
+                    let button=NSButton(title:action.title,target:self,action:#selector(openHostFeature(_:)))
+                    featureButtons[ObjectIdentifier(button)]=(action,ticket);card.addArrangedSubview(button)
+                }
             }
         }
         note("Ultimate Lotus 2 • Interface Studio\nRetrobyte / Ultimate MiSTer\nIndependent research port. Original game assets are not included in the source distribution.")
         let b=NSButton(title:"Credits and About…",target:self,action:#selector(openAbout));b.isEnabled=showAbout != nil
         row("About",b)
     }
+    @objc private func openHostFeature(_ button:NSButton){
+        guard let (action,ticket)=featureButtons[ObjectIdentifier(button)] else{return}
+        featureAction?(action,ticket)
+    }
     private func render(){
+        featureButtons.removeAll()
         controlIndex=nil;clearStudioHighlight();showcase?.pause();showcase=nil
         engineInfo=nil;videoInfo=nil;maskButtons.removeAll();maskInfo=nil;sliderReadouts.removeAll()
         for v in contents.arrangedSubviews {contents.removeArrangedSubview(v);v.removeFromSuperview()}
@@ -790,13 +803,15 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         defer{testDefaults.removePersistentDomain(forName:suite)}
         let names=["Pixel Perfect","NeoGeo Scanlines","Classic Monitor","NeoGeo CRT"]
         var testHost=LotusInterfaceSession()
-        testHost.start(configuration:state,video:.pal,pictureNames:names)
+        testHost.start(configuration:state,video:.pal,pictureNames:names,manualAvailable:true,backupAvailable:true)
         let features=testHost.dashboard(configuration:state,video:.pal,pictureNames:names,
             metrics:[.init(.performance,"Render errors",0,unit:"count")],now:1)
+        var studioAction:LotusStudioAction?
         let panel=AmigaConfigurationWindow(title:"Test",configuration:state,activeEngine:.hybrid,
             hybridAvailable:true,displayNames:names,
             changed:{state=$0;updates+=1},fullscreen:{full+=1},buildVersion:"Test",themeDefaults:testDefaults,
-            featureSnapshot:features,closed:{closes+=1})
+            featureSnapshot:features,featureTicket:{testHost.actionTicket(for:$0)},
+            featureAction:{action,ticket in precondition(testHost.canOpen(action,ticket:ticket));studioAction=action},closed:{closes+=1})
         func controls(_ root:NSView)->[NSControl]{
             (root as? NSControl).map{[$0]} ?? root.subviews.flatMap{controls($0)}
         }
@@ -829,7 +844,11 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(features.count==9 && labels.contains("Game save states  /  Unavailable"))
         precondition(labels.contains("Performance  /  Read only"))
         precondition(labels.contains(where:{$0.contains("Render errors: 0.0 count")}))
-        print("PASS: native IE06 Dashboard all nine host capabilities, unavailable operations, real entry reading")
+        let featureControls=controls(panel.contents).compactMap{$0 as? NSButton}.filter{$0.action==#selector(openHostFeature(_:))}
+        precondition(Set(featureControls.map(\.title)) == Set(LotusStudioAction.allCases.map(\.title)))
+        let help=featureControls.first{$0.title==LotusStudioAction.userManual.title}!
+        precondition(NSApp.sendAction(help.action!,to:help.target,from:help) && studioAction == .userManual)
+        print("PASS: native IE07 Dashboard nine capabilities, guarded backup/manual actions and entry measurement")
         let dashboardLinks=controls(panel.contents).compactMap{$0 as? NSButton}.filter{$0.action==#selector(navigate(_:))}
         precondition(dashboardLinks.map(\.tag)==[0,4,1,3,1,5])
         precondition(NSApp.sendAction(dashboardLinks[0].action!,to:dashboardLinks[0].target,from:dashboardLinks[0]) && panel.page==0 && updates==0)
@@ -939,5 +958,5 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     func windowDidResignKey(_ notification:Notification){studioInput.reset()}
     func windowDidBecomeKey(_ notification:Notification){studioInput.reset()}
-    func windowWillClose(_ notification:Notification){inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
+    func windowWillClose(_ notification:Notification){featureButtons.removeAll();inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
 }

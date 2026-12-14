@@ -34,5 +34,15 @@ if [ -n "$sparkle_dir" ]; then
     mkdir -p "$app/Contents/Frameworks"
     ditto "$sparkle_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 fi
+# English is the public source; complete translations are optional private input.
+manual_source="$src/../docs/manual/Manual-EN.md"
+manual_output="$app/Contents/Resources/Manuals"
+if [ -n "${LOTUS_MANUAL_TRANSLATIONS_DIR:-}" ]; then
+    PYTHONDONTWRITEBYTECODE=1 python3 "$src/../docs/manual/build_manuals.py" "$manual_source" "$manual_output" --translations "$LOTUS_MANUAL_TRANSLATIONS_DIR"
+else
+    PYTHONDONTWRITEBYTECODE=1 python3 "$src/../docs/manual/build_manuals.py" "$manual_source" "$manual_output"
+fi
+# Remove only the obsolete generated resource, never the source manual.
+rm -f "$app/Contents/Resources/User-Manual-PT-PT.html"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"

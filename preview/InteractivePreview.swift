@@ -53,9 +53,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.interface-ie06.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.interface-ie07.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.27 Hybrid — IE06 Qualification"
+    static let version="0.27 Hybrid — IE07 Qualification"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -88,6 +88,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var gameOnly=false,fullscreenTestFinishing=false
     private var configuration:AmigaGameConfiguration
     private var configurationPanel:AmigaConfigurationWindow?
+    private var manualViewer:LotusManualWindow?
     private var quickOverlay:InterfaceQuickOverlay?
     private var quickSession:InterfaceOverlaySession?
     private var interfaceHost=LotusInterfaceSession()
@@ -243,6 +244,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let item=NSMenuItem(title:"Interface Studio…",action:#selector(showConfiguration),keyEquivalent:",")
         item.target=self;menu.addItem(item)
         menu.addItem(.separator());menu.addItem(withTitle:"Quit Ultimate Lotus 2",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        let backupItem=NSMenuItem();main.addItem(backupItem);let backup=NSMenu(title:"Save & Backup");backupItem.submenu=backup
+        let save=NSMenuItem(title:"Create Settings Backup",action:#selector(createSettingsBackup),keyEquivalent:"")
+        save.target=self;backup.addItem(save)
+        let restore=NSMenuItem(title:"Restore Settings Backup…",action:#selector(restoreSettingsBackup),keyEquivalent:"")
+        restore.target=self;backup.addItem(restore)
+        let history=NSMenuItem(title:"Show Backup Folder…",action:#selector(showBackupFolder),keyEquivalent:"")
+        history.target=self;backup.addItem(history)
+        backup.addItem(.separator());let unavailable=NSMenuItem(title:"Race Save States — not available yet",action:nil,keyEquivalent:"");unavailable.isEnabled=false;backup.addItem(unavailable)
         let viewItem=NSMenuItem();main.addItem(viewItem);let view=NSMenu(title:"View");viewItem.submenu=view
         let full=NSMenuItem(title:"Toggle Full Screen",action:#selector(toggleFullScreen),keyEquivalent:"f")
         full.keyEquivalentModifierMask=[.command,.control];full.target=self;view.addItem(full)
@@ -250,7 +259,82 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         quick.keyEquivalentModifierMask=[.command,.control];quick.target=self;view.addItem(quick)
         let fps=NSMenuItem(title:"Show FPS Counter",action:#selector(toggleFPSCounter),keyEquivalent:"")
         fps.target=self;fps.state=configuration.fpsVisible ? .on:.off;view.addItem(fps);fpsMenu=fps
-        NSApp.mainMenu=main
+        let helpItem=NSMenuItem();main.addItem(helpItem);let help=NSMenu(title:"Help");helpItem.submenu=help
+        let manual=NSMenuItem(title:"User Manual…",action:#selector(openUserManual),keyEquivalent:"")
+        manual.target=self;help.addItem(manual)
+        NSApp.mainMenu=main;NSApp.helpMenu=help
+    }
+    @objc private func openUserManual(){
+        guard !closing,window != nil else{return}
+        if let viewer=manualViewer{viewer.showReader();return}
+        guard window.attachedSheet==nil,configurationPanel==nil,quickOverlay==nil,mappingPanel==nil else{return}
+        do{
+            let catalogue=try LotusManualCatalogue.load()
+            if ready && !paused{togglePause()}
+            let viewer=LotusManualWindow(catalogue:catalogue,defaults:defaults){[weak self] in
+                guard let self=self else{return}
+                self.manualViewer=nil;self.game?.pressed.removeAll();self.resetControllerRuntime();self.studioReturnGate.begin()
+                if !self.closing{self.window?.makeKeyAndOrderFront(nil);self.window?.makeFirstResponder(self.game)}
+            }
+            manualViewer=viewer;viewer.showReader()
+        }catch{backupNotice("Manual unavailable",error.localizedDescription)}
+    }
+    private var backupActionsAllowed:Bool {
+        ready && !closing && !smoke && !audioSmoke && !gameOnly && manualViewer==nil && quickOverlay==nil && configurationPanel==nil && mappingPanel==nil && window.attachedSheet==nil
+    }
+    private func backupNotice(_ title:String,_ message:String){
+        let a=NSAlert();a.messageText=title;a.informativeText=message;a.addButton(withTitle:"OK");a.beginSheetModal(for:window)
+    }
+    private func settingsArchive()throws->Data {
+        try LotusSettingsBackup.capture(configuration:configuration,controllers:controllerProfiles,defaults:defaults).archive(build:PreviewBuild.version)
+    }
+    @discardableResult private func writeSettingsBackup(onlyIfChanged:Bool=false)throws->URL? {
+        let data=try settingsArchive(),folder=LotusSettingsBackup.folder
+        let digest=try BackupEngine.inspect(data,game:LotusSettingsBackup.gameID).sha256
+        if onlyIfChanged,BackupEngine.latestDigest(folder:folder,game:LotusSettingsBackup.gameID)==digest{return nil}
+        return try BackupEngine.save(data,game:LotusSettingsBackup.gameID,folder:folder)
+    }
+    @objc private func createSettingsBackup(){
+        guard backupActionsAllowed else{return}
+        if !paused{togglePause()}
+        do{let u=try writeSettingsBackup();backupNotice("Settings backup created",u?.lastPathComponent ?? "Settings unchanged.")}
+        catch{backupNotice("Backup failed",error.localizedDescription)}
+    }
+    @objc private func showBackupFolder(){
+        guard backupActionsAllowed else{return}
+        if !paused{togglePause()}
+        do{try FileManager.default.createDirectory(at:LotusSettingsBackup.folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700]);NSWorkspace.shared.open(LotusSettingsBackup.folder)}
+        catch{backupNotice("Backup folder unavailable",error.localizedDescription)}
+    }
+    @objc private func restoreSettingsBackup(){
+        guard backupActionsAllowed else{return}
+        if !paused{togglePause()}
+        let panel=NSOpenPanel();panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
+        panel.title="Restore Settings Backup";panel.message="Choose a private .lotusbackup file. Race progress is not included."
+        panel.beginSheetModal(for:window){[weak self] result in
+            guard let self=self,result == .OK,let url=panel.url,!self.closing else{return}
+            do{
+                let data=try BackupEngine.read(url),incoming=try LotusSettingsBackup.load(data)
+                let confirm=NSAlert();confirm.messageText="Restore saved settings?"
+                confirm.informativeText="A verified backup of your current settings is created first. Display, audio and controller settings are restored; CPU and video timing changes apply on the next launch. The race stays paused."
+                confirm.addButton(withTitle:"Restore");confirm.addButton(withTitle:"Cancel")
+                confirm.beginSheetModal(for:self.window){[weak self] response in
+                    guard let self=self,response == .alertFirstButtonReturn,!self.closing else{return}
+                    do{
+                        _=try self.writeSettingsBackup()
+                        try incoming.restore(to:self.defaults)
+                        self.controllerProfiles=incoming.controllers;self.resetControllerRuntime();self.studioReturnGate.begin()
+                        self.applyConfiguration(incoming.configuration,persist:false)
+                        self.backupNotice("Settings restored","Previous settings saved in Backup Folder. Press Esc to resume or restart to apply CPU/timing changes.")
+                    }catch{self.backupNotice("Restore failed",error.localizedDescription)}
+                }
+            }catch{self.backupNotice("Backup rejected",error.localizedDescription)}
+        }
+    }
+    func applicationWillTerminate(_ notification:Notification){
+        guard ready,!smoke,!audioSmoke else{return}
+        do{_ = try writeSettingsBackup(onlyIfChanged:true)}
+        catch{fputs("Automatic settings backup failed: \(error.localizedDescription)\n",stderr)}
     }
     @objc private func showAbout(){
         let credits=NSAttributedString(string:"Ultimate Lotus 2 for Mac\nAmigaRecompKit • ARM64 / Metal / Paula\nActive engine: "+activeEngine.title+"\n\nRetrobyte / Ultimate MiSTer\nIndependent research port. Private local builds may include user-supplied game data. Source distribution includes none.\nMusashi compatibility remains available.\n\nSource: github.com/RetroShopPT/Lotus2Recomp",attributes:[.font:NSFont.monospacedSystemFont(ofSize:11,weight:.regular)])
@@ -385,14 +469,38 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             "chipset":[.init("Guest fields",String(status.frame),.snapshot),.init("Blitter operations",String(status.blits),.snapshot)]
         ]
     }
+    private func synchronizeInterfaceSupport()->Bool {
+        interfaceHost.synchronize(configuration:configuration,video:activeVideo,pictureNames:CRTMode.allCases.map{$0.name},
+            manualAvailable:(try? LotusManualCatalogue.load()) != nil,backupAvailable:!smoke && !audioSmoke)
+    }
+    private func studioFeatureTicket(_ action:LotusStudioAction)->InterfaceActionTicket? {
+        guard ready,!closing,synchronizeInterfaceSupport() else{return nil}
+        return interfaceHost.actionTicket(for:action)
+    }
+    private func openStudioFeature(_ action:LotusStudioAction,ticket:InterfaceActionTicket){
+        guard ready,!closing,paused,!gameOnly,configurationPanel != nil,mappingPanel==nil,
+              quickOverlay==nil,manualViewer==nil,window.attachedSheet==nil,
+              synchronizeInterfaceSupport(),interfaceHost.canOpen(action,ticket:ticket) else{return}
+        // Closing Studio must not resume gameplay while transitioning to another modal tool.
+        resumeAfterConfiguration=false
+        configurationPanel?.close()
+        guard configurationPanel==nil,!closing else{return}
+        switch action {
+        case .createBackup:createSettingsBackup()
+        case .restoreBackup:restoreSettingsBackup()
+        case .backupFolder:showBackupFolder()
+        case .userManual:openUserManual()
+        }
+    }
     @objc private func showConfiguration(){
-        guard ready,!closing,!gameOnly,quickOverlay==nil else{return}
+        guard ready,!closing,!gameOnly,manualViewer==nil,quickOverlay==nil,window.attachedSheet==nil else{return}
         if let panel=configurationPanel {panel.window?.makeKeyAndOrderFront(nil);return}
         let dashboardSnapshot=interfaceDashboardSnapshot()
         // Existing counters only; keep the old detailed entry snapshot and add scoped capability rows.
         var metrics:[InterfaceMetric]=[.init(.performance,"Render errors",Double(renderErrors),unit:"count"),
                                       .init(.performance,"Guest fields",Double(status.frame),unit:"count")]
         if let audio=audio { metrics.append(.init(.audio,"Queued PCM frames",Double(audio.budget.pending),unit:"frames")) }
+        _=synchronizeInterfaceSupport()
         let featureSnapshot=interfaceHost.dashboard(configuration:configuration,video:activeVideo,
             pictureNames:CRTMode.allCases.map{$0.name},metrics:metrics,now:ProcessInfo.processInfo.systemUptime)
 
@@ -408,6 +516,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             checkUpdates:PreviewBuild.hybridAvailable && PreviewBuild.updatesAllowed ? {[weak self] in self?.checkForUpdates()} : nil,
             showAbout:{[weak self] in self?.showAbout()},themeDefaults:defaults,
             dashboardSnapshot:dashboardSnapshot,featureSnapshot:featureSnapshot,
+            featureTicket:{[weak self] action in self?.studioFeatureTicket(action)},
+            featureAction:{[weak self] action,ticket in self?.openStudioFeature(action,ticket:ticket)},
             studioSampler:{[weak self] in self?.controllerSamples() ?? []},
             captureFrames:attractCapture.frames,recordCapture:{[weak self] in
                 guard let self=self,self.ready,self.paused,!self.closing,!self.smoke,!self.audioSmoke else{return false}
@@ -424,7 +534,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     @objc private func toggleQuickSettings(){
         if quickOverlay != nil{closeQuickSettings();return}
-        guard ready,!closing,configurationPanel==nil,mappingPanel==nil,status.fault==0,
+        guard ready,!closing,manualViewer==nil,configurationPanel==nil,mappingPanel==nil,status.fault==0,
               !smoke,!audioSmoke,window.isKeyWindow,window.attachedSheet==nil,let root=window.contentView else{return}
         guard let ticket=interfaceHost.begin(configuration:configuration,video:activeVideo,
             pictureNames:CRTMode.allCases.map{$0.name}) else{return}
@@ -468,8 +578,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if resume && paused{togglePause()}
         if !closing{window.makeFirstResponder(game)}
     }
-    @objc private func pauseButton(){if ready && configurationPanel==nil && quickOverlay==nil {togglePause()}}
+    @objc private func pauseButton(){if ready && manualViewer==nil && configurationPanel==nil && quickOverlay==nil {togglePause()}}
     @objc private func toggleFullScreen(){
+        guard manualViewer==nil else{return}
         closeQuickSettings();configurationPanel?.close()
         window.toggleFullScreen(nil)
     }
@@ -550,7 +661,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     } catch {self.audioError=String(describing:error);if self.audioSmoke {print("AUDIO_INIT_FAIL \(error)");exit(5)}}
                 }
                 self.interfaceHost.start(configuration:self.configuration,video:self.activeVideo,
-                    pictureNames:CRTMode.allCases.map{$0.name})
+                    pictureNames:CRTMode.allCases.map{$0.name},manualAvailable:(try? LotusManualCatalogue.load()) != nil,
+                    backupAvailable:!self.smoke && !self.audioSmoke)
                 self.ready=true
                 if self.startFullscreen {self.toggleFullScreen()}
                 self.timer=Timer.scheduledTimer(withTimeInterval:0.002,repeats:true){[weak self] _ in self?.tick()}
@@ -633,7 +745,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     private func tick() {
         attractCapture.expire(now:ProcessInfo.processInfo.systemUptime)
-        guard ready,!closing,!paused,!busy,quickOverlay==nil else{return}
+        guard ready,!closing,!paused,!busy,manualViewer==nil,quickOverlay==nil else{return}
         if let a=audio,!a.running {
             a.shutdown();audio=nil;audioError="Dispositivo de áudio interrompido"
             if audioSmoke {exit(5)}
@@ -865,7 +977,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
     func windowDidChangeScreen(_ notification:Notification){d8ForcedSDR=false;if game != nil{updatePresentationRate()}}
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}
-    func windowWillClose(_ notification:Notification) {closing=true;closeQuickSettings(allowResume:false);interfaceHost.close();mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
+    func windowWillClose(_ notification:Notification) {closing=true;manualViewer?.close();closeQuickSettings(allowResume:false);interfaceHost.close();mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }
 @main struct PreviewMain {
@@ -893,6 +1005,18 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
             #endif
             if args.contains("--quick-settings-test"){InterfaceQuickOverlay.selfTest();LotusInterfaceSession.selfTest();exit(0)}
+            if args.contains("--manual-reader-test"){
+                let catalogue=try LotusManualCatalogue.load()
+                let testDefaults=UserDefaults(suiteName:"UltimateLotus2.ManualTest."+UUID().uuidString)!
+                let app=NSApplication.shared;app.setActivationPolicy(.accessory)
+                let viewer=LotusManualWindow(catalogue:catalogue,defaults:testDefaults,closed:{})
+                viewer.showWindow(nil)
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.5){viewer.testAllLanguages{ok in fflush(stdout);exit(ok ? 0:11)}}
+                DispatchQueue.main.asyncAfter(deadline:.now()+90){print("Manual reader test timed out");fflush(stdout);exit(12)}
+                withExtendedLifetime(viewer){app.run()}
+                exit(0)
+            }
+            if args.contains("--backup-test"){try LotusSettingsBackup.selfTest();exit(0)}
             if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();try LotusGameArchive.selfTest();LotusArchiveReaderWindow.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
             if args.contains("--input-test"){Controls.selfTest();AmigaControllerRuntime.selfTest();AmigaControllerMappingWindow.selfTest();exit(0)}
             if args.contains("--audio-test"){try HostPCMOutput.selfTest();exit(0)}
