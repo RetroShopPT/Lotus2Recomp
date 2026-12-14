@@ -1,10 +1,30 @@
 import AppKit
+import SwiftUI
 
 final class CollectionWindow: NSWindowController {
     private let workerQueue = DispatchQueue(label: "com.retroshoppt.trilogy.reference-worker")
     private let runtime: CollectionSupervisor
     private let manual: ManualWindowController
     private let selection = NSPopUpButton()
+    private let visualDefaults:UserDefaults
+    private let visualStore:InterfaceGameVisualStore
+    private let languageSelector=NSPopUpButton()
+    private let browse=NSButton(title:"Browse Games",target:nil,action:nil)
+    private let visualLibrary=NSButton(title:"Visual Library…",target:nil,action:nil)
+    private var catalogSheet:NSWindow?
+    private let presentationSelector=NSPopUpButton()
+    private let visualStudio=NSButton(title:"Visual Studio…",target:nil,action:nil)
+    private var activeGameID:String?
+    private var visualSheet:NSWindow?
+    private var invalidateEditor:(()->Void)?
+    private var visualEditScope:UUID?
+    private var collectionPresentation:InterfacePresentation {
+        let mode=InterfacePresentationMode(rawValue:visualDefaults.string(forKey:"InterfaceEngine.Presentation.v1") ?? "") ?? .standard
+        return .init(mode:mode,animations:false)
+    }
+    private var collectionLanguage:InterfaceLanguage {
+        InterfaceLanguage.resolve([visualDefaults.string(forKey:"InterfaceEngine.Language.v1") ?? "en"])
+    }
     private let information = NSTextField(wrappingLabelWithString: "")
     private let status = NSTextField(wrappingLabelWithString: "")
     private let sourceLabel = NSTextField(labelWithString: "No local reference selected")
@@ -37,22 +57,23 @@ final class CollectionWindow: NSWindowController {
         cancellation.lock(); defer { cancellation.unlock() }; return quitting
     }
 
-    init(library: ManualLibrary, worker: URL) {
+    init(library: ManualLibrary, worker: URL, defaults:UserDefaults = .standard) {
+        self.visualDefaults=defaults;self.visualStore=InterfaceGameVisualStore(defaults:defaults)
         runtime = CollectionSupervisor { try PipeGuestWorker(executable: worker, resource: $0) }
-        manual = ManualWindowController(library: library)
+        manual = ManualWindowController(library: library,defaults:defaults)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 760),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         super.init(window: window)
         window.title = "Ultimate Lotus Trilogy — Development"
-        window.minSize = NSSize(width: 720, height: 600)
+        window.minSize = NSSize(width: 850, height: 680)
         window.center()
         let root = NSView()
         window.contentView = root
         let headline = NSTextField(labelWithString: "ULTIMATE LOTUS TRILOGY")
         headline.font = .systemFont(ofSize: 29, weight: .heavy)
         headline.textColor = .systemTeal
-        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   COLLECTION LAB   /   MG-03B")
+        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   MG-03B   /   D12   /   IE14")
         tagline.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         tagline.textColor = .secondaryLabelColor
         for g in CatalogGame.entries { selection.addItem(withTitle: "\(g.year) — \(g.title)") }
@@ -60,6 +81,19 @@ final class CollectionWindow: NSWindowController {
         selection.action = #selector(selectTitle)
         selection.selectItem(at: 1)
         selection.setAccessibilityLabel("Select game")
+        languageSelector.addItems(withTitles:InterfaceLanguage.allCases.map(\.nativeName))
+        languageSelector.selectItem(at:InterfaceLanguage.allCases.firstIndex(of:collectionLanguage) ?? 0)
+        languageSelector.target=self;languageSelector.action=#selector(changeLanguage)
+        languageSelector.setAccessibilityLabel("Shared interface language")
+        browse.target=self;browse.action=#selector(openCatalog)
+        visualLibrary.target=self;visualLibrary.action=#selector(openVisualLibrary)
+        presentationSelector.addItems(withTitles:["Standard","Big Picture"])
+        presentationSelector.selectItem(at:collectionPresentation.mode == .bigPicture ? 1:0)
+        presentationSelector.target=self;presentationSelector.action=#selector(changePresentation)
+        visualStudio.target=self;visualStudio.action=#selector(openVisualStudio)
+        let tools=NSStackView(views:[languageSelector,presentationSelector,browse,visualLibrary,visualStudio])
+        tools.orientation = .horizontal;tools.spacing=8
+
         information.font = .systemFont(ofSize: 14, weight: .medium)
         sourceLabel.lineBreakMode = .byTruncatingMiddle
         sourceLabel.textColor = .secondaryLabelColor
@@ -85,7 +119,7 @@ final class CollectionWindow: NSWindowController {
         let warning = NSTextField(wrappingLabelWithString: "EXPERIMENTAL PAL PREVIEW — P1 arrows + Space | P2 WASD + F (physical key positions). No sound output or physical gamepads.")
         warning.font = .systemFont(ofSize: 12, weight: .medium)
         warning.textColor = .secondaryLabelColor
-        let stack = NSStackView(views: [headline, tagline, selection, information, sourceLabel,
+        let stack = NSStackView(views: [headline, tagline, selection, tools, information, sourceLabel,
                                         first, screen, second, status, warning])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -143,20 +177,28 @@ final class CollectionWindow: NSWindowController {
 
     private func refresh() {
         if isQuitting() {
-            [choose, start, advance, probe, stopButton, liveButton].forEach { $0.isEnabled = false }
-            selection.isEnabled = false
+            [choose, start, advance, probe, stopButton, liveButton, browse, visualLibrary, visualStudio, presentationSelector].forEach { $0.isEnabled = false }
+            selection.isEnabled = false;languageSelector.isEnabled=false
             return
         }
         let eligible = selectedGame.spec != nil
-        let quiet = !busy && !liveGate.running && !liveGate.inFlight
-        selection.isEnabled = quiet
+        let quiet = !busy && !liveGate.running && !liveGate.inFlight && catalogSheet==nil && visualSheet==nil
+        let toolsAllowed=quiet && !active && !blocked && !displayFault
+        browse.isEnabled=toolsAllowed;visualLibrary.isEnabled=toolsAllowed
+        languageSelector.isEnabled=toolsAllowed;presentationSelector.isEnabled=toolsAllowed
+        browse.title=InterfaceText.gameLibrary.text(collectionLanguage)
+        visualLibrary.title=InterfaceText.profiles.text(collectionLanguage)+"…"
+        visualStudio.title=InterfaceText.visualStudio.text(collectionLanguage)+"…"
+        visualStudio.isEnabled=quiet && active && !blocked && !displayFault && screen.metalActive &&
+            activeGameID=="lotus2" && selectedGame.id==activeGameID
+        selection.isEnabled = quiet && catalogSheet==nil
         choose.isEnabled = eligible && quiet
         start.isEnabled = eligible && reference != nil && quiet && !blocked && !displayFault
         stopButton.isEnabled = quiet && (active || blocked)
         advance.isEnabled = active && quiet && !blocked
         probe.isEnabled = active && quiet && !blocked && currentField == 0
         liveButton.title = liveGate.running ? "Pause Live Preview" : "Run Live Preview"
-        liveButton.isEnabled = active && !blocked && !busy && (liveGate.running || !liveGate.inFlight)
+        liveButton.isEnabled = active && !blocked && !busy && visualSheet==nil && catalogSheet==nil && (liveGate.running || !liveGate.inFlight)
     }
 
     @objc private func selectTitle() {
@@ -164,6 +206,153 @@ final class CollectionWindow: NSWindowController {
         sourceLabel.stringValue = reference.map { "Selected Lotus II resource: " + $0.lastPathComponent }
             ?? "No local reference selected"
         refresh()
+    }
+
+    @objc private func changeLanguage(){
+        guard !busy,!active,!blocked,!displayFault,catalogSheet==nil,
+              InterfaceLanguage.allCases.indices.contains(languageSelector.indexOfSelectedItem) else{return}
+        visualDefaults.set(InterfaceLanguage.allCases[languageSelector.indexOfSelectedItem].rawValue,forKey:"InterfaceEngine.Language.v1")
+        refresh()
+    }
+
+    @objc private func changePresentation(){
+        guard !busy,!active,!blocked,!displayFault,catalogSheet==nil else{return}
+        let mode:InterfacePresentationMode=presentationSelector.indexOfSelectedItem==1 ? .bigPicture:.standard
+        visualDefaults.set(mode.rawValue,forKey:"InterfaceEngine.Presentation.v1")
+        refresh()
+    }
+
+    @MainActor @objc private func openCatalog(){
+        guard #available(macOS 12.0,*),!busy,!active,!blocked,!displayFault,!isQuitting(),let parent=window,parent.attachedSheet==nil,
+              catalogSheet==nil,let model=CollectionMenuModel(selected:selectedGame.id,language:collectionLanguage,presentation:collectionPresentation,read:{[weak self] in
+                guard let self=self,!self.busy,!self.active,!self.blocked,!self.isQuitting() else{return nil}
+                return self.selectedGame.id
+              }) else{return}
+        let large=collectionPresentation.mode == .bigPicture
+        let sheet=CollectionMenuWindow(contentRect:NSRect(x:0,y:0,width:large ? 1040:780,height:large ? 650:500),styleMask:[.titled,.resizable],backing:.buffered,defer:false)
+        sheet.title=InterfaceText.gameLibrary.text(collectionLanguage)
+        sheet.isReleasedWhenClosed=false;sheet.contentMinSize=NSSize(width:600,height:400)
+        let complete:()->Void={[weak parent,weak sheet] in
+            guard let parent=parent,let sheet=sheet,parent.attachedSheet===sheet else{return}
+            parent.endSheet(sheet,returnCode:.OK)
+        }
+        sheet.route={model.command($0,complete:complete)}
+        sheet.contentViewController=NSHostingController(rootView:CollectionMenuSheet(model:model,complete:complete))
+        catalogSheet=sheet;refresh()
+        parent.beginSheet(sheet){[weak self,weak sheet] _ in
+            let id=model.finish()
+            sheet?.route=nil;sheet?.orderOut(nil)
+            guard let self=self else{return}
+            self.catalogSheet=nil
+            if !self.busy,!self.active,!self.blocked,!self.isQuitting(),let id=id,
+               let index=CatalogGame.entries.firstIndex(where:{$0.id==id}) {
+                self.selection.selectItem(at:index);self.selectTitle()
+            }else{self.refresh()}
+        }
+    }
+
+    private func visualBoundary(_ scope:UUID,_ generation:UInt64)->CollectionVisualSelection?{
+        guard visualEditScope==scope,activeGeneration==generation,active,activeGameID=="lotus2",
+              selectedGame.id=="lotus2",!isQuitting(),!blocked,!displayFault,
+              !liveGate.running,!liveGate.inFlight,screen.drained else{return nil}
+        return screen.visualSelection
+    }
+
+    @MainActor @objc private func openVisualStudio(){
+        guard #available(macOS 12.0,*),visualStudio.isEnabled,let parent=window,parent.attachedSheet==nil,
+              let generation=activeGeneration else{return}
+        let scope=UUID();visualEditScope=scope
+        keyboard.neutralize()
+        begin("Draining Metal before visual editing…")
+        screen.drain{[weak self,weak parent] ok in
+            guard let self=self,let parent=parent,self.visualEditScope==scope else{return}
+            guard ok else{
+                self.visualEditScope=nil;self.displayFault=true
+                self.finish("GPU drain incomplete; retry Stop Session.",phase:.blocked,generation:nil);return
+            }
+            guard !self.isQuitting(),self.visualBoundary(scope,generation) != nil else{
+                self.visualEditScope=nil
+                if !self.isQuitting(){
+                    if self.screen.beginSession(restoreLast:true){self.displayGeneration=self.screen.generation;self.finish("Visual Studio unavailable.",phase:.active,generation:generation)}
+                    else{self.displayFault=true;self.finish("Display could not reopen.",phase:.blocked,generation:nil)}
+                }
+                return
+            }
+            let model=CollectionVisualEditor(store:self.visualStore,language:self.collectionLanguage,presentation:self.collectionPresentation,
+                read:{[weak self] in self?.visualBoundary(scope,generation)},
+                commit:{[weak self] expected,proposed in
+                    guard let self=self,self.visualBoundary(scope,generation)==expected,self.screen.applyVisual(proposed) else{return nil}
+                    return self.screen.visualSelection
+                })
+            let large=self.collectionPresentation.mode == .bigPicture
+            let sheet=CollectionMenuWindow(contentRect:NSRect(x:0,y:0,width:large ? 1040:820,height:large ? 720:600),styleMask:[.titled,.resizable],backing:.buffered,defer:false)
+            sheet.title=InterfaceText.visualStudio.text(self.collectionLanguage);sheet.isReleasedWhenClosed=false
+            sheet.contentMinSize=NSSize(width:640,height:500)
+            let done:()->Void={[weak parent,weak sheet] in
+                guard let parent=parent,let sheet=sheet,parent.attachedSheet===sheet else{return}
+                parent.endSheet(sheet,returnCode:.OK)
+            }
+            let search:(String)->String?={current in
+                let alert=NSAlert();alert.messageText=InterfaceText.search.text(model.language)
+                let input=NSTextField(string:current);input.frame=NSRect(x:0,y:0,width:300,height:24);alert.accessoryView=input
+                alert.addButton(withTitle:InterfaceText.apply.text(model.language));alert.addButton(withTitle:InterfaceText.cancel.text(model.language))
+                return alert.runModal() == .alertFirstButtonReturn ? input.stringValue:nil
+            }
+            sheet.customNavigationAllowed={model.navigator != nil}
+            sheet.route={command in
+                // Profile name fields use native text editing; only catalog grid owns remote keys.
+                if model.navigator != nil {model.command(command,search:search,close:done)}
+                else if command == .back {done()}
+            }
+            self.visualSheet=sheet;self.invalidateEditor={model.invalidate();sheet.route=nil}
+            sheet.contentViewController=NSHostingController(rootView:CollectionVisualEditorSheet(model:model,search:search,done:done))
+            parent.beginSheet(sheet){[weak self,weak sheet] _ in
+                guard let self=self,self.visualEditScope==scope else{return}
+                self.invalidateEditor?();self.invalidateEditor=nil;self.visualSheet=nil;self.visualEditScope=nil
+                sheet?.orderOut(nil);self.keyboard.neutralize()
+                guard !self.isQuitting() else{return}
+                if self.activeGeneration==generation,self.screen.beginSession(restoreLast:true){
+                    self.displayGeneration=self.screen.generation
+                    self.finish("Visual Studio closed — preview remains paused.",phase:.active,generation:generation)
+                }else{self.displayFault=true;self.finish("Display could not reopen; retry Stop Session.",phase:.blocked,generation:nil)}
+            }
+        }
+    }
+
+    @objc private func openVisualLibrary(){
+        guard !busy,!active,!blocked,!isQuitting(),window?.attachedSheet==nil,
+              let id=CollectionVisualTools.gameID(selectedGame) else{return}
+        do {
+            let snapshot=try visualStore.load(gameID:id)
+            let dialog=NSAlert();dialog.messageText=selectedGame.title+" — "+InterfaceText.profiles.text(collectionLanguage)
+            dialog.informativeText=CollectionVisualTools.describe(snapshot.archive)
+            dialog.addButton(withTitle:"Close")
+            dialog.addButton(withTitle:"Export…")
+            dialog.addButton(withTitle:"Import…")
+            let choice=dialog.runModal()
+            guard !busy,!active,!blocked,!isQuitting(),CollectionVisualTools.gameID(selectedGame)==id else{return}
+            if choice == .alertSecondButtonReturn {
+                let panel=NSSavePanel();panel.title="Export visual library";panel.nameFieldStringValue=id+".arkvisual"
+                guard panel.runModal() == .OK,let url=panel.url else{return}
+                try CollectionVisualTools.export(snapshot.archive,to:url)
+                status.stringValue="Visual library exported for "+selectedGame.title+"."
+            }else if choice == .alertThirdButtonReturn {
+                let panel=NSOpenPanel();panel.title="Import .arkvisual or Lotus II v2 .lotusbackup";panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
+                guard panel.runModal() == .OK,let url=panel.url else{return}
+                let archive=try CollectionVisualTools.readArchive(url,gameID:id)
+                let confirm=NSAlert();confirm.messageText="Replace this title’s visual library?"
+                confirm.informativeText=CollectionVisualTools.describe(archive)+"\n\nThis replaces stored favorites and profiles for this title only. Export the old library first if you need a copy. A Lotus II settings backup imports only its visual library."
+                confirm.addButton(withTitle:"Cancel");confirm.addButton(withTitle:"Import")
+                guard confirm.runModal() == .alertSecondButtonReturn,!busy,!active,!blocked,!isQuitting(),
+                      CollectionVisualTools.gameID(selectedGame)==id else{return}
+                _=try visualStore.replace(archive,expected:snapshot)
+                status.stringValue="Visual library imported for "+selectedGame.title+". Not applied to the reference renderer."
+            }
+        }catch{
+            let alert=NSAlert();alert.messageText="Visual library operation rejected"
+            alert.informativeText="Verify the file belongs to this title and that the stored library is valid. Existing preferences have not been intentionally replaced. "+String(describing:error)
+            alert.runModal()
+        }
     }
 
     @objc private func chooseReference() {
@@ -188,13 +377,13 @@ final class CollectionWindow: NSWindowController {
         active = phase == .active
         blocked = phase == .blocked
         activeGeneration = active ? generation : nil
-        if !active { currentField = 0; displayGeneration=nil;screen.clearFrame() }
+        if !active { currentField = 0; activeGameID=nil;displayGeneration=nil;screen.clearFrame() }
         status.stringValue = message
         refresh()
     }
 
     @objc private func startReference() {
-        guard !busy, !liveGate.running, !liveGate.inFlight, let source = reference else { return }
+        guard !busy, !liveGate.running, !liveGate.inFlight, catalogSheet==nil,visualSheet==nil,let source = reference else { return }
         let game = selectedGame
         begin("Checking reference and starting isolated guest…")
         // Stop new draws and wait for actual Metal completions before the
@@ -219,6 +408,11 @@ final class CollectionWindow: NSWindowController {
                     self.currentField = 0
                     self.liveAudioFrames = 0
                     self.keyboard.neutralize()
+                    self.activeGameID=game.id
+                    // A fresh worker never inherits another session's active appearance.
+                    if self.screen.metalActive && !self.screen.applyVisual(.baseline){
+                        self.displayFault=true;self.finish("Display reset failed.",phase:.blocked,generation:nil);return
+                    }
                     guard self.screen.beginSession() else{
                         self.displayFault=true
                         self.finish("Display could not reopen; stop the worker before retry.",phase:.blocked,generation:nil)
@@ -330,7 +524,7 @@ final class CollectionWindow: NSWindowController {
 
     @objc private func toggleLive() {
         if liveGate.running { pauseLive(message: "Preview paused."); return }
-        guard !busy, active, !blocked, !isQuitting(),
+        guard !busy, active, !blocked, !isQuitting(),catalogSheet==nil,visualSheet==nil,
               liveGate.start(now: ProcessInfo.processInfo.systemUptime) else { return }
         keyboard.neutralize()
         status.stringValue = "Live PAL preview — nominal 50 fields/s; Escape pauses."
@@ -387,6 +581,8 @@ final class CollectionWindow: NSWindowController {
     // Do not quit while a diagnostic owns the worker queue. Termination waits
     // for the active operation and a bounded child shutdown, not a new game.
     func prepareToQuit(completion: @escaping (Bool) -> Void) {
+        // A modal editing/drain transaction must finish before shutdown.
+        guard visualEditScope==nil,catalogSheet==nil else{completion(false);return}
         cancellation.lock(); quitting = true; cancellation.unlock()
         pauseLive(message: nil)
         begin("Stopping before quit…")
@@ -459,6 +655,34 @@ final class CollectionWindow: NSWindowController {
         try wait("Resume step did not drain", seconds: 10) { !self.liveGate.inFlight }
         try wait("Metal frame did not complete", seconds:5){self.screen.completed>0}
         guard screen.metalActive,screen.errors==0 else{throw CollectionError.protocolError("Metal renderer unavailable or failed")}
+        // Exercise the real drained presenter with the same editor callbacks as the modal.
+        let visualSuite="TrilogyIE14VisualTest."+UUID().uuidString
+        let visualDefaults=UserDefaults(suiteName:visualSuite)!
+        defer{visualDefaults.removePersistentDomain(forName:visualSuite)}
+        let initialGeneration=screen.generation,fieldBeforeVisual=currentField,workerGeneration=activeGeneration
+        guard !screen.applyVisual(.baseline) else{throw CollectionError.protocolError("Undrained renderer accepted settings")}
+        var editDrained:Bool?
+        screen.drain{editDrained=$0}
+        try wait("Visual edit drain failed",seconds:5){editDrained != nil}
+        guard editDrained==true,let workerGeneration=workerGeneration else{throw CollectionError.protocolError("No edit boundary")}
+        if #available(macOS 12.0,*) {
+            let model=CollectionVisualEditor(store:InterfaceGameVisualStore(defaults:visualDefaults),language:.portuguese,presentation:.init(mode:.bigPicture),
+                read:{[weak self] in guard let self=self,self.activeGeneration==workerGeneration,self.screen.drained else{return nil};return self.screen.visualSelection},
+                commit:{[weak self] expected,proposed in
+                    guard let self=self,self.activeGeneration==workerGeneration,self.screen.visualSelection==expected,self.screen.applyVisual(proposed) else{return nil}
+                    return self.screen.visualSelection
+                })
+            try model.qualificationExercise();model.invalidate()
+        }
+        guard screen.beginSession(restoreLast:true),screen.generation != initialGeneration,screen.hasFrame,
+              currentField==fieldBeforeVisual,activeGeneration==workerGeneration,
+              !screen.offer(Data(repeating:255,count:256000),field:1,generation:initialGeneration) else{
+            throw CollectionError.protocolError("Visual edit changed worker or accepted stale raster")
+        }
+        displayGeneration=screen.generation
+        try wait("Edited raster did not complete",seconds:5){self.screen.completed>0}
+        guard screen.errors==0 else{throw CollectionError.protocolError("Edited raster failed")}
+        print("PASS IE14 actual paused Metal visual transaction, restored raster, unchanged worker/field and stale generation rejection")
         let previousDisplay=screen.generation
         print("PASS actual AppKit timer preview: boot=\(baseline), pause=\(frozen), resume=\(currentField), drained PCM=\(liveAudioFrames), Metal completions=\(screen.completed)")
         stopSession()
@@ -466,7 +690,7 @@ final class CollectionWindow: NSWindowController {
         guard screen.drained,!screen.hasFrame else{throw CollectionError.protocolError("Display did not drain/clear")}
         startReference()
         try wait("Reference restart did not finish",seconds:15){!self.busy && self.active}
-        guard screen.generation != previousDisplay,!screen.hasFrame,
+        guard screen.generation != previousDisplay,!screen.hasFrame,screen.visualSelection == .baseline,
               !screen.offer(Data(repeating:255,count:256000),field:1,generation:previousDisplay) else{
             throw CollectionError.protocolError("Stale renderer generation accepted after restart")
         }
@@ -477,7 +701,7 @@ final class CollectionWindow: NSWindowController {
 
     func testInitialState() -> Bool {
         selection.numberOfItems == 3 && selectedGame.id == "lotus2" &&
-            choose.isEnabled && !start.isEnabled && !advance.isEnabled && !stopButton.isEnabled
+            choose.isEnabled && !start.isEnabled && !advance.isEnabled && !stopButton.isEnabled && browse.isEnabled && visualLibrary.isEnabled && !visualStudio.isEnabled
     }
 }
 

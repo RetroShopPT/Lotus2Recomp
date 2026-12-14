@@ -1,7 +1,7 @@
 import AppKit
 import CryptoKit
 
-func collectionSelfTest(library: ManualLibrary, fixture: URL, bundledWorker: URL) throws {
+@MainActor func collectionSelfTest(library: ManualLibrary, fixture: URL, bundledWorker: URL) throws {
     func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
         if !condition() { throw NSError(domain: "CollectionTest", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
     }
@@ -99,7 +99,62 @@ func collectionSelfTest(library: ManualLibrary, fixture: URL, bundledWorker: URL
     try require(blocked.phase == .idle, "Blocked retry recovery")
     print("PASS failed shutdown prevents replacement and allows recovery")
 
-    let window = CollectionWindow(library: library, worker: bundledWorker)
+    let suite="TrilogyIE13Test."+UUID().uuidString,d=UserDefaults(suiteName:suite)!
+    defer{d.removePersistentDomain(forName:suite)}
+    let visual=InterfaceGameVisualStore(defaults:d)
+    let gameIDs=CatalogGame.entries.compactMap(CollectionVisualTools.gameID)
+    try require(gameIDs==["ultimate-lotus-1","ultimate-lotus-2","ultimate-lotus-3"],"Canonical title IDs")
+    let original=try visual.load(gameID:gameIDs[1])
+    var preferences=InterfaceVisualLibrary()
+    let catalog=try InterfaceVisualCatalog(kind:.shadowMask,options:[.init(id:"rgb",title:"RGB")],selectedID:"rgb")
+    try require(preferences.setFavorite(true,id:"rgb",catalog:catalog),"Favorite")
+    _=try preferences.capture(name:"Personal display",catalogs:[catalog])
+    let archive=try InterfaceGameVisualArchive(gameID:gameIDs[1],library:preferences)
+    let visualFile=folder.appendingPathComponent("visual.arkvisual")
+    try CollectionVisualTools.export(archive,to:visualFile)
+    let roundtrip=try CollectionVisualTools.readArchive(visualFile,gameID:gameIDs[1])
+    try require(roundtrip==archive,"Archive roundtrip")
+    try expectFailure("No silent export overwrite"){try CollectionVisualTools.export(archive,to:visualFile)}
+    try expectFailure("Wrong title import"){_ = try CollectionVisualTools.readArchive(visualFile,gameID:gameIDs[0])}
+    struct SettingsFixture:Codable {let schema:Int;let visualLibrary:Data?;let unrelated:String}
+    let backup=folder.appendingPathComponent("settings.lotusbackup")
+    let payload=SettingsFixture(schema:2,visualLibrary:try preferences.data(),unrelated:"ignored")
+    try BackupEngine.encode(payload,game:gameIDs[1],build:"fixture").write(to:backup)
+    let fromBackup=try CollectionVisualTools.readArchive(backup,gameID:gameIDs[1])
+    try require(fromBackup==archive,"Lotus II schema 2 visual-only import")
+    try expectFailure("Settings backup cannot cross titles"){_ = try CollectionVisualTools.readArchive(backup,gameID:gameIDs[2])}
+    let oldBackup=folder.appendingPathComponent("old.lotusbackup")
+    try BackupEngine.encode(SettingsFixture(schema:1,visualLibrary:nil,unrelated:"old"),game:gameIDs[1],build:"fixture").write(to:oldBackup)
+    try expectFailure("No visual data in schema 1"){_ = try CollectionVisualTools.readArchive(oldBackup,gameID:gameIDs[1])}
+    let malformed=folder.appendingPathComponent("malformed.lotusbackup")
+    try BackupEngine.encode(SettingsFixture(schema:2,visualLibrary:Data([255]),unrelated:"bad"),game:gameIDs[1],build:"fixture").write(to:malformed)
+    try expectFailure("Invalid embedded library rejected"){_ = try CollectionVisualTools.readArchive(malformed,gameID:gameIDs[1])}
+    let saved=try visual.replace(fromBackup,expected:original)
+    try require(saved.archive==archive,"Selected title write")
+    let firstLibrary=try visual.load(gameID:gameIDs[0]),thirdLibrary=try visual.load(gameID:gameIDs[2])
+    try require(firstLibrary.archive.library==InterfaceVisualLibrary() && thirdLibrary.archive.library==InterfaceVisualLibrary(),"No cross-title changes")
+    try expectFailure("Stale import"){_ = try visual.replace(archive,expected:original)}
+    let key=try InterfaceGameVisualStore.key(for:gameIDs[1]);d.set(Data([0xff]),forKey:key)
+    try expectFailure("Corrupt store cannot be replaced"){_ = try visual.replace(archive,expected:saved)}
+    try require(d.data(forKey:key)==Data([0xff]),"Corrupt bytes preserved")
+    print("PASS IE13 visual archive roundtrip, Lotus II schema 2 extraction, no overwrite, title isolation and stale/corrupt guards")
+    if #available(macOS 12.0,*) {
+        var selected="lotus2",routed=0
+        for language in InterfaceLanguage.allCases {
+            let model=CollectionMenuModel(selected:selected,language:language,read:{selected})!
+            try require(model.navigator.snapshot.items.count==3,"All three catalog cards")
+            let request=model.navigator.request(for:"lotus1")!
+            model.submit(request){routed+=1};model.submit(request){routed+=1}
+            try require(model.finish()=="lotus1" && model.finish()==nil,"One selection; no launch")
+        }
+        try require(routed==7,"Seven languages and exact route count")
+        let stale=CollectionMenuModel(selected:selected,language:.portuguese,read:{selected})!
+        let request=stale.navigator.request(for:"lotus3")!
+        selected="lotus1";stale.submit(request){routed+=1}
+        try require(stale.finish()==nil && routed==7,"Stale catalog request")
+        print("PASS IE13 adaptive collection routes in seven languages; selection is not launch authorization")
+    }
+    let window = CollectionWindow(library: library, worker: bundledWorker,defaults:d)
     try require(window.testInitialState(), "Collection window initial controls")
     try require(CatalogGame.entries.count == 3 && CatalogGame.entries.filter({ $0.spec != nil }).count == 1,
                 "Catalog qualification")

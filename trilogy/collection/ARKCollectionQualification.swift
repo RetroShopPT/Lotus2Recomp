@@ -2,7 +2,7 @@ import AppKit
 import CryptoKit
 
 @main struct ARKCollectionQualification {
-    static func main() throws {
+    @MainActor static func main() throws {
         let args = CommandLine.arguments
         guard args.count == 5 else { throw CollectionError.invalidResource }
         _ = NSApplication.shared

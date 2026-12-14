@@ -10,12 +10,13 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
 SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
+INTERFACE = ROOT / "trilogy" / "interface"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
 ARK_SESSION_PIN = "9583669936d468c3d2a578cacb071ffdb8a35b2f"
 
@@ -102,11 +103,11 @@ def main():
         metadata = {
             "CFBundleName": "Ultimate Lotus Trilogy",
             "CFBundleDisplayName": "Ultimate Lotus Trilogy - Development",
-            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.development",
+            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ie14.qualification",
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "3",
+            "CFBundleVersion": "4",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
@@ -122,6 +123,7 @@ def main():
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionDisplayView.swift",
             *(ROOT / "preview" / source for source in ("DisplayEngine.swift", "GameConfiguration.swift", "PresentationTimeline.swift", "CRTMaskLibrary.swift", "DisplayD7.swift", "CRTDisplay.swift")),
             COLLECTION / "LivePreview.swift", COLLECTION / "CollectionTests.swift",
+            COLLECTION / "CollectionVisualTools.swift", COLLECTION / "CollectionVisualEditor.swift", *sorted(INTERFACE.glob("*.swift")),
             SOURCES / "main.swift", session, "-o", executable)
         run("codesign", "--force", "--sign", "-", stage)
         run("codesign", "--verify", "--deep", "--strict", stage)

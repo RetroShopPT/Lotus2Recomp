@@ -51,3 +51,11 @@ LivePreview.swift implements a main-thread keyboard snapshot for two ports and o
 Native M1 Pro qualification using check-ark.sh exited 0. Existing synthetic catalog/protocol/fault tests passed; the new live-control gate passed. Four actual reference sessions alternated PAL/NTSC twice, reproducing matching full payload/counter trace hashes within each mode (1280 fields each; PAL 109 valid image batches / 1226827 PCM frames, NTSC 100 / 1023071). The actual AppKit timer test reached boot field 1280, paused at 1380, resumed to 1400 and drained 115015 PCM frames during live requests; verified no field advancement while paused after the in-flight request drained, neutral keys, valid raster and clean worker stop. Keyboard state was programmatically exercised; no manual physical keyboard race or two-player race, display-rate measurement, audible audio or actual inter-title switch is claimed. Existing linker alignment warning only.
 
 Seven complete eight-chapter manual editions updated to 0.1.3, retaining matching technical examples. English-only source documentation; private translated manuals are included at packaging. Lotus I and III remain pending authorized reference versions and adapters. Main, previous app builds, Sparkle and MiSTer storage untouched.
+
+## IE13 — title-scoped visual library and adaptive collection (0.1.3)
+
+See [IE13 qualification](collection/INTERFACE-IE13.md). Native package and seven-language manual self-tests, scoped archive import/export, Lotus II v2 visual-only extraction and existing subprocess regressions passed. The real packaged reference worker repeated the two matching 1280-field PAL traces from MG-02. No new playable title, live profile application, physical I/O or release.
+
+## IE14 — D12 + title-scoped Visual Remote (0.1.4)
+
+See [IE14 integration and qualification](collection/INTERFACE-IE14.md). The real collection gate passed four PAL/NTSC sessions, live pause/resume, drained Metal profile application, actual readback, preserved worker and field, last-raster redraw, stale generation rejection and fresh-session reset. No live audio or physical controller qualification.

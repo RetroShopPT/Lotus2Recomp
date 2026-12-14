@@ -39,6 +39,18 @@ final class CollectionDisplayView:NSView,MTKViewDelegate {
     }
     convenience init(){self.init(frame:.zero)}
     required init?(coder:NSCoder){fatalError("Use init(frame:)")}
+    /// Only the main owner may change these settings, after all GPU work drained.
+    var visualSelection:CollectionVisualSelection? {
+        guard let p=presenter else{return nil}
+        return .init(mask:p.shadowMask,picture:p.mode,filter:p.displayOptions.scaleFilter)
+    }
+    @discardableResult func applyVisual(_ value:CollectionVisualSelection)->Bool{
+        dispatchPrecondition(condition:.onQueue(.main))
+        guard !draining,drained,let p=presenter else{return false}
+        p.shadowMask=value.mask;p.mode=value.picture
+        var options=p.displayOptions;options.scaleFilter=value.filter;p.displayOptions=options
+        return visualSelection==value
+    }
     @discardableResult func beginSession(restoreLast:Bool=false)->Bool{
         dispatchPrecondition(condition:.onQueue(.main))
         guard !draining,drained else{return false}

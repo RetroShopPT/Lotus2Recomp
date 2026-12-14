@@ -13,8 +13,10 @@ if arguments.contains("--self-test") {
         guard let index = arguments.firstIndex(of: "--fixture"), arguments.indices.contains(index + 1) else {
             throw CollectionError.protocolError("Synthetic fixture executable required for collection self-test.")
         }
-        try collectionSelfTest(library: library, fixture: URL(fileURLWithPath: arguments[index + 1]), bundledWorker: worker)
-        print("PASS MG-03B collection and seven offline manuals")
+        try MainActor.assumeIsolated {
+            try collectionSelfTest(library: library, fixture: URL(fileURLWithPath: arguments[index + 1]), bundledWorker: worker)
+        }
+        print("PASS MG-03B / D12 / IE14 collection and seven offline manuals")
         exit(0)
     } catch {
         fputs("FAIL \(error.localizedDescription)\n", stderr)
