@@ -1,3 +1,12 @@
+# Interface Engine IE06 — Lotus II qualification candidate (0.6.0)
+
+The F1 overlay and Engine Dashboard now use the scoped IE06 host session adapter.
+See the [user guide, architecture and validation](../docs/INTERFACE-IE06.md).
+This candidate is based on INT-03 + Display D9; the previous interface releases
+and other experimental branches remain unchanged.
+
+---
+
 # AmigaRecompKit Interface Engine 0.4.0 — Lotus II IE-04 / Quick Settings
 
 14 December 2026. Experimental candidate derived from published IE-03 R2 `aed3123d5e26ebe66cee4492dc230cc6ac159307`. Compatibility and Hybrid executables built on Apple Silicon. Preserve stable main, IE-02/IE-03 branches, private media and update feeds. No new CPU, chipset, renderer, audio processing or HID protocol changes.

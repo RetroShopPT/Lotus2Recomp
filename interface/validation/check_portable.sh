@@ -37,3 +37,7 @@ swiftc -swift-version 5 -Onone "$ROOT/interface/InterfaceInteraction.swift" "$RO
 swiftc -frontend -parse "$ROOT/interface/InterfaceInteraction.swift" "$ROOT/interface/InterfaceEngine.swift" "$ROOT/interface/InterfaceQuickMenu.swift" "$ROOT/interface/InterfaceQuickOverlay.swift" "$ROOT/preview/LotusInterfaceProfile.swift" "$ROOT/preview/LotusQuickSettings.swift"
 for f in LotusShowcase LotusShowcaseView ArchiveReaderState ArchiveReaderWindow GameArchive ConfigurationWindow InteractivePreview CRTDisplay GameConfiguration ControllerMapping ControllerMappingWindow CRTMaskLibrary PresentationTimeline DemosceneTheme; do swiftc -frontend -parse "$ROOT/preview/$f.swift"; done
 printf '%s\n' 'PASS: syntax parse of twenty Swift files (not AppKit/Metal type checking)'
+
+printf '%s\n' 'import Foundation' '@main struct IE06AdapterTest { static func main() { LotusInterfaceSession.selfTest() } }' > "$TMP/IE06AdapterTest.swift"
+swiftc -swift-version 5 -Onone "$ROOT/interface/InterfaceEngine.swift" "$ROOT/interface/InterfaceInteraction.swift" "$ROOT/interface/InterfaceQuickMenu.swift" "$ROOT/interface/InterfaceHostSession.swift" "$ROOT/preview/LotusQuickSettings.swift" "$ROOT/preview/LotusInterfaceSession.swift" "$ROOT/preview/GameConfiguration.swift" "$ROOT/preview/DisplayEngine.swift" "$ROOT/preview/PresentationTimeline.swift" "$TMP/CRTMaskPortable.swift" "$TMP/IE06AdapterTest.swift" -o "$TMP/ie06"
+"$TMP/ie06"

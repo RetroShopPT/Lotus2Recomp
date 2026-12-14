@@ -53,9 +53,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int03.display-d9.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.interface-ie06.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.27 Hybrid — D9 Qualification"
+    static let version="0.27 Hybrid — Fusion"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -91,6 +91,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var manualViewer:LotusManualWindow?
     private var quickOverlay:InterfaceQuickOverlay?
     private var quickSession:InterfaceOverlaySession?
+    private var interfaceHost=LotusInterfaceSession()
+    private var quickHostOverlay:LotusInterfaceSession.Overlay?
     private var attractCapture=LotusAttractCapture()
     private var studioReturnGate=InterfaceReturnGate()
     private var mappingPanel:AmigaControllerMappingWindow?
@@ -471,6 +473,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         guard ready,!closing,!gameOnly,manualViewer==nil,quickOverlay==nil else{return}
         if let panel=configurationPanel {panel.window?.makeKeyAndOrderFront(nil);return}
         let dashboardSnapshot=interfaceDashboardSnapshot()
+        // Existing counters only; keep the old detailed entry snapshot and add scoped capability rows.
+        var metrics:[InterfaceMetric]=[.init(.performance,"Render errors",Double(renderErrors),unit:"count"),
+                                      .init(.performance,"Guest fields",Double(status.frame),unit:"count")]
+        if let audio=audio { metrics.append(.init(.audio,"Queued PCM frames",Double(audio.budget.pending),unit:"frames")) }
+        let featureSnapshot=interfaceHost.dashboard(configuration:configuration,video:activeVideo,
+            pictureNames:CRTMode.allCases.map{$0.name},metrics:metrics,now:ProcessInfo.processInfo.systemUptime)
+
         attractCapture.stop()
         resumeAfterConfiguration = !paused
         if resumeAfterConfiguration {togglePause()}
@@ -482,7 +491,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             buildVersion:PreviewBuild.version,
             checkUpdates:PreviewBuild.hybridAvailable && PreviewBuild.updatesAllowed ? {[weak self] in self?.checkForUpdates()} : nil,
             showAbout:{[weak self] in self?.showAbout()},themeDefaults:defaults,
-            dashboardSnapshot:dashboardSnapshot,
+            dashboardSnapshot:dashboardSnapshot,featureSnapshot:featureSnapshot,
             studioSampler:{[weak self] in self?.controllerSamples() ?? []},
             captureFrames:attractCapture.frames,recordCapture:{[weak self] in
                 guard let self=self,self.ready,self.paused,!self.closing,!self.smoke,!self.audioSmoke else{return false}
@@ -501,7 +510,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if quickOverlay != nil{closeQuickSettings();return}
         guard ready,!closing,manualViewer==nil,configurationPanel==nil,mappingPanel==nil,status.fault==0,
               !smoke,!audioSmoke,window.isKeyWindow,window.attachedSheet==nil,let root=window.contentView else{return}
-        let settings=LotusQuickSettings(configuration:configuration,activeVideo:activeVideo,pictureNames:CRTMode.allCases.map{$0.name})
+        guard let ticket=interfaceHost.begin(configuration:configuration,video:activeVideo,
+            pictureNames:CRTMode.allCases.map{$0.name}) else{return}
+        quickHostOverlay=ticket
+        let settings=ticket.settings
         let theme=InterfaceTheme.load(defaults,fallback:LotusInterfaceProfile.make(hybridAvailable:PreviewBuild.hybridAvailable).initialTheme)
         // Controller polling is opt-in, shared with the existing Studio preference.
         let sample:(()->(id:String,mask:UInt8)?)? = defaults.bool(forKey:"InterfaceEngine.ControllerNavigation.v1") ? {[weak self] in
@@ -509,9 +521,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             return (s.connection,InterfaceCommand.normalizedMask(directions:s.directions,buttons:s.buttons))
         }:nil
         let overlay=InterfaceQuickOverlay(menu:settings.menu,theme:theme,sampler:sample){[weak self] draft in
-            guard let self=self else{return}
-            if let draft=draft,let value=settings.applying(draft,to:self.configuration),value != self.configuration{
-                self.applyConfiguration(value)
+            guard let self=self,self.quickHostOverlay?.draftID==ticket.draftID else{return}
+            if let draft=draft,let submission=self.interfaceHost.prepare(ticket,edited:draft,current:self.configuration),
+               self.interfaceHost.isCurrent(submission){
+                self.applyConfiguration(submission.configuration)
+                // Configuration is normalized by applyConfiguration. Read it back after actual host application.
+                _=self.interfaceHost.acknowledge(submission,actual:self.configuration,video:self.activeVideo,
+                    pictureNames:CRTMode.allCases.map{$0.name})
             }
             self.closeQuickSettings()
         }
@@ -528,6 +544,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private func closeQuickSettings(allowResume:Bool=true){
         guard let overlay=quickOverlay else{return}
         overlay.stopInput();overlay.removeFromSuperview();quickOverlay=nil
+        if let ticket=quickHostOverlay {interfaceHost.cancel(ticket)}
+        quickHostOverlay=nil
         game.pressed.removeAll();resetControllerRuntime();studioReturnGate.begin()
         let resume=quickSession?.finish(allowResume:allowResume && !closing && status.fault==0) ?? false
         quickSession=nil
@@ -616,6 +634,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                         self.audio?.setVolume(self.configuration.volume,muted:self.audioSmoke || self.configuration.muted)
                     } catch {self.audioError=String(describing:error);if self.audioSmoke {print("AUDIO_INIT_FAIL \(error)");exit(5)}}
                 }
+                self.interfaceHost.start(configuration:self.configuration,video:self.activeVideo,
+                    pictureNames:CRTMode.allCases.map{$0.name})
                 self.ready=true
                 if self.startFullscreen {self.toggleFullScreen()}
                 self.timer=Timer.scheduledTimer(withTimeInterval:0.002,repeats:true){[weak self] _ in self?.tick()}
@@ -930,7 +950,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
     func windowDidChangeScreen(_ notification:Notification){d8ForcedSDR=false;if game != nil{updatePresentationRate()}}
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}
-    func windowWillClose(_ notification:Notification) {closing=true;manualViewer?.close();closeQuickSettings(allowResume:false);mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
+    func windowWillClose(_ notification:Notification) {closing=true;manualViewer?.close();closeQuickSettings(allowResume:false);interfaceHost.close();mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }
 @main struct PreviewMain {
@@ -957,7 +977,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 exit(0)
             }
             #endif
-            if args.contains("--quick-settings-test"){InterfaceQuickOverlay.selfTest();exit(0)}
+            if args.contains("--quick-settings-test"){InterfaceQuickOverlay.selfTest();LotusInterfaceSession.selfTest();exit(0)}
             if args.contains("--manual-reader-test"){
                 let catalogue=try LotusManualCatalogue.load()
                 let testDefaults=UserDefaults(suiteName:"UltimateLotus2.ManualTest."+UUID().uuidString)!

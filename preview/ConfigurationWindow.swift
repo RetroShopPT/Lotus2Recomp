@@ -35,6 +35,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let displayNames:[String]
     private let buildVersion: String
     private let dashboardSnapshot: [String:[InterfaceReading]]
+    private let featureSnapshot:[InterfaceFeatureRow]
     private let checkUpdates: (() -> Void)?
     private let showAbout: (() -> Void)?
     private let themeDefaults: UserDefaults
@@ -72,12 +73,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     init(title:String,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,hybridAvailable:Bool,
          displayNames:[String],activeVideo:AmigaVideoStandard = .pal,changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,buildVersion:String="Research preview",
          checkUpdates:(()->Void)?=nil,showAbout:(()->Void)?=nil,themeDefaults:UserDefaults = .standard,
-         dashboardSnapshot:[String:[InterfaceReading]]=[:],studioSampler:(()->[AmigaControllerSample])?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,closed:@escaping()->Void) {
+         dashboardSnapshot:[String:[InterfaceReading]]=[:],featureSnapshot:[InterfaceFeatureRow]=[],studioSampler:(()->[AmigaControllerSample])?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,closed:@escaping()->Void) {
         config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
         self.activeVideo=activeVideo;self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.configureControllers=configureControllers;self.closed=closed
         self.buildVersion=buildVersion;self.checkUpdates=checkUpdates;self.showAbout=showAbout
         self.captureFrames=captureFrames;self.recordCapture=recordCapture;self.eraseCapture=eraseCapture
-        self.studioSampler=studioSampler;self.dashboardSnapshot=dashboardSnapshot
+        self.studioSampler=studioSampler;self.dashboardSnapshot=dashboardSnapshot;self.featureSnapshot=featureSnapshot
         let profile=LotusInterfaceProfile.make(hybridAvailable:hybridAvailable)
         self.interfaceProfile=profile;self.navigation=InterfaceNavigation(profile)
         self.themeDefaults=themeDefaults;self.studioTheme=InterfaceTheme.load(themeDefaults,fallback:profile.initialTheme)
@@ -543,6 +544,21 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                 b.tag=destination.id;b.setAccessibilityLabel("Open "+destination.title+" for "+module.title);card.addArrangedSubview(b)
             }
         }
+        if !featureSnapshot.isEmpty {
+            note("IE06 / HOST CAPABILITIES — ENTRY SNAPSHOT")
+            for feature in featureSnapshot {
+                let heading=NSTextField(labelWithString:feature.feature.title+"  /  "+feature.status.access.rawValue)
+                heading.font=NSFont.systemFont(ofSize:13,weight:.semibold);heading.textColor=studioTheme.accent
+                let card=NSStackView(views:[heading]);card.orientation = .vertical;card.alignment = .leading;card.spacing=4
+                card.edgeInsets=NSEdgeInsets(top:8,left:9,bottom:8,right:9)
+                card.wantsLayer=true;card.layer?.cornerRadius=6;card.layer?.backgroundColor=studioTheme.sidebar.cgColor
+                contents.addArrangedSubview(card);card.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+                for line in [feature.status.detail]+feature.readings.map({$0.text}) {
+                    let label=text(line);card.addArrangedSubview(label)
+                    label.widthAnchor.constraint(equalTo:card.widthAnchor,constant:-18).isActive=true
+                }
+            }
+        }
         note("Ultimate Lotus 2 • Interface Studio\nRetrobyte / Ultimate MiSTer\nIndependent research port. Original game assets are not included in the source distribution.")
         let b=NSButton(title:"Credits and About…",target:self,action:#selector(openAbout));b.isEnabled=showAbout != nil
         row("About",b)
@@ -772,9 +788,15 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let suite="UltimateLotus2.InterfaceStudio.Test."+UUID().uuidString
         let testDefaults=UserDefaults(suiteName:suite)!
         defer{testDefaults.removePersistentDomain(forName:suite)}
+        let names=["Pixel Perfect","NeoGeo Scanlines","Classic Monitor","NeoGeo CRT"]
+        var testHost=LotusInterfaceSession()
+        testHost.start(configuration:state,video:.pal,pictureNames:names)
+        let features=testHost.dashboard(configuration:state,video:.pal,pictureNames:names,
+            metrics:[.init(.performance,"Render errors",0,unit:"count")],now:1)
         let panel=AmigaConfigurationWindow(title:"Test",configuration:state,activeEngine:.hybrid,
-            hybridAvailable:true,displayNames:["Pixel Perfect","NeoGeo Scanlines","Classic Monitor","NeoGeo CRT"],
-            changed:{state=$0;updates+=1},fullscreen:{full+=1},buildVersion:"Test",themeDefaults:testDefaults,closed:{closes+=1})
+            hybridAvailable:true,displayNames:names,
+            changed:{state=$0;updates+=1},fullscreen:{full+=1},buildVersion:"Test",themeDefaults:testDefaults,
+            featureSnapshot:features,closed:{closes+=1})
         func controls(_ root:NSView)->[NSControl]{
             (root as? NSControl).map{[$0]} ?? root.subviews.flatMap{controls($0)}
         }
@@ -800,6 +822,14 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.window?.title.contains("Interface Studio") == true)
         for item in panel.interfaceProfile.pages{tab(item.id);precondition(panel.navButtons.filter{$0.state == .on}.count==1)}
         tab(8)
+        let labels=controls(panel.contents).compactMap{($0 as? NSTextField)?.stringValue}
+        for feature in features {
+            precondition(labels.contains(feature.feature.title+"  /  "+feature.status.access.rawValue))
+        }
+        precondition(features.count==9 && labels.contains("Game save states  /  Unavailable"))
+        precondition(labels.contains("Performance  /  Read only"))
+        precondition(labels.contains(where:{$0.contains("Render errors: 0.0 count")}))
+        print("PASS: native IE06 Dashboard all nine host capabilities, unavailable operations, real entry reading")
         let dashboardLinks=controls(panel.contents).compactMap{$0 as? NSButton}.filter{$0.action==#selector(navigate(_:))}
         precondition(dashboardLinks.map(\.tag)==[0,4,1,3,1,5])
         precondition(NSApp.sendAction(dashboardLinks[0].action!,to:dashboardLinks[0].target,from:dashboardLinks[0]) && panel.page==0 && updates==0)
