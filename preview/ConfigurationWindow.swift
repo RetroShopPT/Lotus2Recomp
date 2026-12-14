@@ -348,6 +348,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Metal texture pool (experimental)",toggle(display.texturePool,#selector(texturePoolChanged(_:))))
             row("NEON exact compare (experimental)",toggle(display.neonCompare,#selector(neonCompareChanged(_:))))
             note("Texture pool recycles only released resources. NEON compare requires Exact texture reuse; "+(DisplayTextureHistory.neonAvailable ? "ARM64 NEON is compiled in.":"system comparison is used on this build."))
+            row("Adaptive spatial quality (experimental)",toggle(display.adaptiveQuality,#selector(adaptiveQualityChanged(_:))))
+            row("Optimized spatial shader (experimental)",toggle(display.optimizedSampling,#selector(optimizedSamplingChanged(_:))))
+            note("Adaptive quality can reduce advanced spatial filters using GPU completion times, then cautiously recover. It never changes refresh or the saved filter. Legacy, nearest and bilinear remain fixed.")
             row("Display telemetry",toggle(display.telemetry,#selector(displayTelemetryChanged(_:))))
             note("Integer scaling uses whole source rows in physical pixels; 4:3 correction retains its aspect. Small windows fall back to fit. Reuse compares complete pixels; the frame clock is never skipped. Telemetry appears with the FPS counter.")
             note("SDR PICTURE TUNING  •  100% is neutral")
@@ -357,6 +360,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Gamma",toneSlider(display.tone.gamma,0.5,2,#selector(gammaChanged(_:))))
             row("Vignette",slider(display.vignette,#selector(vignetteChanged(_:))))
             row("Rounded corners",toneSlider(display.cornerRadius,0,0.25,#selector(cornersChanged(_:))))
+            row("Phosphor glow (SDR)",slider(display.phosphorGlow,#selector(phosphorGlowChanged(_:))))
             note("Adaptive queue uses recent Metal completion times and pressure, not physical scanout latency. Edge filters are optional and applied after SDR grading.")
             row("Display Engine",NSButton(title:"Reset Display Enhancements",target:self,action:#selector(resetDisplayEngine)))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
@@ -457,6 +461,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func textureReuseChanged(_ s:NSButton){editDisplay{$0.exactTextureReuse=s.state == .on}}
     @objc private func texturePoolChanged(_ s:NSButton){editDisplay{$0.texturePool=s.state == .on}}
     @objc private func neonCompareChanged(_ s:NSButton){editDisplay{$0.neonCompare=s.state == .on}}
+    @objc private func adaptiveQualityChanged(_ s:NSButton){editDisplay{$0.adaptiveQuality=s.state == .on}}
+    @objc private func optimizedSamplingChanged(_ s:NSButton){editDisplay{$0.optimizedSampling=s.state == .on}}
+    @objc private func phosphorGlowChanged(_ s:NSSlider){editDisplay{$0.phosphorGlow=s.doubleValue}}
     @objc private func displayTelemetryChanged(_ s:NSButton){editDisplay{$0.telemetry=s.state == .on}}
     @objc private func gainChanged(_ s:NSSlider){editDisplay{$0.tone.gain=s.doubleValue}}
     @objc private func contrastChanged(_ s:NSSlider){editDisplay{$0.tone.contrast=s.doubleValue}}
@@ -604,8 +611,11 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(state.displayOptions.texturePool && state.displayOptions.neonCompare)
         choose(#selector(scaleFilterChanged(_:)),DisplayScaleFilter.lanczos2.rawValue)
         precondition(state.displayOptions.scaleFilter == .lanczos2)
-        panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+14)
-        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==39)
+        toggle(#selector(adaptiveQualityChanged(_:)),true);toggle(#selector(optimizedSamplingChanged(_:)),true)
+        slide(#selector(phosphorGlowChanged(_:)),0.4)
+        precondition(state.displayOptions.adaptiveQuality && state.displayOptions.optimizedSampling && abs(state.displayOptions.phosphorGlow-0.4)<0.001)
+        panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+17)
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==42)
         precondition(LotusStudioTheme.load(testDefaults) == .classic)
         precondition(panel.footerStatus.stringValue.contains("LIVE SETTINGS"))
         panel.window?.close()

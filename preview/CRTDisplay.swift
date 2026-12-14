@@ -97,7 +97,7 @@ float display_weight(float d,uint mode) {
     float r=mode==5u?3.0:2.0;
     return x<r?display_sinc(x)*display_sinc(x/r):0.0;
 }
-float4 display_sample(texture2d<float> tex,float2 uv,bool soft,uint mode) {
+float4 display_sample(texture2d<float> tex,float2 uv,bool soft,uint mode,bool optimized) {
     constexpr sampler nearest(coord::normalized,address::clamp_to_edge,filter::nearest);
     constexpr sampler linear(coord::normalized,address::clamp_to_edge,filter::linear);
     if(mode==0u)return soft?tex.sample(linear,uv):tex.sample(nearest,uv);
@@ -109,6 +109,23 @@ float4 display_sample(texture2d<float> tex,float2 uv,bool soft,uint mode) {
     int r=mode==5u?3:2,n=2*r;
     float wx[6],wy[6];
     for(int i=0;i<n;++i){float d=float(i+1-r);wx[i]=display_weight(d-f.x,mode);wy[i]=display_weight(d-f.y,mode);}
+    if(optimized){
+        float sx=0.0,sy=0.0;for(int i=0;i<n;++i){sx+=wx[i];sy+=wy[i];}
+        float norm=sx*sy;
+        if(abs(norm)<1e-6)return tex.sample(nearest,uv);
+        float4 total=float4(0.0);
+        for(int j=0;j<n;++j){
+            if(wy[j]==0.0)continue;
+            float4 row=float4(0.0);
+            for(int i=0;i<n;++i){
+                if(wx[i]==0.0)continue;
+                int2 p=clamp(base+int2(i+1-r,j+1-r),int2(0),int2(size)-1);
+                row+=tex.sample(nearest,(float2(p)+0.5)/size)*wx[i];
+            }
+            total+=row*wy[j];
+        }
+        return clamp(total/norm,0.0,1.0);
+    }
     float4 sum=float4(0.0);float norm=0.0;
     for(int j=0;j<n;++j)for(int i=0;i<n;++i){
         int2 p=clamp(base+int2(i+1-r,j+1-r),int2(0),int2(size)-1);
@@ -132,12 +149,13 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
                                       constant float4 &displayEdges [[buffer(6)]]) {
     constexpr sampler nearest(coord::normalized,address::clamp_to_edge,filter::nearest);
     uint filterMode=uint(presentation.w);
-    float4 raw=display_sample(tex,in.uv,presentation.x>0.5,filterMode);
+    bool optimized=displayEdges.z>0.5;
+    float4 raw=display_sample(tex,in.uv,presentation.x>0.5,filterMode,optimized);
     // Temporal blending only in the experimental display mode. Large
     // color changes prefer the current frame to limit double images.
     if(presentation.y<1.0){
         float phase=presentation.y;
-        float4 old=display_sample(previous,in.uv,presentation.x>0.5,filterMode);
+        float4 old=display_sample(previous,in.uv,presentation.x>0.5,filterMode,optimized);
         if(presentation.z>0.5){
             // Preserve endpoints exactly. At uncertain/occluded pixels
             // choose the closer source field rather than crossfading.
@@ -160,8 +178,8 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
                     all(from<size) && all(to<size);
                 if(trusted){
                     float2 u=from/size,v=to/size;
-                    float4 p=display_sample(previous,u,presentation.x>0.5,filterMode);
-                    float4 q=display_sample(tex,v,presentation.x>0.5,filterMode);
+                    float4 p=display_sample(previous,u,presentation.x>0.5,filterMode,optimized);
+                    float4 q=display_sample(tex,v,presentation.x>0.5,filterMode,optimized);
                     float3 diff=abs(p.rgb-q.rgb);
                     if(max(diff.r,max(diff.g,diff.b))<0.15)raw=mix(p,q,phase);
                     else raw=phase<0.5?old:raw;
@@ -172,6 +190,19 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
             float weight=mix(phase,1.0,smoothstep(0.12,0.42,change));
             raw=mix(old,raw,weight);
         }
+    }
+    // Optional source-domain glow: choose the nearer source for the halo.
+    // Do not sample an unbound previous texture or modify output alpha.
+    if(displayEdges.w>0.0){
+        constexpr sampler haloSampler(coord::normalized,address::clamp_to_edge,filter::linear);
+        float2 delta=1.0/float2(tex.get_width(),tex.get_height());
+        float3 halo=float3(0.0);
+        float2 taps[4]={float2(delta.x,0.0),float2(-delta.x,0.0),float2(0.0,delta.y),float2(0.0,-delta.y)};
+        for(int i=0;i<4;++i){
+            float3 c=presentation.y<0.5?previous.sample(haloSampler,in.uv+taps[i]).rgb:tex.sample(haloSampler,in.uv+taps[i]).rgb;
+            halo+=max(c-0.5,float3(0.0));
+        }
+        raw.rgb=clamp(raw.rgb+displayEdges.w*halo*0.25,0.0,1.0);
     }
     float2 local=in.position.xy-viewport.xy;
     float3 customMask=lotus_shadow_mask(maskTile,local,maskSettings);
@@ -246,26 +277,27 @@ final class Presenter {
         didSet {
             if !displayOptions.exactTextureReuse{textureHistory.reset()}
             sourcePool.setEnabled(displayOptions.texturePool)
-            if oldValue != displayOptions{pacing.reset(fps:presentationFPS)}
+            if oldValue != displayOptions{pacing.reset(fps:presentationFPS);quality.invalidate()}
         }
     }
     private var textureHistory=DisplayTextureHistory()
     private(set) var displayCounters=DisplayEngineCounters()
     private var pacing=DisplayPacing()
-    var presentationFPS=60 {didSet{if oldValue != presentationFPS{pacing.reset(fps:presentationFPS)}}}
+    private var quality=DisplayAdaptiveQuality()
+    var presentationFPS=60 {didSet{if oldValue != presentationFPS{pacing.reset(fps:presentationFPS);quality.invalidate()}}}
     var activeQueueDepth:Int{displayOptions.adaptiveQueue ? pacing.depth:displayOptions.queueDepth}
-    var pacingSummary:String{"Queue \(activeQueueDepth) | " + pacing.summary + (displayOptions.texturePool ? " | "+texturePoolStats.summary:"")}
+    var pacingSummary:String{"Queue \(activeQueueDepth) | " + pacing.summary + (displayOptions.adaptiveQuality ? " | "+quality.summary:"") + (displayOptions.texturePool ? " | "+texturePoolStats.summary:"")}
     var canSubmit:Bool {inFlight<activeQueueDepth}
     func noteBackpressure(){displayCounters.queueFull();if displayOptions.adaptiveQueue{pacing.queueFull()}}
-    var mode:CRTMode = .arcade
-    var intensity:Float = 1.0
-    var shadowMask:CRTMask = .original
-    var shadowStrength:Float=0.55
-    var shadowPitch=0
-    var shadowCompensation=true
+    var mode:CRTMode = .arcade {didSet{if oldValue != mode{quality.invalidate()}}}
+    var intensity:Float = 1.0 {didSet{if oldValue != intensity{quality.invalidate()}}}
+    var shadowMask:CRTMask = .original {didSet{if oldValue != shadowMask{quality.invalidate()}}}
+    var shadowStrength:Float=0.55 {didSet{if oldValue != shadowStrength{quality.invalidate()}}}
+    var shadowPitch=0 {didSet{if oldValue != shadowPitch{quality.invalidate()}}}
+    var shadowCompensation=true {didSet{if oldValue != shadowCompensation{quality.invalidate()}}}
     private let maskTiles:[MTLTexture]
-    var aspect43=false
-    var softPicture=false
+    var aspect43=false {didSet{if oldValue != aspect43{quality.invalidate()}}}
+    var softPicture=false {didSet{if oldValue != softPicture{quality.invalidate()}}}
     var smoothMotion=false {didSet{if oldValue != smoothMotion{resetMotion()}}}
     var enhancedMotion=false {didSet{if oldValue != enhancedMotion{resetMotion()}}}
     private let motionPipeline:MTLComputePipelineState
@@ -281,7 +313,7 @@ final class Presenter {
     private var previous:MTLTexture?{previousLease?.resource}
     private var transitionStart:Double?
     private var lastSequence:UInt64?
-    func resetMotion(){transitionStart=nil;lastSequence=nil;previousLease=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil;neoSequence=nil;neoEpoch &+= 1;neoCounters.resetHistory();pacing.reset(fps:presentationFPS)}
+    func resetMotion(){transitionStart=nil;lastSequence=nil;previousLease=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil;neoSequence=nil;neoEpoch &+= 1;neoCounters.resetHistory();pacing.reset(fps:presentationFPS);quality.invalidate()}
     var motionInterval:Double=141648.0/7093790.0 {
         didSet{
             if motionInterval != oldValue{
@@ -398,7 +430,8 @@ final class Presenter {
         e.setRenderPipelineState(pipeline)
         e.setFragmentTexture(currentLease.resource,index:0);e.setFragmentTexture(priorLease.resource,index:1)
         e.setFragmentTexture(forward,index:2);e.setFragmentTexture(backward,index:3)
-        let filter=displayOptions.scaleFilter.effective(sourceWidth:w,sourceHeight:h,viewport:geometry)
+        let requestedFilter=displayOptions.scaleFilter.effective(sourceWidth:w,sourceHeight:h,viewport:geometry)
+        let filter=quality.prepare(requested:requestedFilter,fps:presentationFPS,viewport:geometry,enabled:displayOptions.adaptiveQuality && present != nil)
         // Exact identical source textures do not need a second filtered sample.
         // Keep the original phase for presentation diagnostics.
         let renderPhase:Float=displayOptions.exactTextureReuse && currentLease.resource === priorLease.resource ? 1:(smoothMotion ? phase:1)
@@ -433,8 +466,8 @@ final class Presenter {
             let synthetic=smoothMotion && phase>0 && phase<1
             inFlight+=1
             cmd.present(drawable)
-            let measure=displayOptions.adaptiveQueue || displayOptions.telemetry
-            let token=pacing.generation
+            let measure=displayOptions.adaptiveQueue || displayOptions.telemetry || displayOptions.adaptiveQuality
+            let token=pacing.generation,qualityToken=quality.generation
             let submitted=measure ? ProcessInfo.processInfo.systemUptime:0
             cmd.addCompletedHandler{[weak self,pin] result in
                 pin.release()
@@ -446,6 +479,7 @@ final class Presenter {
                     if let self=self{
                         self.inFlight-=1
                         if measure{self.pacing.completed(wallSeconds:wall,gpuSeconds:gpu,ok:ok,generation:token)}
+                        self.quality.completed(gpuSeconds:gpu,ok:ok,generation:qualityToken)
                         if !ok{self.flowCache=nil}else if self.neoEpoch==generation{self.neoCounters.presented(sequence:sequence,interpolated:synthetic)}
                     }
                     completion?(ok)
@@ -790,7 +824,7 @@ final class RTGPresenter {
     // Opt-in pooled upload+render. Source never escapes to the caller. The
     // lease is pinned until the caller commits and Metal finishes this command.
     // Callers must commit or discard the buffer; never reuse it after failure.
-    func encodeUploaded(_ command:MTLCommandBuffer,data:Data,layout:RTGSurfaceLayout,target:MTLTexture,profile:CRTProfile,pooled:Bool=false)throws{
+    func encodeUploaded(_ command:MTLCommandBuffer,data:Data,layout:RTGSurfaceLayout,target:MTLTexture,profile:CRTProfile,pooled:Bool=false,optimizedSampling:Bool=false)throws{
         guard command.device === device,command.status == .notEnqueued,layout.accepts(data) else{throw PreviewError.mismatch}
         uploadPool.setEnabled(pooled)
         let key=RTGSurfaceLayout(width:layout.width,height:layout.height)!
@@ -803,13 +837,13 @@ final class RTGPresenter {
         // cannot allow premature recycling if it is later submitted.
         let pin=DisplayCompletionPin([lease])
         command.addCompletedHandler{[pin] _ in pin.release()}
-        try encode(command,source:lease.resource,target:target,profile:profile)
+        try encode(command,source:lease.resource,target:target,profile:profile,optimizedSampling:optimizedSampling)
     }
     // Distinct, nonaliasing textures, retained and immutable to the CPU until
     // completion; caller must order all producer writes before this encoder.
-    func encode(_ command:MTLCommandBuffer,source:MTLTexture,target:MTLTexture,profile:CRTProfile)throws{
+    func encode(_ command:MTLCommandBuffer,source:MTLTexture,target:MTLTexture,profile:CRTProfile,optimizedSampling:Bool=false)throws{
         guard command.device === device,source.device === device,target.device === device,source !== target,
-              source.parentTexture==nil,target.parentTexture==nil,source.buffer==nil,target.buffer==nil,
+              source.parent==nil,target.parent==nil,source.buffer==nil,target.buffer==nil,
               source.textureType == .type2D,target.textureType == .type2D,source.sampleCount==1,target.sampleCount==1,
               source.mipmapLevelCount==1,target.mipmapLevelCount==1,source.pixelFormat == .rgba8Unorm,target.pixelFormat == .bgra8Unorm,
               source.usage.contains(.shaderRead),target.usage.contains(.renderTarget),
@@ -825,6 +859,7 @@ final class RTGPresenter {
         let strength=Float(p.maskStrength)*fade*fade*(3-2*fade),pitch=CRTMask.pitch(p.maskPitch,scale:scale)
         let compensation:Float=p.maskCompensation && mask.rawValue>=2 ? min(1.2,1/max(0.01,1-strength*(1-mask.average))):1
         var ms=SIMD4<Float>(Float(mask.rawValue),strength,Float(pitch),compensation),tone=p.tone.shaderParameters,edge=p.options.edgeParameters
+        edge.z=optimizedSampling ? 1:0
         e.setFragmentBytes(&crt,length:16,index:0);e.setFragmentBytes(&viewport,length:16,index:1);e.setFragmentBytes(&style,length:4,index:2);e.setFragmentBytes(&presentation,length:16,index:3);e.setFragmentBytes(&ms,length:16,index:4);e.setFragmentBytes(&tone,length:16,index:5);e.setFragmentBytes(&edge,length:16,index:6)
         e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
     }
