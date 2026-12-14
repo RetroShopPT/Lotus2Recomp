@@ -81,6 +81,43 @@ float4 display_edge(float4 raw,float2 local,float2 size,float4 p){
     }
     return float4(raw.rgb*shade,raw.a);
 }
+// D4: bounded separable interpolation, optional fixed-support upscalers.
+float display_sinc(float x) {
+    if(abs(x)<1e-6)return 1.0;
+    if(x==round(x))return 0.0;
+    float p=3.141592653589793*x;return sin(p)/p;
+}
+float display_weight(float d,uint mode) {
+    float x=abs(d);
+    if(mode==3u){
+        if(x<1.0)return ((1.5*x-2.5)*x)*x+1.0;
+        if(x<2.0)return ((-0.5*x+2.5)*x-4.0)*x+2.0;
+        return 0.0;
+    }
+    float r=mode==5u?3.0:2.0;
+    return x<r?display_sinc(x)*display_sinc(x/r):0.0;
+}
+float4 display_sample(texture2d<float> tex,float2 uv,bool soft,uint mode) {
+    constexpr sampler nearest(coord::normalized,address::clamp_to_edge,filter::nearest);
+    constexpr sampler linear(coord::normalized,address::clamp_to_edge,filter::linear);
+    if(mode==0u)return soft?tex.sample(linear,uv):tex.sample(nearest,uv);
+    if(mode==1u)return tex.sample(nearest,uv);
+    if(mode==2u || mode>5u)return tex.sample(linear,uv);
+    float2 size=float2(tex.get_width(),tex.get_height());
+    float2 xy=clamp(uv,0.0,1.0)*size-0.5;
+    int2 base=int2(floor(xy));float2 f=fract(xy);
+    int r=mode==5u?3:2,n=2*r;
+    float wx[6],wy[6];
+    for(int i=0;i<n;++i){float d=float(i+1-r);wx[i]=display_weight(d-f.x,mode);wy[i]=display_weight(d-f.y,mode);}
+    float4 sum=float4(0.0);float norm=0.0;
+    for(int j=0;j<n;++j)for(int i=0;i<n;++i){
+        int2 p=clamp(base+int2(i+1-r,j+1-r),int2(0),int2(size)-1);
+        float k=wx[i]*wy[j];
+        sum+=tex.sample(nearest,(float2(p)+0.5)/size)*k;norm+=k;
+    }
+    if(abs(norm)<1e-6)return tex.sample(nearest,uv);
+    return clamp(sum/norm,0.0,1.0);
+}
 fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[texture(0)]],
                                       constant float4 &crt [[buffer(0)]],
                                       constant float4 &viewport [[buffer(1)]],
@@ -94,13 +131,13 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
                                       constant float4 &displayTone [[buffer(5)]],
                                       constant float4 &displayEdges [[buffer(6)]]) {
     constexpr sampler nearest(coord::normalized,address::clamp_to_edge,filter::nearest);
-    constexpr sampler linear(coord::normalized,address::clamp_to_edge,filter::linear);
-    float4 raw=presentation.x>0.5?tex.sample(linear,in.uv):tex.sample(nearest,in.uv);
+    uint filterMode=uint(presentation.w);
+    float4 raw=display_sample(tex,in.uv,presentation.x>0.5,filterMode);
     // Temporal blending only in the experimental display mode. Large
     // color changes prefer the current frame to limit double images.
     if(presentation.y<1.0){
         float phase=presentation.y;
-        float4 old=presentation.x>0.5?previous.sample(linear,in.uv):previous.sample(nearest,in.uv);
+        float4 old=display_sample(previous,in.uv,presentation.x>0.5,filterMode);
         if(presentation.z>0.5){
             // Preserve endpoints exactly. At uncertain/occluded pixels
             // choose the closer source field rather than crossfading.
@@ -123,8 +160,8 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
                     all(from<size) && all(to<size);
                 if(trusted){
                     float2 u=from/size,v=to/size;
-                    float4 p=presentation.x>0.5?previous.sample(linear,u):previous.sample(nearest,u);
-                    float4 q=presentation.x>0.5?tex.sample(linear,v):tex.sample(nearest,v);
+                    float4 p=display_sample(previous,u,presentation.x>0.5,filterMode);
+                    float4 q=display_sample(tex,v,presentation.x>0.5,filterMode);
                     float3 diff=abs(p.rgb-q.rgb);
                     if(max(diff.r,max(diff.g,diff.b))<0.15)raw=mix(p,q,phase);
                     else raw=phase<0.5?old:raw;
@@ -354,7 +391,8 @@ final class Presenter {
         e.setRenderPipelineState(pipeline)
         e.setFragmentTexture(current,index:0);e.setFragmentTexture(prior,index:1)
         e.setFragmentTexture(forward,index:2);e.setFragmentTexture(backward,index:3)
-        var presentation=SIMD4<Float>(softPicture ? 1:0,smoothMotion ? phase:1,motion ? 1:0,0)
+        let filter=displayOptions.scaleFilter.effective(sourceWidth:w,sourceHeight:h,viewport:geometry)
+        var presentation=SIMD4<Float>(softPicture ? 1:0,smoothMotion ? phase:1,motion ? 1:0,Float(filter.rawValue))
         e.setFragmentBytes(&presentation,length:MemoryLayout<SIMD4<Float>>.stride,index:3)
         var settings=mode.parameters(intensity)
         e.setFragmentBytes(&settings,length:MemoryLayout<SIMD4<Float>>.stride,index:0)
@@ -729,7 +767,7 @@ final class RTGPresenter {
         guard let e=command.makeRenderCommandEncoder(descriptor:pass) else{throw PreviewError.command};defer{e.endEncoding()}
         e.setRenderPipelineState(pipeline);e.setViewport(MTLViewport(originX:g.x,originY:g.y,width:g.width,height:g.height,znear:0,zfar:1))
         e.setFragmentTexture(source,index:0);e.setFragmentTexture(source,index:1);e.setFragmentTexture(emptyFlow,index:2);e.setFragmentTexture(emptyFlow,index:3);e.setFragmentTexture(maskTiles[mask.rawValue],index:4)
-        var crt=mode.parameters(Float(p.intensity)),viewport=g.shaderVector,style=mode.style,presentation=SIMD4<Float>(p.softPicture ? 1:0,1,0,0)
+        var crt=mode.parameters(Float(p.intensity)),viewport=g.shaderVector,style=mode.style,presentation=SIMD4<Float>(p.softPicture ? 1:0,1,0,Float(p.options.scaleFilter.effective(sourceWidth:source.width,sourceHeight:source.height,viewport:g).rawValue))
         let scale=min(g.width/Double(source.width),g.height/Double(source.height)),fade=Float(max(0,min(1,(scale-0.75)/0.75)))
         let strength=Float(p.maskStrength)*fade*fade*(3-2*fade),pitch=CRTMask.pitch(p.maskPitch,scale:scale)
         let compensation:Float=p.maskCompensation && mask.rawValue>=2 ? min(1.2,1/max(0.01,1-strength*(1-mask.average))):1

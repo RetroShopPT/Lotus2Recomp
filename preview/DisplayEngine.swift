@@ -25,7 +25,66 @@ struct DisplayTone: Codable, Equatable {
         return SIMD3<Float>(pow(min(1,max(0,v.x*p.x)),1/p.w),pow(min(1,max(0,v.y*p.x)),1/p.w),pow(min(1,max(0,v.z*p.x)),1/p.w))
     }
 }
+// D4: spatial filters, independent of the guest clock and CRT overlay.
+// IDs are stable. Legacy delegates to the original Soft Picture setting.
+enum DisplayScaleFilter:Int,Codable,CaseIterable {
+    case legacy=0,nearest,bilinear,bicubic,lanczos2,lanczos3
+    var title:String {["Legacy (Soft Picture)","Nearest · Pixel Perfect","Bilinear","Bicubic · Catmull-Rom","Lanczos 2","Lanczos 3"][rawValue]}
+    var key:String {["legacy","nearest","bilinear","bicubic","lanczos2","lanczos3"][rawValue]}
+    var radius:Int {self == .lanczos3 ? 3:2}
+    var isAdvanced:Bool {rawValue>=Self.bicubic.rawValue}
+    // Fixed support is designed for magnification, not low-pass minification.
+    // If either axis shrinks, explicitly fall back to the original linear sampler.
+    func effective(sourceWidth:Int,sourceHeight:Int,viewport:DisplayViewport)->Self {
+        if isAdvanced && (viewport.width+1e-8<Double(sourceWidth) || viewport.height+1e-8<Double(sourceHeight)){return .bilinear}
+        return self
+    }
+    private static func sinc(_ x:Double)->Double {
+        if abs(x)<1e-10{return 1}
+        if x==x.rounded(){return 0}
+        let t=Double.pi*x;return sin(t)/t
+    }
+    func weight(_ distance:Double)->Double {
+        let x=abs(distance)
+        switch self {
+        case .bicubic:
+            if x<1{return ((1.5*x-2.5)*x)*x+1}
+            if x<2{return ((-0.5*x+2.5)*x-4)*x+2}
+            return 0
+        case .lanczos2,.lanczos3:
+            let r=Double(radius);return x<r ? Self.sinc(x)*Self.sinc(x/r):0
+        default:return max(0,1-x)
+        }
+    }
+    // Portable CPU reference for GPU parity. Inputs are encoded SDR RGBA,
+    // not linear-light HDR. Coordinates are normalized and clamped at edges.
+    func reference(uv:SIMD2<Double>,width:Int,height:Int,softPicture:Bool=false,
+                   read:(Int,Int)->SIMD4<Double>)->SIMD4<Double>? {
+        guard (1...4096).contains(width),(1...4096).contains(height),uv.x.isFinite,uv.y.isFinite else{return nil}
+        let u=min(1,max(0,uv.x)),v=min(1,max(0,uv.y))
+        let f=self == .legacy ? (softPicture ? Self.bilinear:Self.nearest):self
+        func pixel(_ x:Int,_ y:Int)->SIMD4<Double>{read(min(width-1,max(0,x)),min(height-1,max(0,y)))}
+        if f == .nearest{return pixel(Int(floor(u*Double(width))),Int(floor(v*Double(height))))}
+        let x=u*Double(width)-0.5,y=v*Double(height)-0.5
+        let ix=Int(floor(x)),iy=Int(floor(y)),fx=x-Double(ix),fy=y-Double(iy)
+        if f == .bilinear{
+            let a=pixel(ix,iy)*(1-fx)+pixel(ix+1,iy)*fx
+            let b=pixel(ix,iy+1)*(1-fx)+pixel(ix+1,iy+1)*fx
+            return a*(1-fy)+b*fy
+        }
+        var total=SIMD4<Double>.zero, sum=0.0
+        for j in (1-f.radius)...f.radius {for i in (1-f.radius)...f.radius {
+            let k=f.weight(Double(i)-fx)*f.weight(Double(j)-fy)
+            total += pixel(ix+i,iy+j)*k;sum+=k
+        }}
+        if abs(sum)<1e-8{return pixel(ix,iy)}
+        let value=total/sum
+        return SIMD4(min(1,max(0,value.x)),min(1,max(0,value.y)),min(1,max(0,value.z)),min(1,max(0,value.w)))
+    }
+}
+
 struct DisplayEngineOptions: Codable, Equatable {
+    var scaleFilter=DisplayScaleFilter.legacy
     var integerScaling=false
     var exactTextureReuse=false
     var queueDepth=2
@@ -57,11 +116,12 @@ extension DisplayTone {
     }
 }
 extension DisplayEngineOptions {
-    private enum CodingKeys:String,CodingKey{case integerScaling,exactTextureReuse,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius}
+    private enum CodingKeys:String,CodingKey{case integerScaling,exactTextureReuse,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
     init(from decoder:Decoder)throws{
         self = .standard
         guard let c=try? decoder.container(keyedBy:CodingKeys.self) else{return}
         integerScaling=(try? c.decode(Bool.self,forKey:.integerScaling)) ?? false
+        scaleFilter=(try? c.decode(DisplayScaleFilter.self,forKey:.scaleFilter)) ?? .legacy
         exactTextureReuse=(try? c.decode(Bool.self,forKey:.exactTextureReuse)) ?? false
         queueDepth=(try? c.decode(Int.self,forKey:.queueDepth)) ?? 2
         adaptiveQueue=(try? c.decode(Bool.self,forKey:.adaptiveQueue)) ?? false
@@ -205,8 +265,10 @@ struct CRTProfile: Codable, Equatable {
     var mode=0,intensity=1.0,aspect43=false,softPicture=false,integerScaling=false
     var mask=1,maskStrength=0.55,maskPitch=0,maskCompensation=true
     var tone=DisplayTone.neutral,vignette=0.0,cornerRadius=0.0
+    var scaleFilter:DisplayScaleFilter?
     static let clean=Self()
     mutating func normalize(){
+        if scaleFilter == .legacy{scaleFilter=nil}
         mode=(0...3).contains(mode) ? mode:0
         intensity=intensity.isFinite ? min(1,max(0,intensity)):1
         mask=CRTMask(rawValue:mask)==nil ? 1:mask
@@ -215,8 +277,22 @@ struct CRTProfile: Codable, Equatable {
         tone.normalize();vignette=vignette.isFinite ? min(1,max(0,vignette)):0
         cornerRadius=cornerRadius.isFinite ? min(0.25,max(0,cornerRadius)):0
     }
-    var options:DisplayEngineOptions{var o=DisplayEngineOptions.standard;o.tone=tone;o.vignette=vignette;o.cornerRadius=cornerRadius;o.integerScaling=integerScaling;o.normalize();return o}
+    var options:DisplayEngineOptions{var o=DisplayEngineOptions.standard;o.tone=tone;o.vignette=vignette;o.cornerRadius=cornerRadius;o.integerScaling=integerScaling;o.scaleFilter=scaleFilter ?? .legacy;o.normalize();return o}
 
+}
+extension CRTProfile {
+    private enum CodingKeys:String,CodingKey{case mode,intensity,aspect43,softPicture,integerScaling,mask,maskStrength,maskPitch,maskCompensation,tone,vignette,cornerRadius,scaleFilter}
+    init(from decoder:Decoder)throws{
+        let c=try decoder.container(keyedBy:CodingKeys.self)
+        mode=try c.decode(Int.self,forKey:.mode);intensity=try c.decode(Double.self,forKey:.intensity)
+        aspect43=try c.decode(Bool.self,forKey:.aspect43);softPicture=try c.decode(Bool.self,forKey:.softPicture)
+        integerScaling=try c.decode(Bool.self,forKey:.integerScaling);mask=try c.decode(Int.self,forKey:.mask)
+        maskStrength=try c.decode(Double.self,forKey:.maskStrength);maskPitch=try c.decode(Int.self,forKey:.maskPitch)
+        maskCompensation=try c.decode(Bool.self,forKey:.maskCompensation);tone=try c.decode(DisplayTone.self,forKey:.tone)
+        vignette=try c.decode(Double.self,forKey:.vignette);cornerRadius=try c.decode(Double.self,forKey:.cornerRadius)
+        scaleFilter=try? c.decode(DisplayScaleFilter.self,forKey:.scaleFilter)
+        normalize()
+    }
 }
 struct CRTProfileLibrary: Codable, Equatable {
     struct Entry:Codable,Equatable {let name:String;let profile:CRTProfile}

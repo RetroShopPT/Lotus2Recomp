@@ -341,6 +341,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("4:3 aspect ratio",toggle(config.aspect43,#selector(aspectChanged(_:))))
             let display=config.displayOptions
             row("Integer scaling",toggle(display.integerScaling,#selector(integerScaleChanged(_:))))
+            row("Spatial filter",pop(DisplayScaleFilter.allCases.map{$0.title},display.scaleFilter.rawValue,#selector(scaleFilterChanged(_:))))
+            note("Legacy follows Soft Picture. Explicit filters override it; advanced filters use bilinear when either axis is reduced. Lanczos 3 has the highest GPU cost. Integer scaling changes geometry, not sampling.")
             row("Metal queue",pop(["Low latency · 1 frame","Balanced · 2 frames","Adaptive · experimental"],display.adaptiveQueue ? 2:display.queueDepth-1,#selector(queueDepthChanged(_:))))
             row("Exact texture reuse",toggle(display.exactTextureReuse,#selector(textureReuseChanged(_:))))
             row("Display telemetry",toggle(display.telemetry,#selector(displayTelemetryChanged(_:))))
@@ -441,6 +443,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private func editDisplay(_ edit:(inout DisplayEngineOptions)->Void){
         var v=config.displayOptions;edit(&v);v.normalize();config.displayEngine=v;update()
     }
+    @objc private func scaleFilterChanged(_ s:NSPopUpButton){guard let f=DisplayScaleFilter(rawValue:s.indexOfSelectedItem) else{return};editDisplay{$0.scaleFilter=f}}
     @objc private func integerScaleChanged(_ s:NSButton){editDisplay{$0.integerScaling=s.state == .on}}
     @objc private func queueDepthChanged(_ s:NSPopUpButton){editDisplay{
         $0.adaptiveQueue=s.indexOfSelectedItem==2
@@ -592,6 +595,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(abs(state.displayOptions.tone.gain-1.2)<0.001 && abs(state.displayOptions.tone.gamma-1.4)<0.001)
         choose(#selector(queueDepthChanged(_:)),2);slide(#selector(vignetteChanged(_:)),0.5);slide(#selector(cornersChanged(_:)),0.12)
         precondition(state.displayOptions.adaptiveQueue && abs(state.displayOptions.vignette-0.5)<0.001 && abs(state.displayOptions.cornerRadius-0.12)<0.001)
+        choose(#selector(scaleFilterChanged(_:)),DisplayScaleFilter.lanczos2.rawValue)
+        precondition(state.displayOptions.scaleFilter == .lanczos2)
         panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+12)
         panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==37)
         precondition(LotusStudioTheme.load(testDefaults) == .classic)

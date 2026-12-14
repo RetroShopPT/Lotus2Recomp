@@ -8,6 +8,7 @@ import Metal
         guard let device=MTLCreateSystemDefaultDevice(),let queue=device.makeCommandQueue() else{throw Failure.device}
         let renderer=try RTGPresenter(device:device)
         let saga=try SagaMetal(device:device,source:String(contentsOfFile:CommandLine.arguments[1],encoding:.utf8))
+        try checkScaleFilters(device:device,queue:queue,renderer:renderer)
         var tested=0
         for (w,h) in [(1,1),(17,11),(320,200),(640,480),(1280,720)] {
             let layout=RTGSurfaceLayout(width:w,height:h,rowBytes:w*4+12)!
@@ -51,5 +52,51 @@ import Metal
         }
         do{_ = try renderer.upload(Data(count:3),layout:RTGSurfaceLayout(width:1,height:1)!);throw Failure.unexpectedAcceptance}catch PreviewError.mismatch{}
         print("PASS: \(tested) RTG Metal cases, padded CPU upload and SAGA GPU decode-to-render, exact BGRA and letterbox")
+    }
+
+    // D4 compares the real shader against the portable sampling reference.
+    // Use opaque and varying-alpha synthetic pixels. No private game data.
+    static func checkScaleFilters(device:MTLDevice,queue:MTLCommandQueue,renderer:RTGPresenter)throws {
+        var tests=0,pixels=0,maxError=0
+        for (w,h,tw,th) in [(8,6,24,18),(7,5,21,15),(9,6,3,2),(8,6,4,3),(1,1,7,7)] {
+            let layout=RTGSurfaceLayout(width:w,height:h)!
+            var bytes=Data(count:layout.byteCount)
+            bytes.withUnsafeMutableBytes{(b:UnsafeMutableRawBufferPointer) in
+                for y in 0..<h {for x in 0..<w {
+                    let i=y*layout.rowBytes+x*4
+                    b[i]=UInt8(truncatingIfNeeded:x*73+y*19);b[i+1]=UInt8(truncatingIfNeeded:y*81+x*23);b[i+2]=UInt8(truncatingIfNeeded:(x^y)*59);b[i+3]=UInt8(truncatingIfNeeded:100+x*17+y*13)
+                }}
+            }
+            let source=try renderer.upload(bytes,layout:layout)
+            let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:tw,height:th,mipmapped:false);desc.storageMode = .shared;desc.usage = .renderTarget
+            guard let target=device.makeTexture(descriptor:desc) else{throw Failure.device}
+            for f in DisplayScaleFilter.allCases {for soft in [false,true] {
+                // At exactly 2:1 minification nearest sample centers lie
+                // on texel boundaries; do not assert vendor tie-breaking.
+                if tw==4 && (f == .nearest || (f == .legacy && !soft)){continue}
+                var p=CRTProfile.clean;p.scaleFilter=f;p.softPicture=soft
+                let g=layout.viewport(targetWidth:tw,targetHeight:th,profile:p)!,effective=f.effective(sourceWidth:w,sourceHeight:h,viewport:g)
+                guard let cmd=queue.makeCommandBuffer() else{throw Failure.command}
+                try renderer.encode(cmd,source:source,target:target,profile:p);cmd.commit();cmd.waitUntilCompleted()
+                guard cmd.status == .completed else{throw cmd.error ?? Failure.command}
+                var out=Data(count:tw*th*4);out.withUnsafeMutableBytes{target.getBytes($0.baseAddress!,bytesPerRow:tw*4,from:MTLRegionMake2D(0,0,tw,th),mipmapLevel:0)}
+                for y in 0..<th {for x in 0..<tw {
+                    let uv=SIMD2((Double(x)+0.5-g.x)/g.width,(Double(y)+0.5-g.y)/g.height)
+                    let value=effective.reference(uv:uv,width:w,height:h,softPicture:soft){a,b in
+                        let i=b*layout.rowBytes+a*4
+                        return SIMD4(Double(bytes[i]),Double(bytes[i+1]),Double(bytes[i+2]),Double(bytes[i+3]))/255
+                    }!
+                    let i=(y*tw+x)*4
+                    for k in 0..<4 {
+                        let actual=Int(out[i+(k==3 ? 3:2-k)]),expected=Int((value[k]*255).rounded())
+                        let error=abs(actual-expected);maxError=max(error,maxError)
+                        // Hardware linear interpolation is implementation-dependent;
+                        // allow at most two quantization levels per channel.
+                        if error>2 {print("D4 mismatch mode=\(f.key) effective=\(effective.key) size=\(w)x\(h)->\(tw)x\(th) pixel=\(x),\(y) channel=\(k) actual=\(actual) expected=\(expected)");throw Failure.mismatch}
+                    };pixels+=1
+                }};tests+=1
+            }}
+        }
+        print("PASS: \(tests) D4 GPU filter cases, \(pixels) pixels, maximum channel error \(maxError)")
     }
 }

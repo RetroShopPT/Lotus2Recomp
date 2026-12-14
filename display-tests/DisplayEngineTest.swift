@@ -2,6 +2,7 @@ import Foundation
 
 @main struct DisplayEngineTest {
     static func main() throws {
+        try checkDisplayScaleFilters()
         var geometryCases=0
         // Physical drawable sizes, many odd boundaries and non-320 sources.
         for sw in [160,256,320,640,1280] {for sh in [144,200,256,480,720] {
@@ -182,10 +183,10 @@ import Foundation
         for mode in 0...3 {for mask in CRTMask.allCases {for pitch in 0...3 {for soft in [false,true] {for integer in [false,true] {
             var c=AmigaGameConfiguration();c.engine = .musashi;c.videoStandard = .ntsc;c.presentationFPS=120;c.smoothMotion=true;c.volume=0.19;c.swapPorts=true;c.showFPS=true
             c.displayMode=mode;c.intensity=0.4;c.shadowMask=mask.rawValue;c.maskPitch=pitch;c.maskStrength=0.8;c.maskCompensation=false;c.aspect43=true;c.softPicture=soft
-            var o=c.displayOptions;o.integerScaling=integer;o.adaptiveQueue=true;o.queueDepth=1;o.exactTextureReuse=true;o.telemetry=true;o.tone.gamma=1.2;o.vignette=0.3;o.cornerRadius=0.11;c.displayEngine=o
+            var o=c.displayOptions;o.integerScaling=integer;o.adaptiveQueue=true;o.queueDepth=1;o.exactTextureReuse=true;o.telemetry=true;o.tone.gamma=1.2;o.vignette=0.3;o.cornerRadius=0.11;o.scaleFilter=soft ? .lanczos2:.bicubic;c.displayEngine=o
             let saved=CRTProfile.capture(c)
             var target=c;target.displayMode=0;target.shadowMask=1;target.intensity=0;target.softPicture = !soft
-            var t=target.displayOptions;t.integerScaling = !integer;t.tone = .neutral;t.cornerRadius=0;target.displayEngine=t
+            var t=target.displayOptions;t.integerScaling = !integer;t.tone = .neutral;t.cornerRadius=0;t.scaleFilter = .legacy;target.displayEngine=t
             saved.apply(to:&target);precondition(target==c)
             let decoded=try JSONDecoder().decode(CRTProfile.self,from:JSONEncoder().encode(saved));precondition(decoded==saved)
             profileCases+=1
@@ -206,4 +207,80 @@ import Foundation
         let invalidProfiles=try JSONDecoder().decode(AmigaGameConfiguration.self,from:JSONSerialization.data(withJSONObject:object));precondition(invalidProfiles.volume==0.21 && invalidProfiles.crtProfiles?.entries.isEmpty==true)
         print("PASS: \(profileCases) CRT profile roundtrips and appearance isolation, 16-profile capacity, malformed entry recovery and duplicate guards")
     }
+}
+
+// D4 portable qualification: analytical fixtures, legacy migrations,
+// boundary access, symmetry and kernel normalization (no Metal execution).
+func checkDisplayScaleFilters()throws {
+    let modes=DisplayScaleFilter.allCases
+    precondition(modes.count==6 && modes.map{$0.rawValue}==Array(0...5) && Set(modes.map{$0.key}).count==6)
+    var count=0
+    for f in modes {
+        for w in [1,2,7,17,320,4096] {for h in [1,2,5,11,200,4096] {
+            for i in -1...9 {for j in -1...9 {
+                let uv=SIMD2(Double(i)/8,Double(j)/8)
+                let constant=SIMD4<Double>(0.125,0.5,0.875,1)
+                let p=f.reference(uv:uv,width:w,height:h){x,y in
+                    precondition(x>=0 && x<w && y>=0 && y<h);return constant
+                }!
+                for k in 0..<4{precondition(abs(p[k]-constant[k])<1e-10)}
+                // Symmetry under horizontal and vertical mirroring for continuous filters.
+                let a=f.reference(uv:uv,width:w,height:h){x,y in
+                    precondition(x>=0 && x<w && y>=0 && y<h)
+                    return SIMD4(Double(x%19)/18,Double(y%17)/16,Double((x+y)%11)/10,1)
+                }!
+                for k in 0..<4{precondition(a[k].isFinite && (-1e-10...1.0000000001).contains(a[k]))}
+                if f != .nearest && f != .legacy {
+                    let b=f.reference(uv:SIMD2(1-uv.x,1-uv.y),width:w,height:h){x,y in
+                        let xx=w-1-x,yy=h-1-y
+                        return SIMD4(Double(xx%19)/18,Double(yy%17)/16,Double((xx+yy)%11)/10,1)
+                    }!
+                    for k in 0..<4{precondition(abs(a[k]-b[k])<1e-9)}
+                }
+                count+=1
+            }}
+        }}
+        // Identity at every texel center (including the 1-pixel edge).
+        for y in 0..<11 {for x in 0..<17 {
+            func pixel(_ a:Int,_ b:Int)->SIMD4<Double>{SIMD4(Double(a)/16,Double(b)/10,Double((a+b)%7)/6,Double((a^b)%13)/12)}
+            let p=f.reference(uv:SIMD2((Double(x)+0.5)/17,(Double(y)+0.5)/11),width:17,height:11,read:pixel)!
+            for k in 0..<4{precondition(abs(p[k]-pixel(x,y)[k])<1e-10)}
+            count+=1
+        }}
+        for i in 0...1000 where f.isAdvanced {
+            let phase=Double(i)/1000,r=f.radius
+            var total=0.0
+            for k in (1-r)...r {let v=f.weight(Double(k)-phase);precondition(v.isFinite);total+=v}
+            precondition(total>0.95 && total<1.05);count+=1
+        }
+        // Fixed support advanced filters are upscalers; downscale is explicit bilinear.
+        for tw in [1,160,320,640,960]{for th in [1,100,200,400,600]{
+            let g=DisplayViewport.fit(width:tw,height:th,sourceWidth:320,sourceHeight:200,aspect43:false,integer:false)!
+            let reduced=g.width+1e-8<320 || g.height+1e-8<200
+            precondition(f.effective(sourceWidth:320,sourceHeight:200,viewport:g)==(f.isAdvanced && reduced ? .bilinear:f));count+=1
+        }}
+    }
+    let edge:(Int,Int)->SIMD4<Double>={x,_ in SIMD4(repeating:x==0 ? 0:1)}
+    let q=SIMD2<Double>(0.375,0.5)
+    precondition(DisplayScaleFilter.legacy.reference(uv:q,width:2,height:1,read:edge)!.x==0)
+    precondition(DisplayScaleFilter.legacy.reference(uv:q,width:2,height:1,softPicture:true,read:edge)!.x==0.25)
+    precondition(abs(DisplayScaleFilter.bicubic.reference(uv:q,width:2,height:1,read:edge)!.x-0.203125)<1e-12)
+    precondition(DisplayScaleFilter.bicubic.weight(0.5)==0.5625 && DisplayScaleFilter.bicubic.weight(1.5)==(-0.0625))
+    for f in modes {precondition(f.reference(uv:SIMD2(.nan,0),width:1,height:1,read:edge)==nil && f.reference(uv:.zero,width:0,height:1,read:edge)==nil)}
+    let old=try JSONDecoder().decode(DisplayEngineOptions.self,from:Data(#"{"integerScaling":true,"queueDepth":1}"#.utf8))
+    precondition(old.scaleFilter == .legacy && old.integerScaling && old.queueDepth==1)
+    let bad=try JSONDecoder().decode(DisplayEngineOptions.self,from:Data(#"{"scaleFilter":99,"queueDepth":1}"#.utf8))
+    precondition(bad.scaleFilter == .legacy && bad.queueDepth==1)
+    for f in modes {
+        var o=DisplayEngineOptions.standard;o.scaleFilter=f
+        let restored=try JSONDecoder().decode(DisplayEngineOptions.self,from:JSONEncoder().encode(o));precondition(restored==o)
+        var p=CRTProfile.clean;p.scaleFilter=f == .legacy ? nil:f;p.mask=3;p.normalize()
+        let d=try JSONEncoder().encode(p),decoded=try JSONDecoder().decode(CRTProfile.self,from:d)
+        precondition(decoded==p && decoded.options.scaleFilter==f)
+        var legacy=try JSONSerialization.jsonObject(with:d) as! [String:Any];legacy.removeValue(forKey:"scaleFilter")
+        let original=try JSONDecoder().decode(CRTProfile.self,from:JSONSerialization.data(withJSONObject:legacy));precondition(original.mask==3 && original.options.scaleFilter == .legacy)
+        legacy["scaleFilter"]=999
+        let invalid=try JSONDecoder().decode(CRTProfile.self,from:JSONSerialization.data(withJSONObject:legacy));precondition(invalid.mask==3 && invalid.options.scaleFilter == .legacy)
+    }
+    print("PASS: \(count) D4 spatial filter fixtures, constant preservation, texel centers, clamped access, symmetry, kernels, downscale policy and migration")
 }
