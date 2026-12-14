@@ -17,6 +17,7 @@ MANUAL = ROOT / "trilogy" / "MANUAL.md"
 SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
+ARK_SESSION_PIN = "9583669936d468c3d2a578cacb071ffdb8a35b2f"
 
 
 def check_document(path, locale):
@@ -45,12 +46,18 @@ def main():
     parser.add_argument("--localizations", required=True, type=Path,
                         help="Private directory containing pt-PT.md, es.md, fr.md, de.md, it.md and ja.md")
     parser.add_argument("--musashi", required=True, type=Path, help="Prebuilt pinned Musashi checkout")
+    parser.add_argument("--ark-source", required=True, type=Path, help="Pinned shared AmigaRecompKit session source")
     parser.add_argument("--output", required=True, type=Path, help="New .app path; existing apps are preserved")
     args = parser.parse_args()
     output = args.output.resolve()
     if output.suffix != ".app" or output.exists():
         parser.error("output must be a new .app path")
     musashi = args.musashi.resolve()
+    ark = args.ark_source.resolve()
+    if subprocess.run(["git", "-C", str(ark), "diff", "--quiet", ARK_SESSION_PIN, "--",
+                       "runtime/ark_session.c", "runtime/ark_session.h"]).returncode != 0:
+        parser.error("ARK Session Engine sources differ from the qualified pin")
+
     if subprocess.check_output(["git", "-C", str(musashi), "rev-parse", "HEAD"], text=True).strip() != MUSASHI_PIN:
         parser.error("Musashi checkout does not match the pinned commit")
     subprocess.run(["make", "build/lotus_preview.o", "MUSASHI=" + str(musashi)], cwd=ROOT, check=True)
@@ -106,10 +113,14 @@ def main():
         with (contents / "Info.plist").open("wb") as file:
             plistlib.dump(metadata, file)
         executable = macos / "UltimateLotusTrilogy"
+        session = Path(temp) / "ark_session.o"
+        run("clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
+            "-I", ark / "runtime", "-c", ark / "runtime" / "ark_session.c", "-o", session)
         run("swiftc", "-swift-version", "5", "-O", "-framework", "AppKit",
+            "-import-objc-header", ark / "runtime" / "ark_session.h",
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionTests.swift",
-            SOURCES / "main.swift", "-o", executable)
+            SOURCES / "main.swift", session, "-o", executable)
         run("codesign", "--force", "--sign", "-", stage)
         run("codesign", "--verify", "--deep", "--strict", stage)
         run(executable, "--self-test", "--fixture", fixture)

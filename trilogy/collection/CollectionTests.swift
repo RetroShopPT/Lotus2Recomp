@@ -47,6 +47,7 @@ func collectionSelfTest(library: ManualLibrary, fixture: URL, bundledWorker: URL
     try require(next.field == 9, "Guest continued after rejected launch")
     let second = try supervisor.launch(game: two, source: a)
     try require(!supervisor.accepts(first) && supervisor.accepts(second), "Stale generation rejected")
+    try expectFailure("Stale generation cannot send STEP") { _ = try supervisor.step(fields: 8, generation: first) }
     let restarted = try supervisor.step(fields: 8)
     try require(restarted.field == 8 && restarted.steps == initial.steps && restarted.rgba == initial.rgba,
                 "Fresh child state after switching")
@@ -64,7 +65,10 @@ func collectionSelfTest(library: ManualLibrary, fixture: URL, bundledWorker: URL
         let (file, spec) = try resource(mode)
         let token = try supervisor.launch(game: game("fault", spec), source: file)
         try expectFailure("Malformed, truncated or stalled frame rejected") { _ = try supervisor.step() }
-        try require(supervisor.phase == .idle && !supervisor.accepts(token), "Fault closes session")
+        try require(supervisor.phase == .blocked && !supervisor.accepts(token), "Fault blocks stale session")
+        try expectFailure("Blocked worker cannot be replaced") { _ = try supervisor.launch(game: one, source: a) }
+        try supervisor.stop()
+        try require(supervisor.phase == .idle, "Explicit fault recovery")
     }
     for mode: UInt8 in [3, 4] {
         let (file, spec) = try resource(mode)

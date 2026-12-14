@@ -193,7 +193,7 @@ final class CollectionWindow: NSWindowController {
                 for i in 0..<batches {
                     guard !self.isQuitting() else { break }
                     guard ProcessInfo.processInfo.systemUptime < deadline else { break }
-                    let frame = try self.runtime.step(port1: scripted && (50..<53).contains(i) ? 16 : 0, fields: 8)
+                    let frame = try self.runtime.step(port1: scripted && (50..<53).contains(i) ? 16 : 0, fields: 8, generation: generation)
                     last = frame
                     if !frame.rgba.isEmpty { latest = frame.rgba }
                     audioFrames += frame.pcm.count / 4

@@ -37,3 +37,7 @@ No new original game execution: the former Lotus II reference ADF is unavailable
 ## Shared Session Engine INT-06
 
 See [native worker supervisor](session-supervisor/README.md) for actual process-level PAL/NTSC repeatability and fault recovery.
+
+## INT-07 native collection host
+
+See [ARK INT-07](collection/ARK-INT07.md) for shared supervisor integration, native real-worker restart qualification, package and manual self-tests.

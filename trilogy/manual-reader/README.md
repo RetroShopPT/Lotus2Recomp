@@ -88,3 +88,7 @@ checkpoint, so no new game execution or real inter-title switch is claimed.
 No independent native-speaker review or manual visual audit of all
 languages was performed. See [validation](../VALIDATION.md) and
 [reference research](../collection/REFERENCE-RESEARCH.md).
+
+## INT-07 build supplement
+
+The collection package now links the qualified Session Engine source. Supply `--ark-source /path/to/AmigaRecompKit` to `package.py`; see [shared native collection qualification](../collection/ARK-INT07.md). Manual edition 0.1.2 and all private translation inputs are unchanged.

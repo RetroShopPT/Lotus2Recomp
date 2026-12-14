@@ -92,6 +92,11 @@ protocol GuestWorker: AnyObject {
     func start() throws
     func step(port1: Int, port2: Int, fields: Int) throws -> GuestFrame
     func shutdown() -> Bool
+    func recover() -> Bool
+}
+
+extension GuestWorker {
+    func recover() -> Bool { shutdown() }
 }
 
 // Called only on the supervisor's serial owner queue. Pipe operations are
@@ -107,10 +112,11 @@ final class PipeGuestWorker: GuestWorker {
     private var previous: (UInt64, UInt64, UInt64) = (0, 0, 0)
     private var launched = false
 
-    init(executable: URL, resource: PreparedResource, timeout: TimeInterval = 5) throws {
+    init(executable: URL, resource: PreparedResource, timing: String = "pal", timeout: TimeInterval = 5) throws {
+        guard timing == "pal" || timing == "ntsc" else { throw CollectionError.invalidResource }
         self.timeout = timeout
         process.executableURL = executable
-        process.arguments = ["--pal", resource.file.path]
+        process.arguments = ["--" + timing, resource.file.path]
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -233,82 +239,215 @@ final class PipeGuestWorker: GuestWorker {
         return !process.isRunning
     }
 
-    func shutdown() -> Bool {
-        if closed { return true }
-        if launched, process.isRunning {
-            if usable {
-                do { try send("QUIT\n"); _ = try line() } catch { }
-            }
-            usable = false
-            if !waitForExit(0.2) {
-                process.terminate()
-                if !waitForExit(0.3) {
-                    // Only the child created by this object; never arbitrary PIDs.
-                    if process.isRunning { Darwin.kill(process.processIdentifier, SIGKILL) }
-                    guard waitForExit(1) else { return false }
-                }
-            }
-        }
+    private func closePipes() {
         try? input.fileHandleForWriting.close()
         try? output.fileHandleForReading.close()
-        closed = true
+        buffer.removeAll()
+        closed = true; usable = false
+    }
+
+    func shutdown() -> Bool {
+        if closed { return true }
+        if !launched { closePipes(); return true }
+        guard usable, process.isRunning, buffer.isEmpty else { return false }
+        do {
+            try send("QUIT\n")
+            guard try line() == "BYE", waitForExit(timeout),
+                  process.terminationReason == .exit, process.terminationStatus == 0,
+                  buffer.isEmpty else { usable = false; return false }
+            let fd = output.fileHandleForReading.fileDescriptor
+            try ready(fd, event: Int16(POLLIN), deadline: ProcessInfo.processInfo.systemUptime + timeout)
+            var trailing: UInt8 = 0
+            guard Darwin.read(fd, &trailing, 1) == 0 else { usable = false; return false }
+            closePipes()
+            return true
+        } catch { usable = false; return false }
+    }
+
+    func recover() -> Bool {
+        if closed { return true }
         usable = false
+        if launched, process.isRunning {
+            process.terminate()
+            if !waitForExit(0.3) {
+                if process.isRunning { Darwin.kill(process.processIdentifier, SIGKILL) }
+                guard waitForExit(2) else { return false }
+            }
+        }
+        closePipes()
         return true
     }
 
-    deinit { _ = shutdown() }
+    deinit { if !closed { _ = recover() } }
+}
+
+// The C state machine owns all phase, generation and barrier decisions.
+// Swift owns actual child resources. All operations run on one serial owner.
+private final class CollectionSessionResources {
+    let factory: (PreparedResource) throws -> GuestWorker
+    var pending: (CatalogGame, PreparedResource)?
+    var worker: GuestWorker?
+    var resource: PreparedResource?
+    var game: CatalogGame?
+    var stopped = false
+    var failure: Error?
+
+    init(factory: @escaping (PreparedResource) throws -> GuestWorker) { self.factory = factory }
+    func create(_ token: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer? {
+        guard worker == nil, let (game, prepared) = pending else { return nil }
+        do {
+            let child = try factory(prepared)
+            worker = child; resource = prepared; self.game = game; stopped = false
+            do { try child.start(); return token }
+            catch {
+                failure = error
+                // Failed startup is not an active game. Reap only our new
+                // child; if that cannot be confirmed retain it as blocked.
+                if child.recover() {
+                    worker = nil; resource = nil; self.game = nil
+                    return nil
+                }
+                return token
+            }
+        } catch { failure = error; return nil }
+    }
+    func destroy() {
+        guard worker == nil || stopped else { failure = CollectionError.shutdownFailed; return }
+        worker = nil; resource = nil; game = nil; stopped = false
+    }
 }
 
 final class CollectionSupervisor {
     enum Phase { case idle, active, blocked }
-    private(set) var phase: Phase = .idle
-    private(set) var generation: UInt64 = 0
-    private(set) var game: CatalogGame?
-    private var worker: GuestWorker?
-    private var resource: PreparedResource?
-    private let factory: (PreparedResource) throws -> GuestWorker
+    private let state = UnsafeMutablePointer<ArkSession>.allocate(capacity: 1)
+    private let descriptor = UnsafeMutablePointer<ArkGameAdapter>.allocate(capacity: 1)
+    private let identifier = strdup("lotus-collection-worker")!
+    private let owner: CollectionSessionResources
+    private var ticket = ArkSessionTicket()
 
-    init(factory: @escaping (PreparedResource) throws -> GuestWorker) { self.factory = factory }
+    init(factory: @escaping (PreparedResource) throws -> GuestWorker) {
+        owner = CollectionSessionResources(factory: factory)
+        state.initialize(to: ArkSession())
+        descriptor.initialize(to: ArkGameAdapter(
+            id: UnsafePointer(identifier),
+            preflight: { raw in
+                guard let raw = raw else { return 0 }
+                let context = Unmanaged<CollectionSessionResources>.fromOpaque(raw).takeUnretainedValue()
+                return context.pending != nil ? 1 : 0
+            },
+            create: { raw in
+                guard let raw = raw else { return nil }
+                let pointer = UnsafeMutableRawPointer(mutating: raw)
+                return Unmanaged<CollectionSessionResources>.fromOpaque(pointer).takeUnretainedValue().create(pointer)
+            },
+            destroy: { raw in
+                guard let raw = raw else { return }
+                Unmanaged<CollectionSessionResources>.fromOpaque(raw).takeUnretainedValue().destroy()
+            }))
+        precondition(ark_session_init(state, Unmanaged.passUnretained(owner).toOpaque(), { raw in
+            guard let raw = raw else { return 0 }
+            let context = Unmanaged<CollectionSessionResources>.fromOpaque(raw).takeUnretainedValue()
+            return context.worker == nil ? 1 : 0
+        }) != 0)
+    }
 
-    // Single owner only. Preflight before touching a running session.
+    var phase: Phase {
+        switch state.pointee.phase {
+        case ARK_SESSION_IDLE: return .idle
+        case ARK_SESSION_RUNNING: return .active
+        default: return .blocked
+        }
+    }
+    var generation: UInt64 { state.pointee.serial }
+    var game: CatalogGame? { owner.game }
+
+    func accepts(_ value: UInt64) -> Bool {
+        value == ticket.serial && ark_session_accepts(state, ticket) != 0
+    }
+
+    private func block() {
+        if state.pointee.phase == ARK_SESSION_RUNNING {
+            var next = ArkSessionTicket()
+            if ark_session_begin_stop(state, &next) != 0 { ticket = next }
+        }
+        _ = ark_session_fail(state, ticket)
+    }
+
+    private func drain(recover: Bool) throws {
+        if let worker = owner.worker {
+            // The serial queue owns STEP and all returned data. No HID,
+            // feedback, GPU submissions or audio device exist in MG-03A.
+            guard recover ? worker.recover() : worker.shutdown() else {
+                _ = ark_session_fail(state, ticket)
+                throw CollectionError.shutdownFailed
+            }
+            owner.stopped = true
+        }
+        for barrier in [ARK_SESSION_INPUT_SAFE, ARK_SESSION_PRODUCERS_STOPPED,
+                        ARK_SESSION_AUDIO_DRAINED, ARK_SESSION_VIDEO_DRAINED] {
+            guard ark_session_ack(state, ticket, UInt32(barrier)) != 0 else {
+                _ = ark_session_fail(state, ticket)
+                throw CollectionError.shutdownFailed
+            }
+        }
+    }
+
     func launch(game: CatalogGame, source: URL) throws -> UInt64 {
         guard let spec = game.spec else { throw CollectionError.unavailable }
-        guard generation < UInt64.max else { throw CollectionError.shutdownFailed }
+        guard phase != .blocked else { throw CollectionError.shutdownFailed }
+        // Verify and prepare the immutable private resource before disturbing
+        // the running guest. The C preflight sees only this prepared value.
         let prepared = try PreparedResource(source: source, spec: spec)
-        try stop()
-        generation += 1
-        let newWorker = try factory(prepared)
-        resource = prepared
-        worker = newWorker
-        self.game = game
-        phase = .blocked
-        do { try newWorker.start() }
-        catch { try stop(); throw error }
-        phase = .active
+        owner.pending = (game, prepared); owner.failure = nil
+        defer { owner.pending = nil }
+        var next = ArkSessionTicket()
+        let raw = Unmanaged.passUnretained(owner).toOpaque()
+        guard ark_session_begin_launch(state, descriptor, raw, &next) != 0 else {
+            throw CollectionError.shutdownFailed
+        }
+        ticket = next
+        if state.pointee.phase == ARK_SESSION_DRAINING { try drain(recover: false) }
+        let result = ark_session_finish(state, ticket)
+        if let failure = owner.failure {
+            // Startup failed and cleanup could not be confirmed: keep
+            // the owned child and require explicit stop-only recovery.
+            if result == ARK_SESSION_STARTED { block() }
+            throw failure
+        }
+        guard result == ARK_SESSION_STARTED else { throw CollectionError.shutdownFailed }
         return generation
     }
 
-    func accepts(_ value: UInt64) -> Bool { phase == .active && generation == value }
-
-    func step(port1: Int = 0, port2: Int = 0, fields: Int = 1) throws -> GuestFrame {
-        guard phase == .active, let worker = worker else { throw CollectionError.noSession }
+    func step(port1: Int = 0, port2: Int = 0, fields: Int = 1, generation expected: UInt64? = nil) throws -> GuestFrame {
+        guard accepts(expected ?? generation), let worker = owner.worker else { throw CollectionError.noSession }
         do { return try worker.step(port1: port1, port2: port2, fields: fields) }
-        catch {
-            // Reject stale events before draining; preserve blocked ownership on failure.
-            try stop()
-            throw error
-        }
+        catch { block(); throw error }
     }
 
     func stop() throws {
         guard phase != .idle else { return }
-        phase = .blocked
-        guard let worker = worker, worker.shutdown() else { throw CollectionError.shutdownFailed }
-        self.worker = nil
-        resource = nil
-        game = nil
-        phase = .idle
+        let recover = phase == .blocked
+        var next = ArkSessionTicket()
+        guard ark_session_begin_stop(state, &next) != 0 else { throw CollectionError.shutdownFailed }
+        ticket = next
+        try drain(recover: recover)
+        guard ark_session_finish(state, ticket) == ARK_SESSION_STOPPED else {
+            throw CollectionError.shutdownFailed
+        }
     }
 
-    deinit { try? stop() }
+    deinit {
+        // The application normally confirms stop on its owner queue before
+        // teardown. If that fails, retain the resource/child and native
+        // storage rather than silently destroying a potentially live worker.
+        if phase != .idle { try? stop() }
+        if phase != .idle { try? stop() }
+        guard phase == .idle else {
+            _ = Unmanaged.passRetained(owner)
+            return
+        }
+        state.deinitialize(count: 1); state.deallocate()
+        descriptor.deinitialize(count: 1); descriptor.deallocate()
+        free(identifier)
+    }
 }
