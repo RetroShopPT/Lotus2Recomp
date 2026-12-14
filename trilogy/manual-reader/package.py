@@ -17,7 +17,7 @@ MANUAL = ROOT / "trilogy" / "MANUAL.md"
 SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
-ARK_SESSION_PIN = "9583669936d468c3d2a578cacb071ffdb8a35b2f"
+ARK_SESSION_PIN = "db3ee9de741af4ee4bc0d48bc9bf5383ff35a7ec"
 
 
 def check_document(path, locale):
@@ -55,7 +55,7 @@ def main():
     musashi = args.musashi.resolve()
     ark = args.ark_source.resolve()
     if subprocess.run(["git", "-C", str(ark), "diff", "--quiet", ARK_SESSION_PIN, "--",
-                       "runtime/ark_session.c", "runtime/ark_session.h"]).returncode != 0:
+                       "runtime/ark_session.c", "runtime/ark_session.h", "runtime/apple/ARKOriginalMedia.swift", "display-engine/DisplayD7.swift"]).returncode != 0:
         parser.error("ARK Session Engine sources differ from the qualified pin")
 
     if subprocess.check_output(["git", "-C", str(musashi), "rev-parse", "HEAD"], text=True).strip() != MUSASHI_PIN:
@@ -116,11 +116,11 @@ def main():
         session = Path(temp) / "ark_session.o"
         run("clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
             "-I", ark / "runtime", "-c", ark / "runtime" / "ark_session.c", "-o", session)
-        run("swiftc", "-swift-version", "5", "-O", "-framework", "AppKit",
+        run("swiftc", "-swift-version", "5", "-O", "-framework", "AppKit", "-framework", "Metal", "-framework", "AVFoundation",
             "-import-objc-header", ark / "runtime" / "ark_session.h",
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionTests.swift",
-            SOURCES / "main.swift", session, "-o", executable)
+            SOURCES / "main.swift", ark / "runtime/apple/ARKOriginalMedia.swift", ark / "display-engine/DisplayD7.swift", session, "-o", executable)
         run("codesign", "--force", "--sign", "-", stage)
         run("codesign", "--verify", "--deep", "--strict", stage)
         run(executable, "--self-test", "--fixture", fixture)

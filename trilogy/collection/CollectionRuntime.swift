@@ -285,35 +285,53 @@ final class PipeGuestWorker: GuestWorker {
 // Swift owns actual child resources. All operations run on one serial owner.
 private final class CollectionSessionResources {
     let factory: (PreparedResource) throws -> GuestWorker
+    let mediaFactory: (() throws -> ARKOriginalMedia)?
     var pending: (CatalogGame, PreparedResource)?
     var worker: GuestWorker?
+    var media: ARKOriginalMedia?
+    var lastMediaStats: ARKMediaStats?
     var resource: PreparedResource?
     var game: CatalogGame?
     var stopped = false
     var failure: Error?
 
-    init(factory: @escaping (PreparedResource) throws -> GuestWorker) { self.factory = factory }
+    init(mediaFactory: (() throws -> ARKOriginalMedia)?, factory: @escaping (PreparedResource) throws -> GuestWorker) {
+        self.mediaFactory = mediaFactory; self.factory = factory
+    }
+    private func cleanupFailedStart() -> Bool {
+        if let worker = worker {
+            guard worker.recover() else { return false }
+            stopped = true
+        }
+        if let media = media {
+            guard media.drainAudio(recover:true), media.drainVideo(recover:true) else { return false }
+        }
+        worker = nil; media = nil; resource = nil; game = nil; stopped = false
+        return true
+    }
     func create(_ token: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer? {
-        guard worker == nil, let (game, prepared) = pending else { return nil }
+        guard worker == nil, media == nil, let (game, prepared) = pending else { return nil }
+        resource = prepared; self.game = game; stopped = false
         do {
+            // The optional native media consumer belongs to this game
+            // generation, never a previous worker or the application window.
+            media = try mediaFactory?()
             let child = try factory(prepared)
-            worker = child; resource = prepared; self.game = game; stopped = false
-            do { try child.start(); return token }
-            catch {
-                failure = error
-                // Failed startup is not an active game. Reap only our new
-                // child; if that cannot be confirmed retain it as blocked.
-                if child.recover() {
-                    worker = nil; resource = nil; self.game = nil
-                    return nil
-                }
-                return token
-            }
-        } catch { failure = error; return nil }
+            worker = child
+            try child.start()
+            return token
+        } catch {
+            failure = error
+            // Retain every unretired resource if cleanup cannot be proved.
+            return cleanupFailedStart() ? nil : token
+        }
     }
     func destroy() {
-        guard worker == nil || stopped else { failure = CollectionError.shutdownFailed; return }
-        worker = nil; resource = nil; game = nil; stopped = false
+        guard (worker == nil || stopped), (media == nil || media!.closed) else {
+            failure = CollectionError.shutdownFailed; return
+        }
+        lastMediaStats = media?.statistics()
+        worker = nil; media = nil; resource = nil; game = nil; stopped = false
     }
 }
 
@@ -325,8 +343,8 @@ final class CollectionSupervisor {
     private let owner: CollectionSessionResources
     private var ticket = ArkSessionTicket()
 
-    init(factory: @escaping (PreparedResource) throws -> GuestWorker) {
-        owner = CollectionSessionResources(factory: factory)
+    init(mediaFactory: (() throws -> ARKOriginalMedia)? = nil, factory: @escaping (PreparedResource) throws -> GuestWorker) {
+        owner = CollectionSessionResources(mediaFactory:mediaFactory,factory: factory)
         state.initialize(to: ArkSession())
         descriptor.initialize(to: ArkGameAdapter(
             id: UnsafePointer(identifier),
@@ -347,7 +365,7 @@ final class CollectionSupervisor {
         precondition(ark_session_init(state, Unmanaged.passUnretained(owner).toOpaque(), { raw in
             guard let raw = raw else { return 0 }
             let context = Unmanaged<CollectionSessionResources>.fromOpaque(raw).takeUnretainedValue()
-            return context.worker == nil ? 1 : 0
+            return context.worker == nil && context.media == nil ? 1 : 0
         }) != 0)
     }
 
@@ -374,21 +392,35 @@ final class CollectionSupervisor {
     }
 
     private func drain(recover: Bool) throws {
-        if let worker = owner.worker {
-            // The serial queue owns STEP and all returned data. No HID,
-            // feedback, GPU submissions or audio device exist in MG-03A.
-            guard recover ? worker.recover() : worker.shutdown() else {
-                _ = ark_session_fail(state, ticket)
+        func acknowledge(_ barrier: UInt32) throws {
+            guard ark_session_ack(state,ticket,barrier) != 0 else {
                 throw CollectionError.shutdownFailed
             }
-            owner.stopped = true
         }
-        for barrier in [ARK_SESSION_INPUT_SAFE, ARK_SESSION_PRODUCERS_STOPPED,
-                        ARK_SESSION_AUDIO_DRAINED, ARK_SESSION_VIDEO_DRAINED] {
-            guard ark_session_ack(state, ticket, UInt32(barrier)) != 0 else {
-                _ = ark_session_fail(state, ticket)
-                throw CollectionError.shutdownFailed
+        do {
+            // This diagnostic still has no asynchronous HID or feedback.
+            // Serial STEP ownership prevents production after the child exits.
+            try acknowledge(UInt32(ARK_SESSION_INPUT_SAFE))
+            if let worker = owner.worker, !owner.stopped {
+                guard recover ? worker.recover() : worker.shutdown() else {
+                    throw CollectionError.shutdownFailed
+                }
+                owner.stopped = true
             }
+            try acknowledge(UInt32(ARK_SESSION_PRODUCERS_STOPPED))
+            // Prove actual independent media completion before the native
+            // barrier acknowledgement. Never infer GPU drain from a timer.
+            if let media = owner.media {
+                guard media.drainAudio(recover:recover) else { throw CollectionError.shutdownFailed }
+            }
+            try acknowledge(UInt32(ARK_SESSION_AUDIO_DRAINED))
+            if let media = owner.media {
+                guard media.drainVideo(recover:recover) else { throw CollectionError.shutdownFailed }
+            }
+            try acknowledge(UInt32(ARK_SESSION_VIDEO_DRAINED))
+        } catch {
+            _ = ark_session_fail(state,ticket)
+            throw error
         }
     }
 
@@ -420,9 +452,20 @@ final class CollectionSupervisor {
 
     func step(port1: Int = 0, port2: Int = 0, fields: Int = 1, generation expected: UInt64? = nil) throws -> GuestFrame {
         guard accepts(expected ?? generation), let worker = owner.worker else { throw CollectionError.noSession }
-        do { return try worker.step(port1: port1, port2: port2, fields: fields) }
+        do {
+            let frame = try worker.step(port1:port1,port2:port2,fields:fields)
+            try owner.media?.consume(rgba:frame.rgba,pcm:frame.pcm)
+            return frame
+        } catch { block(); throw error }
+    }
+
+    func mediaSnapshot(generation expected:UInt64) throws -> Data {
+        guard accepts(expected) else { throw CollectionError.noSession }
+        do { return try owner.media?.latest() ?? Data() }
         catch { block(); throw error }
     }
+    var mediaStatistics: ARKMediaStats? { owner.media?.statistics() }
+    var retiredMediaStatistics: ARKMediaStats? { owner.lastMediaStats }
 
     func stop() throws {
         guard phase != .idle else { return }

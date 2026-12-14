@@ -92,3 +92,7 @@ languages was performed. See [validation](../VALIDATION.md) and
 ## INT-07 build supplement
 
 The collection package now links the qualified Session Engine source. Supply `--ark-source /path/to/AmigaRecompKit` to `package.py`; see [shared native collection qualification](../collection/ARK-INT07.md). Manual edition 0.1.2 and all private translation inputs are unchanged.
+
+## INT-08 build supplement
+
+The collection also links the pinned shared Original media source and Display D7. See [native media qualification](../collection/ARK-INT08.md). The seven private manual editions remain 0.1.2; no installed app was replaced.

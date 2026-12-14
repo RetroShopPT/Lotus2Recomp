@@ -29,7 +29,7 @@ final class CollectionWindow: NSWindowController {
     }
 
     init(library: ManualLibrary, worker: URL) {
-        runtime = CollectionSupervisor { try PipeGuestWorker(executable: worker, resource: $0) }
+        runtime = CollectionSupervisor(mediaFactory:{try ARKOriginalMedia()}) { try PipeGuestWorker(executable:worker,resource:$0) }
         manual = ManualWindowController(library: library)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 760),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -43,7 +43,7 @@ final class CollectionWindow: NSWindowController {
         let headline = NSTextField(labelWithString: "ULTIMATE LOTUS TRILOGY")
         headline.font = .systemFont(ofSize: 29, weight: .heavy)
         headline.textColor = .systemTeal
-        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   COLLECTION LAB   /   MG-03A")
+        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   COLLECTION LAB   /   INT-08")
         tagline.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         tagline.textColor = .secondaryLabelColor
         for g in CatalogGame.entries { selection.addItem(withTitle: "\(g.year) — \(g.title)") }
@@ -74,7 +74,7 @@ final class CollectionWindow: NSWindowController {
         screen.layer?.backgroundColor = NSColor.black.cgColor
         screen.layer?.cornerRadius = 9
         screen.setAccessibilityLabel("Last valid diagnostic raster")
-        let warning = NSTextField(wrappingLabelWithString: "REFERENCE DIAGNOSTIC ONLY — No playable collection, live audio or physical controllers yet.")
+        let warning = NSTextField(wrappingLabelWithString: "REFERENCE DIAGNOSTIC ONLY — Metal readback and offline Original audio; no audible output or physical controller play.")
         warning.font = .systemFont(ofSize: 12, weight: .medium)
         warning.textColor = .secondaryLabelColor
         let stack = NSStackView(views: [headline, tagline, selection, information, sourceLabel,
@@ -199,13 +199,14 @@ final class CollectionWindow: NSWindowController {
                     audioFrames += frame.pcm.count / 4
                 }
                 guard let last = last, self.runtime.accepts(generation) else { throw CollectionError.noSession }
-                let imageData = latest
+                let imageData = try self.runtime.mediaSnapshot(generation:generation)
+                guard imageData == latest || latest.isEmpty else { throw ARKMediaError.parity }
                 let audio = audioFrames
                 DispatchQueue.main.async {
                     guard self.activeGeneration == generation else { return }
                     self.currentField = last.field
                     if !imageData.isEmpty { self.screen.image = Self.image(imageData) }
-                    self.finish("Field \(last.field) | CPU steps \(last.steps) | PCM frames drained \(audio) (not played)",
+                    self.finish("Field \(last.field) | CPU steps \(last.steps) | PCM frames processed \(audio) (offline; tail drains on stop)",
                                 phase: .active, generation: generation)
                 }
             } catch {

@@ -41,3 +41,7 @@ See [native worker supervisor](session-supervisor/README.md) for actual process-
 ## INT-07 native collection host
 
 See [ARK INT-07](collection/ARK-INT07.md) for shared supervisor integration, native real-worker restart qualification, package and manual self-tests.
+
+## INT-08 Original media resources
+
+See [ARK INT-08](collection/ARK-INT08.md) for native Metal and offline AVAudioEngine ownership, actual worker/media parity, retirement and package qualification.
