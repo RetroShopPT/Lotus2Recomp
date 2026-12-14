@@ -9,6 +9,7 @@ import Metal
         let renderer=try RTGPresenter(device:device)
         let saga=try SagaMetal(device:device,source:String(contentsOfFile:CommandLine.arguments[1],encoding:.utf8))
         try checkScaleFilters(device:device,queue:queue,renderer:renderer)
+        try checkPool(device:device,queue:queue,renderer:renderer)
         var tested=0
         for (w,h) in [(1,1),(17,11),(320,200),(640,480),(1280,720)] {
             let layout=RTGSurfaceLayout(width:w,height:h,rowBytes:w*4+12)!
@@ -52,6 +53,30 @@ import Metal
         }
         do{_ = try renderer.upload(Data(count:3),layout:RTGSurfaceLayout(width:1,height:1)!);throw Failure.unexpectedAcceptance}catch PreviewError.mismatch{}
         print("PASS: \(tested) RTG Metal cases, padded CPU upload and SAGA GPU decode-to-render, exact BGRA and letterbox")
+    }
+
+    static func checkPool(device:MTLDevice,queue:MTLCommandQueue,renderer:RTGPresenter)throws{
+        let layout=RTGSurfaceLayout(width:17,height:11,rowBytes:80)!
+        let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:17,height:11,mipmapped:false);d.storageMode = .shared;d.usage = .renderTarget
+        guard let a=device.makeTexture(descriptor:d),let b=device.makeTexture(descriptor:d),let first=queue.makeCommandBuffer(),let second=queue.makeCommandBuffer() else{throw Failure.device}
+        let red=Data(repeating:31,count:layout.byteCount),blue=Data(repeating:201,count:layout.byteCount)
+        try renderer.encodeUploaded(first,data:red,layout:layout,target:a,profile:.clean,pooled:true)
+        try renderer.encodeUploaded(second,data:blue,layout:layout,target:b,profile:.clean,pooled:true)
+        guard renderer.texturePoolStats.active==2 && renderer.texturePoolStats.created==2 else{throw Failure.mismatch}
+        first.commit();second.commit();first.waitUntilCompleted();second.waitUntilCompleted()
+        guard first.status == .completed,second.status == .completed else{throw Failure.command}
+        func verify(_ target:MTLTexture,_ expected:UInt8)throws{
+            var bytes=Data(count:17*11*4)
+            bytes.withUnsafeMutableBytes{target.getBytes($0.baseAddress!,bytesPerRow:17*4,from:MTLRegionMake2D(0,0,17,11),mipmapLevel:0)}
+            guard bytes.allSatisfy({$0==expected}) else{throw Failure.mismatch}
+        }
+        try verify(a,31);try verify(b,201)
+        guard let third=queue.makeCommandBuffer() else{throw Failure.command}
+        try renderer.encodeUploaded(third,data:blue,layout:layout,target:a,profile:.clean,pooled:true)
+        guard renderer.texturePoolStats.hits==1 else{throw Failure.mismatch}
+        third.commit();third.waitUntilCompleted();guard third.status == .completed else{throw Failure.command};try verify(a,201)
+        renderer.purgeIdleTextures();guard renderer.texturePoolStats.idle==0 else{throw Failure.mismatch}
+        print("PASS: D5 RTG pool, overlapping commands, padded uploads, exact pixels and recycling")
     }
 
     // D4 compares the real shader against the portable sampling reference.

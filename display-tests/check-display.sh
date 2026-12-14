@@ -9,7 +9,10 @@ import sys
 root,tmp=map(Path,sys.argv[1:]);s=(root/'preview/CRTMaskLibrary.swift').read_text()
 s=s.replace('import Cocoa\n','');a=s.index('    func swatch(');b=s.index('    static func selfTest()',a);s=s[:a]+s[b:];s=s.replace('            precondition(mode.swatch(strength:0.55,pitch:1,compensation:true).isValid)\n','');s=s.replace('neutral RGB averages, swatches,','neutral RGB averages,');(tmp/'CRTMaskPortable.swift').write_text(s)
 PY
-swiftc -O "$ROOT/preview/DisplayEngine.swift" "$ROOT/preview/GameConfiguration.swift" "$ROOT/preview/PresentationTimeline.swift" "$TMP/CRTMaskPortable.swift" "$ROOT/display-tests/DisplayEngineTest.swift" -o "$TMP/test"
+cc -O2 -std=c11 -Wall -Wextra -Werror -I "$ROOT/preview" "$ROOT/preview/display_compare.c" "$ROOT/display-tests/compare_test.c" -o "$TMP/compare"
+if [ "${DISPLAY_COMPARE_BENCH:-0}" = 1 ]; then "$TMP/compare" --benchmark; else "$TMP/compare"; fi
+cc -O2 -std=c11 -Wall -Wextra -Werror -c "$ROOT/preview/display_compare.c" -o "$TMP/display_compare.o"
+swiftc -D DISPLAY_NATIVE_COMPARE -import-objc-header "$ROOT/preview/display_compare.h" -O "$TMP/display_compare.o" "$ROOT/preview/DisplayEngine.swift" "$ROOT/preview/GameConfiguration.swift" "$ROOT/preview/PresentationTimeline.swift" "$TMP/CRTMaskPortable.swift" "$ROOT/display-tests/DisplayEngineTest.swift" -o "$TMP/test"
 "$TMP/test"
 for f in DisplayEngine CRTDisplay CRTMaskLibrary GameConfiguration PresentationTimeline ConfigurationWindow InteractivePreview; do swiftc -frontend -parse "$ROOT/preview/$f.swift"; done
 printf '%s\n' 'PASS: seven Swift files parsed; AppKit and Metal not typechecked by this script'

@@ -345,6 +345,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             note("Legacy follows Soft Picture. Explicit filters override it; advanced filters use bilinear when either axis is reduced. Lanczos 3 has the highest GPU cost. Integer scaling changes geometry, not sampling.")
             row("Metal queue",pop(["Low latency · 1 frame","Balanced · 2 frames","Adaptive · experimental"],display.adaptiveQueue ? 2:display.queueDepth-1,#selector(queueDepthChanged(_:))))
             row("Exact texture reuse",toggle(display.exactTextureReuse,#selector(textureReuseChanged(_:))))
+            row("Metal texture pool (experimental)",toggle(display.texturePool,#selector(texturePoolChanged(_:))))
+            row("NEON exact compare (experimental)",toggle(display.neonCompare,#selector(neonCompareChanged(_:))))
+            note("Texture pool recycles only released resources. NEON compare requires Exact texture reuse; "+(DisplayTextureHistory.neonAvailable ? "ARM64 NEON is compiled in.":"system comparison is used on this build."))
             row("Display telemetry",toggle(display.telemetry,#selector(displayTelemetryChanged(_:))))
             note("Integer scaling uses whole source rows in physical pixels; 4:3 correction retains its aspect. Small windows fall back to fit. Reuse compares complete pixels; the frame clock is never skipped. Telemetry appears with the FPS counter.")
             note("SDR PICTURE TUNING  •  100% is neutral")
@@ -452,6 +455,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func vignetteChanged(_ s:NSSlider){editDisplay{$0.vignette=s.doubleValue}}
     @objc private func cornersChanged(_ s:NSSlider){editDisplay{$0.cornerRadius=s.doubleValue}}
     @objc private func textureReuseChanged(_ s:NSButton){editDisplay{$0.exactTextureReuse=s.state == .on}}
+    @objc private func texturePoolChanged(_ s:NSButton){editDisplay{$0.texturePool=s.state == .on}}
+    @objc private func neonCompareChanged(_ s:NSButton){editDisplay{$0.neonCompare=s.state == .on}}
     @objc private func displayTelemetryChanged(_ s:NSButton){editDisplay{$0.telemetry=s.state == .on}}
     @objc private func gainChanged(_ s:NSSlider){editDisplay{$0.tone.gain=s.doubleValue}}
     @objc private func contrastChanged(_ s:NSSlider){editDisplay{$0.tone.contrast=s.doubleValue}}
@@ -595,10 +600,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(abs(state.displayOptions.tone.gain-1.2)<0.001 && abs(state.displayOptions.tone.gamma-1.4)<0.001)
         choose(#selector(queueDepthChanged(_:)),2);slide(#selector(vignetteChanged(_:)),0.5);slide(#selector(cornersChanged(_:)),0.12)
         precondition(state.displayOptions.adaptiveQueue && abs(state.displayOptions.vignette-0.5)<0.001 && abs(state.displayOptions.cornerRadius-0.12)<0.001)
+        toggle(#selector(texturePoolChanged(_:)),true);toggle(#selector(neonCompareChanged(_:)),true)
+        precondition(state.displayOptions.texturePool && state.displayOptions.neonCompare)
         choose(#selector(scaleFilterChanged(_:)),DisplayScaleFilter.lanczos2.rawValue)
         precondition(state.displayOptions.scaleFilter == .lanczos2)
-        panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+12)
-        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==37)
+        panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+14)
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==39)
         precondition(LotusStudioTheme.load(testDefaults) == .classic)
         precondition(panel.footerStatus.stringValue.contains("LIVE SETTINGS"))
         panel.window?.close()

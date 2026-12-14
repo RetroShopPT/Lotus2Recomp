@@ -87,6 +87,8 @@ struct DisplayEngineOptions: Codable, Equatable {
     var scaleFilter=DisplayScaleFilter.legacy
     var integerScaling=false
     var exactTextureReuse=false
+    var texturePool=false
+    var neonCompare=false
     var queueDepth=2
     var adaptiveQueue=false
     var telemetry=false
@@ -116,13 +118,15 @@ extension DisplayTone {
     }
 }
 extension DisplayEngineOptions {
-    private enum CodingKeys:String,CodingKey{case integerScaling,exactTextureReuse,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
+    private enum CodingKeys:String,CodingKey{case integerScaling,exactTextureReuse,texturePool,neonCompare,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
     init(from decoder:Decoder)throws{
         self = .standard
         guard let c=try? decoder.container(keyedBy:CodingKeys.self) else{return}
         integerScaling=(try? c.decode(Bool.self,forKey:.integerScaling)) ?? false
         scaleFilter=(try? c.decode(DisplayScaleFilter.self,forKey:.scaleFilter)) ?? .legacy
         exactTextureReuse=(try? c.decode(Bool.self,forKey:.exactTextureReuse)) ?? false
+        texturePool=(try? c.decode(Bool.self,forKey:.texturePool)) ?? false
+        neonCompare=(try? c.decode(Bool.self,forKey:.neonCompare)) ?? false
         queueDepth=(try? c.decode(Int.self,forKey:.queueDepth)) ?? 2
         adaptiveQueue=(try? c.decode(Bool.self,forKey:.adaptiveQueue)) ?? false
         telemetry=(try? c.decode(Bool.self,forKey:.telemetry)) ?? false
@@ -161,12 +165,31 @@ struct DisplayViewport: Equatable {
     }
     var shaderVector:SIMD4<Float>{SIMD4(Float(x),Float(y),Float(width),Float(height))}
 }
-// CPU-side exact repeat decision. Data equality may use optimized system
-// routines; no custom NEON instructions or hash collision assumptions.
+// CPU-side exact repeat decision. System Data equality stays the default.
+// The optional C path uses explicit ARM64 NEON when compiled for that ISA.
 struct DisplayTextureHistory {
     private var bytes:Data?
     mutating func reset(){bytes=nil}
-    func canReuse(_ candidate:Data,enabled:Bool)->Bool{enabled && bytes==candidate}
+    static var neonAvailable:Bool {
+        #if DISPLAY_NATIVE_COMPARE
+        return display_equal_has_neon() != 0
+        #else
+        return false
+        #endif
+    }
+    func canReuse(_ candidate:Data,enabled:Bool,neon:Bool=false)->Bool{
+        guard enabled,let prior=bytes,prior.count==candidate.count else{return false}
+        #if DISPLAY_NATIVE_COMPARE
+        if neon && Self.neonAvailable{
+            return prior.withUnsafeBytes{ (a:UnsafeRawBufferPointer) in
+                candidate.withUnsafeBytes{ (b:UnsafeRawBufferPointer) in
+                    display_equal_bytes(a.bindMemory(to:UInt8.self).baseAddress,b.bindMemory(to:UInt8.self).baseAddress,prior.count) != 0
+                }
+            }
+        }
+        #endif
+        return prior==candidate
+    }
     mutating func publish(_ data:Data,enabled:Bool){bytes=enabled ? data:nil}
 }
 struct DisplayEngineCounters {
@@ -175,7 +198,7 @@ struct DisplayEngineCounters {
         if reused{self.reused &+= 1}else{allocations &+= 1;uploadedBytes &+= UInt64(max(0,bytes))}
     }
     mutating func queueFull(){backpressure &+= 1}
-    var summary:String{"Tex \(allocations) | Reuse \(reused) | Upload \(uploadedBytes/1024) KiB | Busy \(backpressure)"}
+    var summary:String{"Uploads \(allocations) | Reuse \(reused) | Upload \(uploadedBytes/1024) KiB | Busy \(backpressure)"}
 }
 
 // Optional encoded-SDR output-space effects. Local coordinates in physical pixels.
@@ -323,6 +346,79 @@ struct CRTProfileLibrary: Codable, Equatable {
         for _ in 0..<Self.capacity where !a.isAtEnd {
             guard let item=try? a.decode(Lossy.self) else{break}
             if let e=item.value{_ = save(name:e.name,profile:e.profile)}
+        }
+    }
+}
+
+// D5: bounded idle/active resource cache. A lease is a lifetime token: the
+// resource cannot return to the cache until the last owner releases the token.
+// A GPU submission must retain the lease (not just the resource) to completion.
+final class DisplayResourceLease<Resource> {
+    let resource:Resource
+    private let returned:((Resource)->Void)?
+    init(_ resource:Resource,returned:((Resource)->Void)?=nil){self.resource=resource;self.returned=returned}
+    deinit{returned?(resource)}
+}
+// Single-owner completion pin: release exactly once from the completion
+// handler. If a command is discarded, ARC releases the pin and its leases.
+final class DisplayCompletionPin<Resource> {
+    private var leases:[DisplayResourceLease<Resource>]
+    init(_ leases:[DisplayResourceLease<Resource>]){self.leases=leases}
+    func release(){leases.removeAll()}
+}
+struct DisplayPoolStats:Equatable {
+    var created:UInt64=0,hits:UInt64=0,bypasses:UInt64=0
+    var active=0,idle=0,logicalBytes=0
+    var summary:String{"Pool \(hits) hits / \(created) new | \(active) active / \(idle) idle | \(logicalBytes/1024) KiB logical | \(bypasses) bypass"}
+}
+// All bookkeeping is serialized, including returns from GPU completion
+// threads. Limits cover tracked resources, not caller-owned fallback resources
+// or actual driver memory overhead. No waiting for a GPU slot; exhaustion
+// uses the old unpooled allocation path. Factory must not call this pool.
+final class DisplayLeasePool<Key:Equatable,Resource> {
+    private struct Entry{let key:Key,bytes:Int,resource:Resource}
+    private let lock=NSLock(),limit:Int,budget:Int
+    private var idle=[Entry](),stats=DisplayPoolStats(),enabled=false,generation:UInt64=0
+    init(limit:Int,budget:Int){self.limit=max(0,limit);self.budget=max(0,budget)}
+    var snapshot:DisplayPoolStats{lock.lock();defer{lock.unlock()};return stats}
+    private func removeIdle(){for e in idle{stats.logicalBytes-=e.bytes};idle.removeAll();stats.idle=0}
+    func setEnabled(_ value:Bool){
+        lock.lock();defer{lock.unlock()}
+        guard enabled != value else{return};enabled=value;generation &+= 1
+        removeIdle()
+    }
+    func purgeIdle(){lock.lock();defer{lock.unlock()};removeIdle()}
+    func checkout(key:Key,bytes:Int,allocate:()->Resource?)->DisplayResourceLease<Resource>?{
+        guard bytes>0 else{return nil}
+        lock.lock();defer{lock.unlock()}
+        if enabled,let i=idle.firstIndex(where:{$0.key==key && $0.bytes==bytes}){
+            let e=idle.remove(at:i);stats.idle-=1;stats.active+=1;stats.hits &+= 1
+            return lease(e,generation:generation)
+        }
+        if enabled,limit>0,bytes<=budget{
+            // Evict old idle entries only; never recycle active storage.
+            while !idle.isEmpty && (stats.active+stats.idle>=limit || stats.logicalBytes>budget-bytes){
+                let e=idle.removeFirst();stats.idle-=1;stats.logicalBytes-=e.bytes
+            }
+            if stats.active+stats.idle<limit && stats.logicalBytes<=budget-bytes{
+                guard let r=allocate() else{return nil}
+                stats.active+=1;stats.logicalBytes+=bytes;stats.created &+= 1
+                return lease(Entry(key:key,bytes:bytes,resource:r),generation:generation)
+            }
+        }
+        guard let r=allocate() else{return nil}
+        stats.bypasses &+= 1
+        return DisplayResourceLease(r)
+    }
+    private func lease(_ entry:Entry,generation token:UInt64)->DisplayResourceLease<Resource>{
+        let key=entry.key,bytes=entry.bytes
+        return DisplayResourceLease(entry.resource){[weak self] resource in
+            guard let self=self else{return}
+            self.lock.lock();defer{self.lock.unlock()}
+            self.stats.active-=1
+            if self.enabled && token==self.generation{
+                self.idle.append(Entry(key:key,bytes:bytes,resource:resource));self.stats.idle+=1
+            }else{self.stats.logicalBytes-=bytes}
         }
     }
 }

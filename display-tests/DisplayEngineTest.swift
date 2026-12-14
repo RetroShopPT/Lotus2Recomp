@@ -3,6 +3,7 @@ import Foundation
 @main struct DisplayEngineTest {
     static func main() throws {
         try checkDisplayScaleFilters()
+        try checkDisplayPool()
         var geometryCases=0
         // Physical drawable sizes, many odd boundaries and non-320 sources.
         for sw in [160,256,320,640,1280] {for sh in [144,200,256,480,720] {
@@ -183,7 +184,7 @@ import Foundation
         for mode in 0...3 {for mask in CRTMask.allCases {for pitch in 0...3 {for soft in [false,true] {for integer in [false,true] {
             var c=AmigaGameConfiguration();c.engine = .musashi;c.videoStandard = .ntsc;c.presentationFPS=120;c.smoothMotion=true;c.volume=0.19;c.swapPorts=true;c.showFPS=true
             c.displayMode=mode;c.intensity=0.4;c.shadowMask=mask.rawValue;c.maskPitch=pitch;c.maskStrength=0.8;c.maskCompensation=false;c.aspect43=true;c.softPicture=soft
-            var o=c.displayOptions;o.integerScaling=integer;o.adaptiveQueue=true;o.queueDepth=1;o.exactTextureReuse=true;o.telemetry=true;o.tone.gamma=1.2;o.vignette=0.3;o.cornerRadius=0.11;o.scaleFilter=soft ? .lanczos2:.bicubic;c.displayEngine=o
+            var o=c.displayOptions;o.integerScaling=integer;o.adaptiveQueue=true;o.queueDepth=1;o.exactTextureReuse=true;o.texturePool=true;o.neonCompare=true;o.telemetry=true;o.tone.gamma=1.2;o.vignette=0.3;o.cornerRadius=0.11;o.scaleFilter=soft ? .lanczos2:.bicubic;c.displayEngine=o
             let saved=CRTProfile.capture(c)
             var target=c;target.displayMode=0;target.shadowMask=1;target.intensity=0;target.softPicture = !soft
             var t=target.displayOptions;t.integerScaling = !integer;t.tone = .neutral;t.cornerRadius=0;t.scaleFilter = .legacy;target.displayEngine=t
@@ -283,4 +284,82 @@ func checkDisplayScaleFilters()throws {
         let invalid=try JSONDecoder().decode(CRTProfile.self,from:JSONSerialization.data(withJSONObject:legacy));precondition(invalid.mask==3 && invalid.options.scaleFilter == .legacy)
     }
     print("PASS: \(count) D4 spatial filter fixtures, constant preservation, texel centers, clamped access, symmetry, kernels, downscale policy and migration")
+}
+
+// D5: validate logical ownership, eviction, budget, disable/re-enable, and
+// concurrent completion-like release using CPU stand-ins for Metal resources.
+func checkDisplayPool()throws {
+    final class Resource {let id:Int;init(_ id:Int){self.id=id}}
+    let pool=DisplayLeasePool<Int,Resource>(limit:2,budget:128)
+    var next=0
+    func acquire(_ key:Int,_ bytes:Int=64)->DisplayResourceLease<Resource>{
+        pool.checkout(key:key,bytes:bytes){next+=1;return Resource(next)}!
+    }
+    var off:DisplayResourceLease<Resource>?=acquire(1);precondition(off!.resource.id==1 && pool.snapshot.active==0)
+    off=nil;pool.setEnabled(true)
+    var a:DisplayResourceLease<Resource>?=acquire(1),b:DisplayResourceLease<Resource>?=acquire(1)
+    precondition(a!.resource !== b!.resource && pool.snapshot.active==2 && pool.snapshot.logicalBytes==128)
+    // The CPU can drop its copy while a GPU/history pin retains the same lease.
+    let oldID=a!.resource.id
+    let pin=DisplayCompletionPin([a!]);a=nil
+    var bypass:DisplayResourceLease<Resource>?=acquire(1)
+    precondition(bypass!.resource.id != oldID && bypass!.resource !== b!.resource && pool.snapshot.active==2)
+    bypass=nil;pin.release();pin.release()
+    precondition(pool.snapshot.idle==1 && pool.snapshot.active==1)
+    a=acquire(1);precondition(a!.resource.id==oldID && pool.snapshot.hits==1)
+    b=nil;a=nil;precondition(pool.snapshot.idle==2 && pool.snapshot.active==0)
+    // Different sizes and keys evict only idle entries. No reuse across keys.
+    a=acquire(2,128);precondition(a!.resource.id != oldID && pool.snapshot.idle==0 && pool.snapshot.logicalBytes==128)
+    pool.setEnabled(false);precondition(pool.snapshot.active==1 && pool.snapshot.logicalBytes==128)
+    pool.setEnabled(true);a=nil;precondition(pool.snapshot.active==0 && pool.snapshot.idle==0 && pool.snapshot.logicalBytes==0)
+    a=acquire(3);a=nil;pool.purgeIdle();precondition(pool.snapshot.logicalBytes==0)
+    precondition(pool.checkout(key:1,bytes:0,allocate:{Resource(-1)})==nil)
+    let saved=pool.snapshot;precondition(pool.checkout(key:1,bytes:64,allocate:{nil})==nil && pool.snapshot==saved)
+    a=acquire(5,129);precondition(pool.snapshot.active==0 && pool.snapshot.logicalBytes==0);a=nil
+    // Simulated frame history and two in-flight jobs; all active resources
+    // must be distinct. Random, deterministic release order and dimensions.
+    let sim=DisplayLeasePool<Int,Resource>(limit:12,budget:768)
+    sim.setEnabled(true);var live=[DisplayResourceLease<Resource>](),state:UInt64=123
+    for step in 0..<20000 {
+        state=state &* 6364136223846793005 &+ 1
+        if step%127==0{sim.setEnabled(false);sim.setEnabled(true)}
+        if step%113==0{sim.purgeIdle()}
+        if !live.isEmpty && (state>>32)%3==0{live.remove(at:Int((state>>40)%UInt64(live.count)))}
+        else{
+            let k=Int((state>>33)%5),bytes=(k+1)*32
+            let x=sim.checkout(key:k,bytes:bytes){next+=1;return Resource(next)}!
+            precondition(!live.contains(where:{$0.resource === x.resource}));live.append(x)
+            if live.count>24{live.removeFirst()}
+        }
+        let v=sim.snapshot;precondition(v.active>=0 && v.idle>=0 && v.active+v.idle<=12 && v.logicalBytes>=0 && v.logicalBytes<=768)
+    }
+    live.removeAll();sim.purgeIdle();precondition(sim.snapshot.logicalBytes==0 && sim.snapshot.active==0 && sim.snapshot.idle==0)
+    // Concurrent completion-like returns. Protect the external identity set
+    // independently to detect simultaneous leases of the same resource.
+    let concurrent=DisplayLeasePool<Int,Resource>(limit:6,budget:384);concurrent.setEnabled(true)
+    let testLock=NSLock();var active=Set<ObjectIdentifier>()
+    DispatchQueue.concurrentPerform(iterations:4000){i in
+        let token=concurrent.checkout(key:i%3,bytes:64){Resource(i)}!
+        let id=ObjectIdentifier(token.resource)
+        testLock.lock();precondition(active.insert(id).inserted);testLock.unlock()
+        let stats=concurrent.snapshot;precondition(stats.active+stats.idle<=6 && stats.logicalBytes<=384)
+        testLock.lock();precondition(active.remove(id) != nil);testLock.unlock()
+        withExtendedLifetime(token){}
+    }
+    concurrent.purgeIdle();precondition(active.isEmpty && concurrent.snapshot.active==0 && concurrent.snapshot.logicalBytes==0)
+    let old=try JSONDecoder().decode(DisplayEngineOptions.self,from:Data(#"{"exactTextureReuse":true,"scaleFilter":5}"#.utf8))
+    precondition(!old.texturePool && !old.neonCompare && old.exactTextureReuse && old.scaleFilter == .lanczos3)
+    var o=old;o.texturePool=true;o.neonCompare=true
+    let decoded=try JSONDecoder().decode(DisplayEngineOptions.self,from:JSONEncoder().encode(o));precondition(decoded==o)
+    let malformed=try JSONDecoder().decode(DisplayEngineOptions.self,from:Data(#"{"texturePool":"bad","neonCompare":5,"queueDepth":1}"#.utf8))
+    precondition(!malformed.texturePool && !malformed.neonCompare && malformed.queueDepth==1)
+    var h=DisplayTextureHistory();var comparisons=0
+    for n in 0...256{
+        let data=Data((0..<n).map{UInt8(truncatingIfNeeded:$0*13+n)})
+        h.publish(data,enabled:true)
+        precondition(h.canReuse(data,enabled:true,neon:true) && h.canReuse(data,enabled:true) && !h.canReuse(data,enabled:false,neon:true))
+        if n>0{var altered=data;altered[n-1]^=1;precondition(!h.canReuse(altered,enabled:true,neon:true))}
+        comparisons+=1
+    }
+    print("PASS: 24000 D5 pool operations, lease pinning, budget, fallback, eviction, disable, concurrent returns; \(comparisons) Swift comparison fixtures and preference migration; native NEON=\(DisplayTextureHistory.neonAvailable)")
 }

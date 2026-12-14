@@ -237,11 +237,15 @@ enum CRTMode: Int, CaseIterable {
 enum PreviewError: Error { case metal, pipeline, texture, command, mismatch }
 final class Presenter {
     let device:MTLDevice, queue:MTLCommandQueue, pipeline:MTLRenderPipelineState
-    private var image:MTLTexture
+    private var imageLease:DisplayResourceLease<MTLTexture>
+    private var image:MTLTexture{imageLease.resource}
+    private let sourcePool=DisplayLeasePool<RTGSurfaceLayout,MTLTexture>(limit:12,budget:3*1024*1024)
+    var texturePoolStats:DisplayPoolStats{sourcePool.snapshot}
     private var inFlight=0
     var displayOptions=DisplayEngineOptions.standard {
         didSet {
             if !displayOptions.exactTextureReuse{textureHistory.reset()}
+            sourcePool.setEnabled(displayOptions.texturePool)
             if oldValue != displayOptions{pacing.reset(fps:presentationFPS)}
         }
     }
@@ -250,7 +254,7 @@ final class Presenter {
     private var pacing=DisplayPacing()
     var presentationFPS=60 {didSet{if oldValue != presentationFPS{pacing.reset(fps:presentationFPS)}}}
     var activeQueueDepth:Int{displayOptions.adaptiveQueue ? pacing.depth:displayOptions.queueDepth}
-    var pacingSummary:String{"Queue \(activeQueueDepth) | " + pacing.summary}
+    var pacingSummary:String{"Queue \(activeQueueDepth) | " + pacing.summary + (displayOptions.texturePool ? " | "+texturePoolStats.summary:"")}
     var canSubmit:Bool {inFlight<activeQueueDepth}
     func noteBackpressure(){displayCounters.queueFull();if displayOptions.adaptiveQueue{pacing.queueFull()}}
     var mode:CRTMode = .arcade
@@ -266,17 +270,18 @@ final class Presenter {
     var enhancedMotion=false {didSet{if oldValue != enhancedMotion{resetMotion()}}}
     private let motionPipeline:MTLComputePipelineState
     private let emptyFlow:MTLTexture
-    private struct Field {let sequence:UInt64,texture:MTLTexture}
+    private struct Field {let sequence:UInt64,lease:DisplayResourceLease<MTLTexture>;var texture:MTLTexture{lease.resource}}
     private var timeline=AmigaPresentationTimeline()
     private var history=[Field]()
     private var flowCache:(older:UInt64,newer:UInt64,forward:MTLTexture,backward:MTLTexture)?
     private(set) var compensatedPairs=0
     private(set) var neoCounters=NEOFrameCounters()
     private var neoSequence:UInt64?,neoEpoch:UInt64=0
-    private var previous:MTLTexture?
+    private var previousLease:DisplayResourceLease<MTLTexture>?
+    private var previous:MTLTexture?{previousLease?.resource}
     private var transitionStart:Double?
     private var lastSequence:UInt64?
-    func resetMotion(){transitionStart=nil;lastSequence=nil;previous=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil;neoSequence=nil;neoEpoch &+= 1;neoCounters.resetHistory();pacing.reset(fps:presentationFPS)}
+    func resetMotion(){transitionStart=nil;lastSequence=nil;previousLease=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil;neoSequence=nil;neoEpoch &+= 1;neoCounters.resetHistory();pacing.reset(fps:presentationFPS)}
     var motionInterval:Double=141648.0/7093790.0 {
         didSet{
             if motionInterval != oldValue{
@@ -314,36 +319,38 @@ final class Presenter {
         let td=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
         td.storageMode = .shared;td.usage = .shaderRead
         guard let t=d.makeTexture(descriptor:td) else {throw PreviewError.texture}
-        image=t
+        imageLease=DisplayResourceLease(t)
         guard upload(Data(repeating:0,count:rgbaBytes)) else{throw PreviewError.texture}
     }
     // A published source texture is immutable. Metal command buffers retain
     // their resources, so future uploads never overwrite pixels in flight.
     @discardableResult func upload(_ data:Data,sequence:UInt64?=nil)->Bool {
         guard data.count==rgbaBytes else{return false}
-        let reused=textureHistory.canReuse(data,enabled:displayOptions.exactTextureReuse)
-        let t:MTLTexture
-        if reused {t=image} else {
-            let td=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
-            td.storageMode = .shared;td.usage = .shaderRead
-            guard let allocated=device.makeTexture(descriptor:td) else{return false}
-            t=allocated
+        let reused=textureHistory.canReuse(data,enabled:displayOptions.exactTextureReuse,neon:displayOptions.neonCompare)
+        let lease:DisplayResourceLease<MTLTexture>
+        if reused {lease=imageLease} else {
+            guard let acquired=sourcePool.checkout(key:RTGSurfaceLayout(width:w,height:h)!,bytes:rgbaBytes,allocate:{
+                let td=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
+                td.storageMode = .shared;td.usage = .shaderRead
+                return device.makeTexture(descriptor:td)
+            }) else{return false}
+            lease=acquired
             data.withUnsafeBytes{b in
-                if let ptr=b.baseAddress{t.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:ptr,bytesPerRow:w*4)}
+                if let ptr=b.baseAddress{lease.resource.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:ptr,bytesPerRow:w*4)}
             }
         }
         textureHistory.publish(data,enabled:displayOptions.exactTextureReuse)
         displayCounters.upload(bytes:data.count,reused:reused)
         if smoothMotion,let seq=sequence,let last=lastSequence,last<UInt64.max,seq==last+1 {
-            previous=image;transitionStart=ProcessInfo.processInfo.systemUptime
-        }else{previous=nil;transitionStart=nil}
-        image=t;lastSequence=smoothMotion ? sequence:nil
+            previousLease=imageLease;transitionStart=ProcessInfo.processInfo.systemUptime
+        }else{previousLease=nil;transitionStart=nil}
+        imageLease=lease;lastSequence=smoothMotion ? sequence:nil
         neoSequence=sequence
         if let seq=sequence{neoCounters.sourceFrame(sequence:seq,pixels:data)}else{neoCounters.resetHistory()}
         if enhancedMotion && smoothMotion,let seq=sequence{
             if let last=timeline.fields.last,seq != last && (last==UInt64.max || seq != last+1){flowCache=nil}
             timeline.push(seq,now:ProcessInfo.processInfo.systemUptime)
-            if !history.contains(where:{$0.sequence==seq}){history.append(Field(sequence:seq,texture:t))}
+            if !history.contains(where:{$0.sequence==seq}){history.append(Field(sequence:seq,lease:lease))}
             history.removeAll{!timeline.fields.contains($0.sequence)}
         }else{timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil}
         return true
@@ -366,7 +373,7 @@ final class Presenter {
         if present != nil && !canSubmit{noteBackpressure();return false}
         guard let geometry=DisplayViewport.fit(width:width,height:height,sourceWidth:w,sourceHeight:h,aspect43:aspect43,integer:displayOptions.integerScaling),
               let cmd=queue.makeCommandBuffer() else {throw PreviewError.command}
-        var current=image,prior=previous ?? image,phase=transitionStart.map{Self.motionPhase(elapsed:ProcessInfo.processInfo.systemUptime-$0,interval:motionInterval)} ?? 1
+        var currentLease=imageLease,priorLease=previousLease ?? imageLease,phase=transitionStart.map{Self.motionPhase(elapsed:ProcessInfo.processInfo.systemUptime-$0,interval:motionInterval)} ?? 1
         var motion=false,forward=emptyFlow,backward=emptyFlow
         var presentedSequence=neoSequence
         if enhancedMotion && smoothMotion{
@@ -374,11 +381,11 @@ final class Presenter {
             if let selection=timeline.select(now:ProcessInfo.processInfo.systemUptime),
                let older=history.first(where:{$0.sequence==selection.older}),
                let newer=history.first(where:{$0.sequence==selection.newer}) {
-                current=newer.texture;prior=older.texture
+                currentLease=newer.lease;priorLease=older.lease
                 phase=Float(selection.phase);presentedSequence=phase==0 ? older.sequence:newer.sequence
                 if let p=testPhase,history.count>=2{
                     let a=history[history.count-2],b=history[history.count-1]
-                    current=b.texture;prior=a.texture;phase=Float(max(0,min(1,p)))
+                    currentLease=b.lease;priorLease=a.lease;phase=Float(max(0,min(1,p)))
                     if phase<1 && a.texture !== b.texture{(forward,backward)=try flow(for:a,newer:b,command:cmd);motion=true}
                 }else if selection.older != selection.newer && phase<1 && older.texture !== newer.texture {
                     (forward,backward)=try flow(for:older,newer:newer,command:cmd);motion=true
@@ -389,10 +396,13 @@ final class Presenter {
         let vw=geometry.width,vh=geometry.height
         e.setViewport(MTLViewport(originX:geometry.x,originY:geometry.y,width:vw,height:vh,znear:0,zfar:1))
         e.setRenderPipelineState(pipeline)
-        e.setFragmentTexture(current,index:0);e.setFragmentTexture(prior,index:1)
+        e.setFragmentTexture(currentLease.resource,index:0);e.setFragmentTexture(priorLease.resource,index:1)
         e.setFragmentTexture(forward,index:2);e.setFragmentTexture(backward,index:3)
         let filter=displayOptions.scaleFilter.effective(sourceWidth:w,sourceHeight:h,viewport:geometry)
-        var presentation=SIMD4<Float>(softPicture ? 1:0,smoothMotion ? phase:1,motion ? 1:0,Float(filter.rawValue))
+        // Exact identical source textures do not need a second filtered sample.
+        // Keep the original phase for presentation diagnostics.
+        let renderPhase:Float=displayOptions.exactTextureReuse && currentLease.resource === priorLease.resource ? 1:(smoothMotion ? phase:1)
+        var presentation=SIMD4<Float>(softPicture ? 1:0,renderPhase,motion ? 1:0,Float(filter.rawValue))
         e.setFragmentBytes(&presentation,length:MemoryLayout<SIMD4<Float>>.stride,index:3)
         var settings=mode.parameters(intensity)
         e.setFragmentBytes(&settings,length:MemoryLayout<SIMD4<Float>>.stride,index:0)
@@ -414,7 +424,10 @@ final class Presenter {
         e.setFragmentBytes(&edges,length:MemoryLayout<SIMD4<Float>>.stride,index:6)
         e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
         e.endEncoding()
+        // The command retains textures but not pool leases. The asynchronous
+        // completion handler pins the exact history/current pair until done.
         if let drawable=present{
+            let pin=DisplayCompletionPin([currentLease,priorLease])
             let sequence=presentedSequence,generation=neoEpoch
             // Intermediate blend/motion submissions, not proven novel pixels.
             let synthetic=smoothMotion && phase>0 && phase<1
@@ -423,7 +436,8 @@ final class Presenter {
             let measure=displayOptions.adaptiveQueue || displayOptions.telemetry
             let token=pacing.generation
             let submitted=measure ? ProcessInfo.processInfo.systemUptime:0
-            cmd.addCompletedHandler{[weak self] result in
+            cmd.addCompletedHandler{[weak self,pin] result in
+                pin.release()
                 let ok=result.status == .completed
                 let wall=measure ? ProcessInfo.processInfo.systemUptime-submitted:0
                 let start=measure ? result.gpuStartTime:0,end=measure ? result.gpuEndTime:0
@@ -441,6 +455,7 @@ final class Presenter {
         }else{
             // Readback tests remain synchronous and deterministic.
             cmd.commit();cmd.waitUntilCompleted()
+            withExtendedLifetime(currentLease){};withExtendedLifetime(priorLease){}
             guard cmd.status == .completed else{throw PreviewError.command}
         }
         return true
@@ -717,6 +732,23 @@ final class Presenter {
             }
         }}
         displayOptions = .standard
+        // D5 native pool smoke test: recycle only after the previous
+        // frame/history releases. Distinct changing fixtures must not alias.
+        let pooled=try Presenter();pooled.mode = .pixel;pooled.shadowMask = .off
+        pooled.displayOptions.texturePool=true
+        guard let poolOutput=pooled.device.makeTexture(descriptor:desc) else{throw PreviewError.texture}
+        pass.colorAttachments[0].texture=poolOutput
+        for i in 0..<24{
+            var sample=gray;sample[0]=UInt8(i);sample[1]=UInt8(255-i)
+            guard pooled.upload(sample) else{throw PreviewError.texture}
+            try pooled.encode(pass,width:640,height:480)
+            poolOutput.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+            guard rgb(0,40)==[128,UInt8(255-i),UInt8(i)] else{throw PreviewError.mismatch}
+        }
+        guard pooled.texturePoolStats.hits>=22 && pooled.texturePoolStats.created==2 else{throw PreviewError.mismatch}
+        pooled.displayOptions.texturePool=false
+        guard pooled.texturePoolStats.idle==0 else{throw PreviewError.mismatch}
+        print("PASS: D5 OCS pool, 24 changing frames with two source allocations")
         print("PASS: D1 GPU SDR reference, neutral identity, exact texture reuse/sequence preservation, identical motion pair and odd integer viewport")
     }
 }
@@ -727,6 +759,9 @@ final class Presenter {
 final class RTGPresenter {
     let device:MTLDevice
     private let pipeline:MTLRenderPipelineState,emptyFlow:MTLTexture,maskTiles:[MTLTexture]
+    private let uploadPool=DisplayLeasePool<RTGSurfaceLayout,MTLTexture>(limit:6,budget:96*1024*1024)
+    var texturePoolStats:DisplayPoolStats{uploadPool.snapshot}
+    func purgeIdleTextures(){uploadPool.purgeIdle()}
     init(device d:MTLDevice)throws{
         device=d
         let lib=try d.makeLibrary(source:shader,options:nil),desc=MTLRenderPipelineDescriptor()
@@ -751,6 +786,24 @@ final class RTGPresenter {
         guard let t=device.makeTexture(descriptor:d) else{throw PreviewError.texture}
         data.withUnsafeBytes{t.replace(region:MTLRegionMake2D(0,0,layout.width,layout.height),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:layout.rowBytes)}
         return t
+    }
+    // Opt-in pooled upload+render. Source never escapes to the caller. The
+    // lease is pinned until the caller commits and Metal finishes this command.
+    // Callers must commit or discard the buffer; never reuse it after failure.
+    func encodeUploaded(_ command:MTLCommandBuffer,data:Data,layout:RTGSurfaceLayout,target:MTLTexture,profile:CRTProfile,pooled:Bool=false)throws{
+        guard command.device === device,command.status == .notEnqueued,layout.accepts(data) else{throw PreviewError.mismatch}
+        uploadPool.setEnabled(pooled)
+        let key=RTGSurfaceLayout(width:layout.width,height:layout.height)!
+        guard let lease=uploadPool.checkout(key:key,bytes:key.byteCount,allocate:{
+            let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:layout.width,height:layout.height,mipmapped:false);d.storageMode = .shared;d.usage = .shaderRead
+            return device.makeTexture(descriptor:d)
+        }) else{throw PreviewError.texture}
+        data.withUnsafeBytes{lease.resource.replace(region:MTLRegionMake2D(0,0,layout.width,layout.height),mipmapLevel:0,withBytes:$0.baseAddress!,bytesPerRow:layout.rowBytes)}
+        // Register before encoding: even a partially encoded/failed command
+        // cannot allow premature recycling if it is later submitted.
+        let pin=DisplayCompletionPin([lease])
+        command.addCompletedHandler{[pin] _ in pin.release()}
+        try encode(command,source:lease.resource,target:target,profile:profile)
     }
     // Distinct, nonaliasing textures, retained and immutable to the CPU until
     // completion; caller must order all producer writes before this encoder.
