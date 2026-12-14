@@ -173,3 +173,8 @@ display-engine-check:
 .PHONY: display-rtg-metal-check
 display-rtg-metal-check:
 	sh display-tests/check-rtg-metal.sh
+
+.PHONY: display-ocs-metal-check
+display-ocs-metal-check: | $(BUILD)
+	$(SWIFTC) -swift-version 5 -O -framework Cocoa -framework Metal preview/DisplayEngine.swift preview/GameConfiguration.swift preview/PresentationTimeline.swift preview/CRTMaskLibrary.swift preview/CRTDisplay.swift display-tests/OCSMetalTest.swift -o $(BUILD)/display-ocs-metal-test
+	$(BUILD)/display-ocs-metal-test

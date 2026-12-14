@@ -1,0 +1,73 @@
+Observed native qualification results, 14 December 2026, Apple M1 Pro.
+Source: Remote Desktop Commander command output on user's Mac, temporary private repository clones. Transcribed result lines, excluding paths and command/tool metadata. No ROM or game assets.
+
+D5: 49248 exact comparison cases, unaligned ranges, tails and mismatch locations (NEON=1). D5 portable tests passed natively. Initial Metal compile failed: parentTexture renamed to parent.
+D6: corrected Metal API spelling, explicit SIMD3<Double> fixture type (Apple compiler rejected heterogeneous collection inference in initial D6). Final corrected test content verified on both repos.
+
+Reusable kit:
+PASS: 49248 exact comparison cases, unaligned ranges, tails and mismatch locations (NEON=1)
+PASS: 30411 D4 spatial filter fixtures, constant preservation, texel centers, clamped access, symmetry, kernels, downscale policy and migration
+PASS: 24000 D5 pool operations, lease pinning, budget, fallback, eviction, disable, concurrent returns; 257 Swift comparison fixtures and preference migration; native NEON=true
+PASS: 61740 D6 quality completion decisions, 43320 separable filter parity fixtures, 420 SDR glow fixtures and preference migration
+PASS: 2023 RTG layout cases and 15876 size-aware viewport cases, padding and 64 MiB limit
+PASS: fourteen procedural mask tiles, neutral RGB averages, zero strength and pitch policy
+PASS: 896 reusable CRT profile roundtrips and library guards
+PASS: 114 D4/D6 GPU filter cases, 19464 pixels, maximum channel error 1
+PASS: D5 RTG pool, overlapping commands, padded uploads, exact pixels and recycling
+PASS: D6 SDR glow, 140 pixels, alpha, clamp and zero-strength bypass
+PASS: 10 RTG Metal cases, padded CPU upload and SAGA GPU decode-to-render, exact BGRA and letterbox
+D6_KIT_NATIVE_DONE (exit code 0)
+
+Lotus:
+PASS: 49248 exact comparison cases, unaligned ranges, tails and mismatch locations (NEON=1)
+PASS: 30411 D4 spatial filter fixtures, constant preservation, texel centers, clamped access, symmetry, kernels, downscale policy and migration
+PASS: 24000 D5 pool operations, lease pinning, budget, fallback, eviction, disable, concurrent returns; 257 Swift comparison fixtures and preference migration; native NEON=true
+PASS: 61740 D6 quality completion decisions, 43320 separable filter parity fixtures, 420 SDR glow fixtures and preference migration
+PASS: 254200 viewport cases, exact legacy geometry and integer fit/fallback
+PASS: 104976 SDR reference colors, finite ranges, neutral identity and luminance
+PASS: 1000 exact repeat decisions incl. single-byte differences, enable/disable, byte counters and reset
+PASS: legacy preference migration, complete round-trip, isolated normalization and malformed enhancement recovery
+PASS: 14 mask tiles, 8064 RGBA texels, neutral RGB averages, stable IDs
+PASS: 12012 timeline phase cases incl. counters > 2^53 and UInt64.max, wrap and nonfinite interval
+PASS: 81120 D2 edge-filter cases, neutral identity, bounds and symmetry
+PASS: 2940 D2 completion cases across 7 refresh rates, hysteresis, p90, invalid timestamps, generation reset and pressure
+PASS: D2 preference roundtrip and D1 migration, malformed fields isolated
+PASS: 2023 RTG layout cases and 15876 size-aware viewport cases, padding and 64 MiB limit
+PASS: 896 CRT profile roundtrips and appearance isolation, 16-profile capacity, malformed entry recovery and duplicate guards
+PASS: seven Swift files parsed; AppKit and Metal not typechecked by this script
+PASS: 114 D4/D6 GPU filter cases, 19464 pixels, maximum channel error 1
+PASS: D5 RTG pool, overlapping commands, padded uploads, exact pixels and recycling
+PASS: D6 SDR glow, 140 pixels, alpha, clamp and zero-strength bypass
+PASS: 10 RTG Metal cases, padded CPU upload and SAGA GPU decode-to-render, exact BGRA and letterbox
+PASS: Metal presentation on Apple M1 Pro, 307200 BGRA pixels, nearest sampling and letterbox
+PASS: NeoGeo scanlines/CRT, 2464000 pixels, 2x/2.5x/3x, 18% beam, 6% mask, 10% vignette, <=1 channel rounding
+PASS: classic monitor RGB mask, NeoGeo/classic zero-intensity bypass, 4:3 viewport
+PASS: optional Soft Picture edge interpolation, nearest rollback, experimental motion phase and discontinuity reset
+PASS: bidirectional tile motion midpoint 48384/48384, exact endpoints, pair cache, scene-cut fallback and reset
+PASS: 12 custom masks x three physical pitches, 9216000 GPU pixels, compensation, letterbox, zero strength and no double mask
+PASS: D5 OCS pool, 24 changing frames with two source allocations
+PASS: D1 GPU SDR reference, neutral identity, exact texture reuse/sequence preservation, identical motion pair and odd integer viewport
+D6_LOTUS_NATIVE_DONE (exit code 0)
+
+D6 spatial benchmark: Apple M1 Pro; 3 warmup + 15 measured pairs; GPU milliseconds, not game FPS
+source=320x200 target=960x600 filter=bicubic path=reference gpu_median_ms=0.4727 gpu_p90_ms=0.9229
+source=320x200 target=960x600 filter=bicubic path=separable gpu_median_ms=0.5217 gpu_p90_ms=1.0836
+source=320x200 target=960x600 filter=lanczos2 path=reference gpu_median_ms=0.5962 gpu_p90_ms=0.9288
+source=320x200 target=960x600 filter=lanczos2 path=separable gpu_median_ms=0.6698 gpu_p90_ms=0.6853
+source=320x200 target=960x600 filter=lanczos3 path=reference gpu_median_ms=0.8349 gpu_p90_ms=0.9500
+source=320x200 target=960x600 filter=lanczos3 path=separable gpu_median_ms=0.9469 gpu_p90_ms=1.2607
+source=320x200 target=1920x1200 filter=bicubic path=reference gpu_median_ms=1.0705 gpu_p90_ms=1.4266
+source=320x200 target=1920x1200 filter=bicubic path=separable gpu_median_ms=1.2550 gpu_p90_ms=1.6592
+source=320x200 target=1920x1200 filter=lanczos2 path=reference gpu_median_ms=1.3646 gpu_p90_ms=1.3891
+source=320x200 target=1920x1200 filter=lanczos2 path=separable gpu_median_ms=1.5463 gpu_p90_ms=1.7226
+source=320x200 target=1920x1200 filter=lanczos3 path=reference gpu_median_ms=2.4211 gpu_p90_ms=3.0878
+source=320x200 target=1920x1200 filter=lanczos3 path=separable gpu_median_ms=2.7049 gpu_p90_ms=2.7257
+source=640x480 target=1920x1440 filter=bicubic path=reference gpu_median_ms=1.2833 gpu_p90_ms=1.3064
+source=640x480 target=1920x1440 filter=bicubic path=separable gpu_median_ms=1.5049 gpu_p90_ms=1.5254
+source=640x480 target=1920x1440 filter=lanczos2 path=reference gpu_median_ms=1.6452 gpu_p90_ms=1.6511
+source=640x480 target=1920x1440 filter=lanczos2 path=separable gpu_median_ms=1.8467 gpu_p90_ms=1.8498
+source=640x480 target=1920x1440 filter=lanczos3 path=reference gpu_median_ms=2.9017 gpu_p90_ms=3.5796
+source=640x480 target=1920x1440 filter=lanczos3 path=separable gpu_median_ms=3.2818 gpu_p90_ms=3.3000
+PASS: 9 paired spatial workloads, 270 measured commands; no game FPS claim (exit code 0)
+
+Interpretation: separable path slower on median in every measured workload, keep reference path default and label separable experimental. Some p90 results better; not universal improvement. Synthetic RTG clean picture, no motion, no scanout or live gameplay. Native NEON exact compare passed; its microbenchmark had coarse timing in small/early-exit scenarios and no automatic selection. Adaptive quality decision logic tested synthetically, live behavior not yet exercised. Full AppKit app compilation/1P/2P replay and real input-to-photon timing remain unverified. HDR/EDR output deferred.

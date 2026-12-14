@@ -18,7 +18,7 @@ All three new controls default off (glow defaults to zero).
   from earlier contexts or tiers. Report effective filter and GPU p50/p90/p99
   with display telemetry. This is GPU workload feedback, not scanout latency,
   native game FPS or a guarantee of any display refresh. RTG remains explicit.
-* **Optimized spatial shader:** optional separable row accumulation with
+* **Separable spatial shader (experimental):** optional separable row accumulation with
   factored normalization and zero-weight tap skipping, including signed
   Lanczos/Catmull-Rom weights. Original D4 branch remains available; identical
   mathematical result in the portable reference, but native floating point
@@ -48,3 +48,29 @@ readback is not used in live rendering. Full application AppKit tests and
 private 1P/2P replay remain required before release. See checkpoint test logs
 for actual native outcomes. No HDR/EDR output path or benchmark-based automatic
 NEON selection is introduced in D6. No ROMs, ADFs or game assets included.
+
+## Native checkpoint, Apple M1 Pro
+
+Both native RTG parity suites passed (114 filter cases, 19,464 pixels, maximum
+channel error one; glow 140 pixels; pooled upload and SAGA decode-to-render).
+Lotus standalone OCS `Presenter.selfTest()` passed, including 48,384/48,384
+motion midpoint matches, twelve custom masks and 24 changing pooled frames.
+The C NEON equality suite passed natively. The explicit `SIMD3<Double>` fixture
+type fixes an Apple Swift inference error. `SpatialBenchmark.swift` measured
+nine clean RTG workloads: the separable path was slower in all nine medians,
+so keep the D4 reference path as default; neither path implies live FPS.
+See the accompanying D6 native results text for observations and timings.
+Adaptive quality is only synthetically exercised, and full AppKit application
+validation and private gameplay replay remain pending. The new standalone
+Lotus `make display-ocs-metal-check` target reproduces the OCS self-test.
+For the reusable kit benchmark, run from the repository root:
+
+```sh
+TMP=$(mktemp -d)
+swiftc -swift-version 5 -O -framework Cocoa -framework Metal \
+  display-engine/DisplayEngine.swift display-engine/CRTMaskLibrary.swift \
+  display-engine/RTGPresenter.swift display-engine/tests/SpatialBenchmark.swift \
+  -o "$TMP/spatial-bench"
+"$TMP/spatial-bench"
+rm -rf "$TMP"
+```
