@@ -3,7 +3,7 @@ import Foundation
 /// Portable UI model for AmigaRecompKit. No game, renderer or CPU dependencies.
 public enum InterfaceEngine {
     public static let name = "Interface Engine"
-    public static let version = "0.4.0"
+    public static let version = "0.6.0"
 }
 
 public struct InterfacePalette: Equatable {
