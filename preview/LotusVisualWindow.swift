@@ -19,11 +19,12 @@ import SwiftUI
     private let read:()->AmigaGameConfiguration?
     private let commit:(AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?
     let theme:InterfaceTheme
+    let language:InterfaceLanguage
     private var maskImages:[String:NSImage]=[:]
 
     init(defaults:UserDefaults,theme:InterfaceTheme,read:@escaping()->AmigaGameConfiguration?,
          commit:@escaping(AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?) {
-        self.defaults=defaults;self.theme=theme;self.read=read;self.commit=commit
+        self.defaults=defaults;self.theme=theme;self.language=LotusInterfacePreferences.language(defaults);self.read=read;self.commit=commit
         do{library=try LotusVisualAdapter.loadLibrary(defaults)}
         catch{notice="Visual library is unreadable. Existing data are preserved."}
         reload()
@@ -162,21 +163,21 @@ import SwiftUI
     let done:()->Void
     var body:some View {
         VStack(spacing:8) {
-            Picker("Visual catalog",selection:Binding(get:{model.mode},set:{model.changeMode($0)})) {
-                Text("Masks").tag(0);Text("Picture").tag(1);Text("Scaling").tag(2);Text("Profiles").tag(3)
+            Picker(InterfaceText.visualStudio.text(model.language),selection:Binding(get:{model.mode},set:{model.changeMode($0)})) {
+                Text(InterfaceText.shadowMasks.text(model.language)).tag(0);Text(InterfaceText.displayPresets.text(model.language)).tag(1);Text(InterfaceText.scaleFilters.text(model.language)).tag(2);Text(InterfaceText.profiles.text(model.language)).tag(3)
             }.pickerStyle(.segmented).disabled(model.draft?.dirty==true).padding([.horizontal,.top])
             if let draft=model.draft {
-                InterfaceVisualPanel(draft:draft,theme:model.theme,library:model.library,
+                InterfaceVisualPanel(draft:draft,labels:.localized(model.language),theme:model.theme,searchLocale:model.language.locale,library:model.library,
                     setFavorite:{model.setFavorite($0,$1,$2)},preview:{model.preview($0)},
                     select:{model.select($0,$1)},apply:{model.apply($0)},cancel:{model.cancel($0)})
                 if draft.dirty{Text("Apply or cancel the current draft before switching catalogs.").font(.caption).foregroundStyle(.secondary)}
             } else if model.mode==3,let library=model.library {
-                InterfaceVisualProfilesPanel(library:library,catalogs:model.catalogs,scope:model.profileScope,notice:model.notice,submit:{model.profile($0,$1)})
+                InterfaceVisualProfilesPanel(library:library,catalogs:model.catalogs,scope:model.profileScope,labels:.localized(model.language),notice:model.notice,submit:{model.profile($0,$1)})
             } else {Text("Visual library unavailable. Existing preferences are preserved.").padding()}
             if model.mode != 3,let notice=model.notice{Text(notice).font(.caption).foregroundStyle(.secondary)}
             HStack {
                 Text("Static previews • host appearance only").font(.caption).foregroundStyle(.secondary)
-                Spacer();Button("Done",action:done)
+                Spacer();Button(InterfaceText.back.text(model.language),action:done)
             }.padding()
         }.frame(minWidth:640,idealWidth:760,minHeight:500,idealHeight:620)
     }

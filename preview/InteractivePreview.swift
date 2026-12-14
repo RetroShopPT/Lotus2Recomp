@@ -53,9 +53,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.visual-ie11.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.visual-ie12.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.27 Hybrid — IE11 Visual Studio"
+    static let version="0.27 Hybrid — IE12 Visual Studio"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -321,7 +321,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             do{
                 let data=try BackupEngine.read(url),incoming=try LotusSettingsBackup.load(data)
                 let confirm=NSAlert();confirm.messageText="Restore saved settings?"
-                confirm.informativeText="A verified backup of your current settings is created first. Display, audio and controller settings are restored; CPU and video timing changes apply on the next launch. The race stays paused."
+                confirm.informativeText="A verified backup of your current settings is created first. Display, audio and controller settings are restored. Version 2 also restores the visual library and interface language; version 1 preserves them. CPU and video timing changes apply on the next launch. The race stays paused."
                 confirm.addButton(withTitle:"Restore");confirm.addButton(withTitle:"Cancel")
                 confirm.beginSheetModal(for:self.window){[weak self] response in
                     guard let self=self,response == .alertFirstButtonReturn,!self.closing else{return}

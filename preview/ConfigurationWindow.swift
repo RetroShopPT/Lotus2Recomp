@@ -33,6 +33,10 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let readVisual:(()->AmigaGameConfiguration?)?
     private let applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?
     private var visualSheet:NSWindow?
+    private var menuSheet:NSWindow?
+    private var menuCommand:((InterfaceMenuCommand)->Void)?
+    private var invalidateMenu:(()->Void)?
+
     private var invalidateVisualSheet:(()->Void)?
     private var closingStudio=false
     private let closed:()->Void
@@ -106,6 +110,13 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         inputTimer=timer;RunLoop.main.add(timer,forMode:.common)
     }
     private func pollStudioInput(){
+        if let menu=menuSheet {
+            guard controllerNavigation,window?.attachedSheet===menu,menu.isVisible,menu.isKeyWindow,NSApp.isActive,let route=menuCommand else{studioInput.reset();return}
+            let sample=studioSampler?().first
+            let mask=InterfaceCommand.normalizedMask(directions:sample?.directions ?? 0,buttons:sample?.buttons ?? 0)
+            if let command=studioInput.poll(device:sample?.connection,mask:mask,now:ProcessInfo.processInfo.systemUptime,active:true){route(InterfaceMenuCommand(command))}
+            return
+        }
         guard controllerNavigation,let w=window,w.isVisible,w.isKeyWindow,!w.isMiniaturized,w.attachedSheet==nil,NSApp.isActive else{studioInput.reset();return}
         let sample=studioSampler?().first
         let mask=InterfaceCommand.normalizedMask(directions:sample?.directions ?? 0,buttons:sample?.buttons ?? 0)
@@ -285,12 +296,41 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         a.addButton(withTitle:"Restore Defaults");a.addButton(withTitle:"Cancel")
         a.beginSheetModal(for:w){[weak self] response in if response == .alertFirstButtonReturn{self?.resetDefaults()}}
     }
+    @objc private func languageChanged(_ sender:NSPopUpButton){
+        guard InterfaceLanguage.allCases.indices.contains(sender.indexOfSelectedItem) else{return}
+        LotusInterfacePreferences.setLanguage(InterfaceLanguage.allCases[sender.indexOfSelectedItem],defaults:themeDefaults)
+        render()
+    }
+    @MainActor @objc private func openAdaptiveMenu(){
+        guard #available(macOS 12.0,*),!closingStudio,let parent=window,parent.attachedSheet==nil,
+              menuSheet==nil,let read=readVisual,let config=read(),
+              let model=LotusMenuModel(profile:interfaceProfile,configuration:config,language:LotusInterfacePreferences.language(themeDefaults),theme:studioTheme,read:read) else{return}
+        let sheet=LotusMenuWindow(contentRect:NSRect(x:0,y:0,width:780,height:600),styleMask:[.titled,.resizable],backing:.buffered,defer:false)
+        sheet.title=InterfaceText.menu.text(model.language);sheet.isReleasedWhenClosed=false
+        sheet.contentMinSize=NSSize(width:600,height:420)
+        let complete:()->Void={[weak parent,weak sheet] in
+            guard let parent=parent,let sheet=sheet,parent.attachedSheet===sheet else{return}
+            parent.endSheet(sheet,returnCode:.OK)
+        }
+        menuSheet=sheet;studioInput.reset()
+        invalidateMenu={model.invalidate();sheet.route=nil}
+        let route:(InterfaceMenuCommand)->Void={command in model.command(command,complete:complete)}
+        menuCommand=route;sheet.route=route
+        sheet.contentViewController=NSHostingController(rootView:LotusMenuSheet(model:model,complete:complete))
+        parent.beginSheet(sheet){[weak self,weak sheet] _ in
+            guard let self=self else{return}
+            let destination=model.finish()
+            self.invalidateMenu?();self.invalidateMenu=nil;self.menuCommand=nil
+            sheet?.orderOut(nil);self.menuSheet=nil;self.studioInput.reset()
+            if !self.closingStudio,let destination=destination,let button=self.navButtons.first(where:{$0.tag==destination}){self.navigate(button)}
+        }
+    }
     @MainActor @objc private func openVisualStudio(){
         guard #available(macOS 12.0,*),!closingStudio,let parent=window,parent.attachedSheet==nil,
               visualSheet==nil,let read=readVisual,let apply=applyVisual,read() != nil else{return}
         let model=LotusVisualSheetModel(defaults:themeDefaults,theme:studioTheme,read:read,commit:apply)
         let sheet=NSWindow(contentRect:NSRect(x:0,y:0,width:780,height:640),styleMask:[.titled,.resizable],backing:.buffered,defer:false)
-        sheet.title="Visual Studio";sheet.isReleasedWhenClosed=false
+        sheet.title=InterfaceText.visualStudio.text(model.language);sheet.isReleasedWhenClosed=false
         sheet.contentMinSize=NSSize(width:640,height:500)
         visualSheet=sheet
         invalidateVisualSheet={model.close()}
@@ -695,6 +735,14 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             note("Move: arrows / WASD or D-pad / stick\nFire: Space / Return or gamepad A\nPause: Esc • Interface Studio: Command-,")
         case 5:
             note("ULTIMATE LOTUS 2  /  "+buildVersion)
+            let language=LotusInterfacePreferences.language(themeDefaults)
+            row("Shared UI language",pop(InterfaceLanguage.allCases.map(\.nativeName),InterfaceLanguage.allCases.firstIndex(of:language) ?? 0,#selector(languageChanged(_:))))
+            if readVisual != nil {
+                if #available(macOS 12.0, *) {
+                    row(InterfaceText.menu.text(language),NSButton(title:InterfaceText.open.text(language)+" "+InterfaceText.menu.text(language),target:self,action:#selector(openAdaptiveMenu)))
+                    note("The adaptive menu and Visual Studio use the shared language. Game-specific descriptions and legacy controls remain English; manual language is independent.")
+                }
+            }
             row("Active CPU",NSTextField(labelWithString:activeEngine.title))
             row("Active timing",NSTextField(labelWithString:activeVideo.title))
             row("Picture preset",NSTextField(labelWithString:displayNames.indices.contains(config.displayMode) ? displayNames[config.displayMode]:"Default"))
@@ -819,6 +867,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func done(){window?.close()}
     static func selfTest(){
         if #available(macOS 12.0, *) {
+            LotusMenuModel.selfTest(profile:LotusInterfaceProfile.make(hybridAvailable:true))
             do{try LotusVisualSheetModel.selfTest()}catch{preconditionFailure("Visual sheet test failed: "+String(describing:error))}
         }
         _=NSApplication.shared
@@ -977,5 +1026,5 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     func windowDidResignKey(_ notification:Notification){studioInput.reset()}
     func windowDidBecomeKey(_ notification:Notification){studioInput.reset()}
-    func windowWillClose(_ notification:Notification){closingStudio=true;invalidateVisualSheet?();invalidateVisualSheet=nil;if let sheet=visualSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};visualSheet=nil;inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
+    func windowWillClose(_ notification:Notification){closingStudio=true;invalidateMenu?();invalidateMenu=nil;menuCommand=nil;if let sheet=menuSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};menuSheet=nil;invalidateVisualSheet?();invalidateVisualSheet=nil;if let sheet=visualSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};visualSheet=nil;inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
 }

@@ -25,6 +25,7 @@ public struct InterfaceVisualPanel: View {
     private let draft: InterfaceVisualDraft
     private let labels: Labels
     private let theme: InterfaceTheme
+    private let searchLocale: Locale
     private let preview: (InterfaceVisualOption) -> Image?
     private let select: (UUID,String) -> Void
     private let apply: (UUID) -> Void
@@ -39,12 +40,13 @@ public struct InterfaceVisualPanel: View {
     @Environment(\.colorScheme) private var colorScheme
     public init(draft: InterfaceVisualDraft, labels: Labels = .init(),
                 theme: InterfaceTheme = .demoscene,
+                searchLocale: Locale = .current,
                 library: InterfaceVisualLibrary? = nil,
                 setFavorite: ((UUID,String,Bool) -> Void)? = nil,
                 preview: @escaping (InterfaceVisualOption) -> Image? = { _ in nil },
                 select: @escaping (UUID,String) -> Void, apply: @escaping (UUID) -> Void,
                 cancel: @escaping (UUID) -> Void) {
-        self.draft=draft; self.labels=labels; self.theme=theme; self.preview=preview
+        self.draft=draft; self.labels=labels; self.theme=theme; self.searchLocale=searchLocale; self.preview=preview
         self.select=select; self.apply=apply; self.cancel=cancel
         self.library=library; self.setFavorite=setFavorite
     }
@@ -70,12 +72,13 @@ public struct InterfaceVisualPanel: View {
         VStack(alignment:.leading,spacing:12) {
             Text(labels.title).font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
             Capsule().fill(LinearGradient(colors:theme == .demoscene ? [accent,.purple,.pink,accent] : [accent,accent],startPoint:.leading,endPoint:.trailing)).frame(height:3).accessibilityHidden(true)
-            HStack(spacing:8) {
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:8) {
                 modeButton(labels.allOptions,mode:.all)
                 if library != nil { modeButton(labels.favorites,mode:.favorites) }
                 modeButton(labels.compare,mode:.compare)
                     .disabled(InterfaceVisualComparison(draft:draft)==nil)
-                Spacer(minLength:0)
+                }.fixedSize(horizontal:true,vertical:false)
             }
             if activeMode == .compare, let comparison=InterfaceVisualComparison(draft:draft) {
                 ScrollView {
@@ -86,8 +89,8 @@ public struct InterfaceVisualPanel: View {
                 }
             } else {
                 TextField(labels.search,text:searchBinding).textFieldStyle(.roundedBorder)
-                let options=library?.matching(draft.catalog,query:activeQuery,favoritesOnly:activeMode == .favorites)
-                    ?? draft.catalog.matching(activeQuery)
+                let options=library?.matching(draft.catalog,query:activeQuery,favoritesOnly:activeMode == .favorites,locale:searchLocale)
+                    ?? draft.catalog.matching(activeQuery,locale:searchLocale)
                 if options.isEmpty {
                     Text(labels.empty).foregroundStyle(.secondary)
                         .frame(maxWidth:.infinity,maxHeight:.infinity)
