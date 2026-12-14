@@ -60,7 +60,7 @@ struct DisplayD7Pacing {
     var summary:String{
         let p50=percentile(0.5).map{String(format:"%.2f",$0)} ?? "--"
         let p95=percentile(0.95).map{String(format:"%.2f",$0)} ?? "--"
-        return "Present \(target) Hz | p50/p95 \(p50)/\(p95) ms | late \(late) | drop \(dropped) | n \(intervalCount)"
+        return "Request \(target) Hz | recent p50/p95 \(p50)/\(p95) ms | late \(late) | no timestamp \(dropped) | invalid \(invalid) | n \(intervalCount)"
     }
 }
 

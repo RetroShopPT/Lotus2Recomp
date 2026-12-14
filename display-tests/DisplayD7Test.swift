@@ -12,6 +12,7 @@ import Metal
         clock.record(time:0,token:token);clock.record(time:.nan,token:token)
         clock.record(time:11,token:token);clock.record(time:14.025,token:token)
         precondition(clock.dropped==1 && clock.invalid==2 && clock.late==1)
+        precondition(clock.summary.contains("no timestamp 1") && clock.summary.contains("invalid 2"))
         clock.reset(fps:60);clock.record(time:15,token:token)
         precondition(clock.intervalCount==0 && clock.percentile(0.95)==nil)
         for h in [Double.nan,-1,0,1,1.5,2,4,50] {
