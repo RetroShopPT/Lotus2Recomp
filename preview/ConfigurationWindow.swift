@@ -604,8 +604,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(state.displayOptions.texturePool && state.displayOptions.neonCompare)
         choose(#selector(scaleFilterChanged(_:)),DisplayScaleFilter.lanczos2.rawValue)
         precondition(state.displayOptions.scaleFilter == .lanczos2)
-        panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+14)
-        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==39)
+        // Fourteen edits plus the explicit reset callback.
+        panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+15)
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==40)
         precondition(LotusStudioTheme.load(testDefaults) == .classic)
         precondition(panel.footerStatus.stringValue.contains("LIVE SETTINGS"))
         panel.window?.close()

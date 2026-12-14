@@ -809,7 +809,7 @@ final class RTGPresenter {
     // completion; caller must order all producer writes before this encoder.
     func encode(_ command:MTLCommandBuffer,source:MTLTexture,target:MTLTexture,profile:CRTProfile)throws{
         guard command.device === device,source.device === device,target.device === device,source !== target,
-              source.parentTexture==nil,target.parentTexture==nil,source.buffer==nil,target.buffer==nil,
+              source.parent==nil,target.parent==nil,source.buffer==nil,target.buffer==nil,
               source.textureType == .type2D,target.textureType == .type2D,source.sampleCount==1,target.sampleCount==1,
               source.mipmapLevelCount==1,target.mipmapLevelCount==1,source.pixelFormat == .rgba8Unorm,target.pixelFormat == .bgra8Unorm,
               source.usage.contains(.shaderRead),target.usage.contains(.renderTarget),
