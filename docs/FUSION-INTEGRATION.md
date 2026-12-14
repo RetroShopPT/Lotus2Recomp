@@ -190,3 +190,9 @@ capture qualification in the private IE08 frontend.
 
 See [RC5](PAULA-HD-ENGINE-RC5.md) for private session-local device
 selection, route readback and reported versus measured latency.
+
+## Paula HD Engine 1.0 RC6 — adaptive buffer
+
+See [RC6](PAULA-HD-ENGINE-RC6.md) for the four session-local
+scheduling policies, completion-ticket guards, and seven private
+muted PAL/NTSC Digital HD / HRTF qualification runs.
