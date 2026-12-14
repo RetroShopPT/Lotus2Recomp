@@ -595,7 +595,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Showcase",NSButton(title:"Demoscene & Game Archive",target:self,action:#selector(openShowcase)))
             row("Play",NSButton(title:"Return to Game",target:self,action:#selector(done)))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
-            note("Open Interface Studio with Command-comma in windowed mode. Control-Command-F exits or enters game-only fullscreen. If the race was already paused, returning preserves that pause.")
+            note("Open Interface Studio with Command-comma in windowed mode. F1 / Control-Command-O opens Quick Settings over the game in either display mode. Control-Command-F exits or enters game-only fullscreen. If the race was already paused, returning preserves that pause.")
         case 6:
             row("Soft Picture",toggle(config.softEnabled,#selector(softChanged(_:))))
             row("Smooth Motion (experimental)",toggle(config.motionEnabled,#selector(motionChanged(_:))))

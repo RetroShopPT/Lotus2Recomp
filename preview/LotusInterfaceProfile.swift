@@ -23,7 +23,7 @@ enum LotusInterfaceProfile {
             .init("display", "Display Engine", "Metal, CRT, shadow masks, ProMotion presentation and optional Smooth Motion. No claim of additional game simulation FPS.", .candidate),
             .init("audio", "Audio Engine", "Original Paula PCM and host audio output. PaulaHD Acoustic is a separate, not-yet-merged module.", .candidate),
             .init("chipset", "Chipset Engine", "Existing Copper, Blitter, CIA and DMA research path. SAGA Enhanced is not merged into this candidate.", .experimental),
-            .init("interface", InterfaceEngine.name, "Reusable navigation, themes, shortcuts, opt-in controller input and attract playlist. Interface Studio hosts the Lotus Demoscene, archive and game controls.", .candidate)
+            .init("interface", InterfaceEngine.name, "Reusable navigation, themes, shortcuts, opt-in controller input, transactional Quick Settings and attract playlist. Interface Studio hosts the Lotus Demoscene, archive and game controls.", .candidate)
         ]
         // Fixed source literals are covered by the portable profile test.
         return try! InterfaceProfile(gameTitle:"Ultimate Lotus 2",pages:pages,initialPageID:5,

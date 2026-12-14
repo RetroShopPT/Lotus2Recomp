@@ -5,11 +5,11 @@
 	<key>CFBundleExecutable</key>
 	<string>InteractivePreview</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.retroshoppt.ultimatelotus2.studio.ie03</string>
+	<string>com.retroshoppt.ultimatelotus2.studio.ie04</string>
 	<key>CFBundleName</key>
-	<string>Ultimate Lotus 2 Interface Studio IE-03</string>
+	<string>Ultimate Lotus 2 Interface Studio IE-04</string>
 	<key>CFBundleDisplayName</key>
-	<string>Ultimate Lotus 2 — Interface Studio IE-03</string>
+	<string>Ultimate Lotus 2 — Interface Studio IE-04</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
