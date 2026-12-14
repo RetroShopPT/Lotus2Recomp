@@ -31,26 +31,69 @@ final class HostPCMOutput {
 
     private let engine=AVAudioEngine(),player=AVAudioPlayerNode()
     private let format:AVAudioFormat
+    #if PAULA_HD_RC2
+    private var spatialGraph:PaulaLiveSpatialGraph?
+    private var routeObserver:NSObjectProtocol?
+    private var routeInvalidated=false
+    #endif
+    var rendererName:String {
+        #if PAULA_HD_RC2
+        if let g=spatialGraph{return g.rendererName}
+        #endif
+        return "Original stereo"
+    }
+    var spatialActive:Bool {
+        #if PAULA_HD_RC2
+        return spatialGraph != nil
+        #else
+        return false
+        #endif
+    }
     private(set) var budget=PCMQueueBudget()
     private(set) var paused=false,started=false
-    var running:Bool {engine.isRunning}
+    var running:Bool {
+        #if PAULA_HD_RC2
+        if spatialActive && routeInvalidated{return false}
+        #endif
+        return engine.isRunning
+    }
     func setVolume(_ value:Double, muted:Bool) {
         dispatchPrecondition(condition:.onQueue(.main))
-        player.volume=muted ? 0:Float(value.isFinite ? max(0,min(1,value)):0.35)
+        let gain:Float=muted ? 0:Float(value.isFinite ? max(0,min(1,value)):0.35)
+        #if PAULA_HD_RC2
+        if spatialActive {engine.mainMixerNode.outputVolume=gain;return}
+        #endif
+        player.volume=gain
     }
-    init(muted:Bool=false,ntsc:Bool=false) throws {
+    init(muted:Bool=false,ntsc:Bool=false,spatial:Bool=false) throws {
         // NTSC submits shorter (~800 sample) buffers. Keep additional
         // host-side scheduling headroom without changing emulated audio.
         prefillFrames=ntsc ? 2880:Self.prefill
         targetFrames=ntsc ? 3840:Self.target
         guard let f=AVAudioFormat(standardFormatWithSampleRate:Self.sampleRate,channels:2) else {throw PCMOutputError.format}
         format=f
-        engine.attach(player)
-        engine.connect(player,to:engine.mainMixerNode,format:f)
-        // Conservative initial gain, not an automatic change to system volume.
+        #if PAULA_HD_RC2
+        if spatial {
+            spatialGraph=try PaulaLiveSpatialGraph(engine:engine)
+            engine.mainMixerNode.outputVolume=muted ? 0:0.35
+        } else {
+            engine.attach(player);engine.connect(player,to:engine.mainMixerNode,format:f)
+            player.volume=muted ? 0:0.35
+        }
+        #else
+        guard !spatial else{throw PCMOutputError.format}
+        engine.attach(player);engine.connect(player,to:engine.mainMixerNode,format:f)
         player.volume=muted ? 0:0.35
+        #endif
         engine.prepare()
         try engine.start()
+        #if PAULA_HD_RC2
+        if spatialActive {
+            routeObserver=NotificationCenter.default.addObserver(forName:.AVAudioEngineConfigurationChange,object:engine,queue:.main){[weak self] _ in
+                self?.routeInvalidated=true
+            }
+        }
+        #endif
     }
     static func buffer(_ input:[Int16],format:AVAudioFormat) throws -> AVAudioPCMBuffer {
         guard !input.isEmpty,input.count%2==0,format.channelCount==2,
@@ -66,9 +109,19 @@ final class HostPCMOutput {
         }
         return b
     }
-    func enqueue(_ input:[Int16]) throws {
+    func enqueue(_ input:[Int16],raw4:[Float]=[]) throws {
         dispatchPrecondition(condition:.onQueue(.main))
         guard !paused,!input.isEmpty else{return}
+        #if PAULA_HD_RC2
+        if let g=spatialGraph {
+            guard running,input.count%2==0,raw4.count==input.count*2 else{throw PCMOutputError.mismatch}
+            let buffers=try g.buffers(raw4)
+            guard let ticket=budget.reserve(input.count/2) else{throw PCMOutputError.render}
+            try g.schedule(buffers){[weak self] in self?.budget.complete(ticket)}
+            if !started && budget.pending>=prefillFrames {g.playAligned();started=true}
+            return
+        }
+        #endif
         let b=try Self.buffer(input,format:format)
         guard let ticket=budget.reserve(Int(b.frameLength)) else{return}
         player.scheduleBuffer(b,at:nil,options:[],completionCallbackType:.dataPlayedBack){[weak self] _ in
@@ -80,14 +133,24 @@ final class HostPCMOutput {
         dispatchPrecondition(condition:.onQueue(.main))
         // Invalidate completion tickets before stopping, so callbacks for
         // flushed buffers cannot subtract from a later playback generation.
-        paused=true;budget.reset();player.stop();started=false
+        paused=true;budget.reset()
+        #if PAULA_HD_RC2
+        if let g=spatialGraph {g.stop()} else {player.stop()}
+        #else
+        player.stop()
+        #endif
+        started=false
     }
     func resume() {
         dispatchPrecondition(condition:.onQueue(.main))
         paused=false
     }
     func shutdown() {
-        suspend();engine.stop()
+        suspend()
+        #if PAULA_HD_RC2
+        if let token=routeObserver {NotificationCenter.default.removeObserver(token);routeObserver=nil}
+        #endif
+        engine.stop()
     }
     static func selfTest() throws {
         var q=PCMQueueBudget(limit:2880)

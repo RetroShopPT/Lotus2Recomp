@@ -3,6 +3,9 @@
 #include "lotus_preview.h"
 #include "classic_hid.h"
 #include "display_compare.h"
+#ifdef LOTUS_ARK_PAULA
+#include "paula_meter.h"
+#endif
 /* Used only by the separately linked hybrid build. */
 void lotus_native_set_enabled(int enabled);
 uint64_t lotus_native_executions(void);

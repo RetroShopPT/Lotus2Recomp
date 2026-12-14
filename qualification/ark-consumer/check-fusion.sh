@@ -12,6 +12,6 @@ case "$profile" in /*) ;; *) profile="$(pwd)/$profile";; esac
 cd "$root"
 cmake -S qualification/ark-consumer -B build/ark-consumer -DCMAKE_BUILD_TYPE=Release \
   -DARK_SOURCE="$ark" -DMUSASHI="$musashi"
-cmake --build build/ark-consumer --parallel 2 --target lotus_ark_reference lotus_ark_shared
+cmake --build build/ark-consumer --parallel 2 --target lotus_ark_reference lotus_ark_shared paula_meter
 make -j2 preview-hybrid-check BUILD=build/ark-fusion ARK_QUALIFICATION=1 \
   ARK_SOURCE="$ark" MUSASHI="$musashi" NATIVE_PROFILE="$profile"

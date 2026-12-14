@@ -74,6 +74,8 @@ struct FramePacket {
     var status=LotusPreviewStatus()
     var rgba:Data?
     var pcm:[Int16]=[]
+    var raw4:[Float]=[]
+    var raw4Failed=false
     var audioStatus=LotusAudioStatus()
     var epoch:UInt64=0
     var inputFlags:UInt32=0
@@ -111,6 +113,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var classicMode=false,hidAvailable=false,swapPorts=false,fireUsage:UInt32=0
     private var raceInputs:UInt32=0
     private var audio:HostPCMOutput?,audioError:String?
+    private var audioBackend="Original"
+    private var raw4Active=false
+    private var raw4Levels:String?
+    private var originalAudioItem:NSMenuItem?,spatialAudioItem:NSMenuItem?
+    private var spatialSmoke:Bool { ProcessInfo.processInfo.arguments.contains("--spatial-audio-smoke-test") }
     private var epoch:UInt64=0,lastStepTime:Double=0,smokePaused=false
     private var window:NSWindow!, game:GameView!, statusLabel:NSTextField!, timer:Timer?
     private var motionRendering=false
@@ -267,10 +274,61 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         quick.keyEquivalentModifierMask=[.command,.control];quick.target=self;view.addItem(quick)
         let fps=NSMenuItem(title:"Show FPS Counter",action:#selector(toggleFPSCounter),keyEquivalent:"")
         fps.target=self;fps.state=configuration.fpsVisible ? .on:.off;view.addItem(fps);fpsMenu=fps
+        #if PAULA_HD_RC2
+        let audioItem=NSMenuItem();main.addItem(audioItem);let audioMenu=NSMenu(title:"Audio");audioItem.submenu=audioMenu
+        let original=NSMenuItem(title:"Original stereo (paused)",action:#selector(selectPaulaProfile(_:)),keyEquivalent:"")
+        original.tag=0;original.target=self;original.state = .on;audioMenu.addItem(original);originalAudioItem=original
+        let spatial=NSMenuItem(title:"Paula Spatial 3D — headphones (paused)",action:#selector(selectPaulaProfile(_:)),keyEquivalent:"")
+        spatial.tag=1;spatial.target=self;audioMenu.addItem(spatial);spatialAudioItem=spatial
+        #endif
         let helpItem=NSMenuItem();main.addItem(helpItem);let help=NSMenu(title:"Help");helpItem.submenu=help
         let manual=NSMenuItem(title:"User Manual…",action:#selector(openUserManual),keyEquivalent:"")
         manual.target=self;help.addItem(manual)
         NSApp.mainMenu=main;NSApp.helpMenu=help
+    }
+    private func refreshAudioMenu(){
+        originalAudioItem?.state=raw4Active ? .off:.on
+        spatialAudioItem?.state=raw4Active ? .on:.off
+    }
+    @objc private func selectPaulaProfile(_ sender:NSMenuItem){
+        guard ready,paused,!busy,!closing,!smoke,!audioSmoke,window.attachedSheet==nil,
+              configurationPanel==nil,quickOverlay==nil,manualViewer==nil,mappingPanel==nil else {
+            statusLabel?.stringValue="Pause the game and close Studio before changing audio.";return
+        }
+        let spatial=sender.tag==1
+        guard spatial != raw4Active else{return}
+        if spatial {
+            guard audioBackend=="ARK Original" else {statusLabel.stringValue="Spatial requires the shared ARK audio build.";return}
+            let confirm=NSAlert();confirm.messageText="Paula Spatial 3D"
+            confirm.informativeText="Use stereo headphones. This experimental mode spatializes four chip voices, not actual game-world objects. It does not change the system output device. Audio restarts while the game stays paused."
+            confirm.addButton(withTitle:"Enable");confirm.addButton(withTitle:"Cancel")
+            guard confirm.runModal() == .alertFirstButtonReturn,ready,paused,!busy,!closing else{return}
+            guard worker.sync(execute:{lotus_preview_audio_raw4_start() != 0}) else{statusLabel.stringValue="Paula RAW4 monitor unavailable.";return}
+            raw4Active=true
+        } else {
+            worker.sync{lotus_preview_audio_raw4_stop()};raw4Active=false;raw4Levels=nil
+        }
+        audio?.shutdown();audio=nil
+        do {
+            audio=try HostPCMOutput(muted:configuration.muted,ntsc:activeVideo == .ntsc,spatial:spatial)
+            audio?.setVolume(configuration.volume,muted:configuration.muted)
+            audio?.suspend();audioError=nil
+            statusLabel.stringValue="Audio: "+(audio?.rendererName ?? "Unavailable")+" — Esc to resume"
+        } catch {fallbackToOriginal("Spatial output unavailable: "+String(describing:error))}
+        refreshAudioMenu()
+    }
+    private func fallbackToOriginal(_ reason:String){
+        audio?.shutdown();audio=nil
+        if raw4Active {worker.sync{lotus_preview_audio_raw4_stop()};raw4Active=false}
+        raw4Levels=nil;audioError=reason;refreshAudioMenu()
+        // Automated qualification must not claim success after a fallback.
+        if spatialSmoke{print("AUDIO_SPATIAL_FAIL "+reason);fflush(stdout);exit(5)}
+        do {
+            audio=try HostPCMOutput(muted:configuration.muted||audioSmoke,ntsc:activeVideo == .ntsc)
+            audio?.setVolume(configuration.volume,muted:configuration.muted||audioSmoke)
+            if paused{audio?.suspend()}
+        }catch{audioError=reason+"; Original restart failed: "+String(describing:error)}
+        statusLabel?.stringValue=audio == nil ? "Audio unavailable":reason+" — Original restored"
     }
     @objc private func openUserManual(){
         guard !closing,window != nil else{return}
@@ -473,6 +531,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                        .init("Adaptive bloom",presenter.d7Settings.adaptiveBloom ? presenter.d9BloomSummary:nil,.snapshot)],
             "controller":[.init("Active host backend",classicMode ? (hidAvailable ? "Classic USB HID":"Classic USB HID unavailable") : "GameController",.snapshot)],
             "audio":[.init("Host audio output",hostAudio,.snapshot),
+                     .init("Original PCM backend",ready ? audioBackend:nil,.snapshot),
+                     .init("Host renderer",audio.map{$0.rendererName},.snapshot),
+                     .init("RAW4 channel peaks",raw4Levels,.snapshot),
+                     .init("Audio fallback",audioError,.snapshot),
                      .init("Queued PCM frames",audio.map{String($0.budget.pending)},.snapshot)],
             "chipset":[.init("Guest fields",String(status.frame),.snapshot),.init("Blitter operations",String(status.blits),.snapshot)]
         ]
@@ -648,7 +710,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         return options
     }
     private func open(_ path:String) {
-        let engine=activeEngine,video=activeVideo
+        let engine=activeEngine,video=activeVideo,wantsSpatial=spatialSmoke
         worker.async { [weak self] in
             #if LOTUS_HYBRID_PREVIEW
             lotus_native_set_enabled(engine == .hybrid ? 1:0)
@@ -657,6 +719,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             precondition(Double(lotus_preview_cpu_hz())==video.cpuHz && Double(lotus_preview_frame_cycles())==video.frameCycles)
             let code=path.withCString{lotus_preview_open($0)}
             let pcmEnabled=code==0 ? lotus_preview_audio_enable() != 0:false
+            let backend=lotus_preview_audio_backend()==1 ? "ARK Original":"Original"
+            let tapped=wantsSpatial && pcmEnabled && lotus_preview_audio_raw4_start() != 0
             DispatchQueue.main.async {
                 guard let self=self,!self.closing else{return}
                 if code != 0 {
@@ -667,10 +731,15 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 #if LOTUS_ARK_AUDIO_QUALIFICATION
                 guard pcmEnabled else{print("ARK_AUDIO_INIT_FAIL");exit(5)}
                 #endif
+                self.audioBackend=backend
+                self.raw4Active=tapped;self.refreshAudioMenu()
+                if wantsSpatial && !tapped{print("AUDIO_SPATIAL_FAIL RAW4 unavailable");exit(5)}
+                if self.smoke || self.audioSmoke{print("AUDIO_BACKEND "+backend);fflush(stdout)}
                 if !self.smoke {
                     do {
                         guard pcmEnabled else {throw PCMOutputError.format}
-                        self.audio=try HostPCMOutput(muted:self.audioSmoke,ntsc:video == .ntsc)
+                        self.audio=try HostPCMOutput(muted:self.audioSmoke,ntsc:video == .ntsc,spatial:wantsSpatial)
+                        if wantsSpatial{print("AUDIO_SPATIAL_START "+(self.audio?.rendererName ?? "Unavailable"));fflush(stdout)}
                         self.audio?.setVolume(self.configuration.volume,muted:self.audioSmoke || self.configuration.muted)
                     } catch {self.audioError=String(describing:error);if self.audioSmoke {print("AUDIO_INIT_FAIL \(error)");exit(5)}}
                 }
@@ -761,8 +830,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         attractCapture.expire(now:ProcessInfo.processInfo.systemUptime)
         guard ready,!closing,!paused,!busy,manualViewer==nil,quickOverlay==nil else{return}
         if let a=audio,!a.running {
-            a.shutdown();audio=nil;audioError="Dispositivo de áudio interrompido"
-            if audioSmoke {exit(5)}
+            if raw4Active {fallbackToOriginal("Spatial route interrupted")}
+            else {a.shutdown();audio=nil;audioError="Dispositivo de áudio interrompido";if audioSmoke {exit(5)}}
         }
         if let a=audio {
             guard a.budget.pending<a.targetFrames else{return}
@@ -795,7 +864,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let p2=swapPorts ? secondary:player1
         let automated=smoke||audioSmoke
         let accelerated=smoke
-        let racing=raceSmoke,ntsc=activeVideo == .ntsc
+        let racing=raceSmoke,ntsc=activeVideo == .ntsc,wantsRaw4=raw4Active
         worker.async { [weak self] in
             var packet=FramePacket()
             packet.epoch=packetEpoch
@@ -837,11 +906,26 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let copied=data.withUnsafeMutableBytes{lotus_preview_copy_rgba($0.bindMemory(to:UInt8.self).baseAddress,rgbaBytes)}
             if copied != 0 {packet.rgba=data}
             var temp=[Int16](repeating:0,count:4096*2)
+            var voices=[Float](repeating:0,count:wantsRaw4 ? 4096*4:0)
             while true {
                 let n=temp.withUnsafeMutableBufferPointer{lotus_preview_audio_drain($0.baseAddress,4096)}
                 if n==0 {break}
                 // The accelerated smoke test discards PCM and never starts the device.
                 if !accelerated {packet.pcm.append(contentsOf:temp.prefix(n*2))}
+                if wantsRaw4 {
+                    let got=voices.withUnsafeMutableBufferPointer{lotus_preview_audio_raw4_pop($0.baseAddress,n)}
+                    if got != n {packet.raw4Failed=true}
+                    else {
+                        // Test alignment against this exact original frame block.
+                        for i in 0..<n {
+                            if (voices[4*i]+voices[4*i+3])*0.5 != Float(temp[2*i])/32768 ||
+                               (voices[4*i+1]+voices[4*i+2])*0.5 != Float(temp[2*i+1])/32768 {
+                                packet.raw4Failed=true;break
+                            }
+                        }
+                        if !packet.raw4Failed {packet.raw4.append(contentsOf:voices.prefix(4*n))}
+                    }
+                }
             }
             lotus_preview_audio_status(&packet.audioStatus)
             #if LOTUS_ARK_AUDIO_QUALIFICATION
@@ -885,11 +969,24 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             attractCapture.offer(rgba,now:ProcessInfo.processInfo.systemUptime,sequence:packet.status.frame,valid:packet.status.valid_image != 0)
         }
         updateFPS()
-        if let a=audio {
-            do {try a.enqueue(packet.pcm)}
-            catch {a.shutdown();audio=nil;audioError=String(describing:error);if audioSmoke {exit(5)}}
+        if raw4Active && (packet.raw4Failed || packet.raw4.count != packet.pcm.count*2) {
+            fallbackToOriginal("RAW4 alignment lost")
         }
-        let sound=audio.map{"Paula 48 kHz • fila \($0.budget.pending)"} ?? (audioError==nil ? "sem áudio":"áudio indisponível")
+        if raw4Active && !packet.raw4.isEmpty {
+            var peaks=[Float](repeating:0,count:4)
+            for i in packet.raw4.indices {peaks[i%4]=max(peaks[i%4],abs(packet.raw4[i]))}
+            raw4Levels=peaks.map{String(format:"%.1f dB",20*log10(Double(max($0,0.001))))}.joined(separator:" / ")
+        }
+        if let a=audio {
+            do {try a.enqueue(packet.pcm,raw4:packet.raw4)}
+            catch {
+                if raw4Active {
+                    fallbackToOriginal("Spatial scheduling failed")
+                    do {try audio?.enqueue(packet.pcm)} catch {audio?.shutdown();audio=nil;audioError=String(describing:error)}
+                }else{a.shutdown();audio=nil;audioError=String(describing:error);if audioSmoke {exit(5)}}
+            }
+        }
+        let sound=audio.map{"\(audioBackend) • \($0.rendererName) • 48 kHz • fila \($0.budget.pending)"} ?? (audioError==nil ? "sem áudio":"áudio indisponível")
         let controllerStatus=classicMode ? (hidAvailable ? "HID \(classic_hid_count())" : "HID indisponível") : "GC \(GCController.controllers().count)"
         #if LOTUS_HYBRID_PREVIEW
         let ratio=packet.fetchedCount>0 ? Double(packet.nativeCount)*100/Double(packet.fetchedCount):0
@@ -913,6 +1010,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if audioSmoke && status.frame>=(raceSmoke ? (activeVideo == .ntsc ? 3600:3122):(activeVideo == .ntsc ? 1300:1120)) {
             guard let a=audio else{exit(5)}
             let q=a.budget
+            if spatialSmoke{
+                guard raw4Active,a.spatialActive else{exit(5)}
+                worker.sync{lotus_preview_audio_raw4_stop()};raw4Active=false
+            }
             print("AUDIO_GUI_SMOKE frame=\(status.frame) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) coreDrops=\(packet.audioStatus.dropped_frames) scheduled=\(q.scheduled) completed=\(q.completed) peak=\(q.peak) rejected=\(q.rejected) flushed=\(q.flushed) pause=\(smokePaused)\(cpuDiagnostic)")
             fflush(stdout)
             let ok=draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && q.completed>0 && q.rejected==0 && q.peak<=q.limit && smokePaused && nativeOK
@@ -930,6 +1031,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 guard rateOK,fpsSamples>0,!fpsLabel.isHidden else{exit(8)}
                 if activeVideo == .enhanced && configuration.motionEnabled(for:activeVideo){guard presenter.compensatedPairs>20 else{exit(8)}}
             }
+            if spatialSmoke && ok {print("AUDIO_SPATIAL_PASS renderer="+a.rendererName+" raw4Aligned=1 muted=1");fflush(stdout)}
             a.shutdown();exit(ok ? 0:6)
         }
         if raceSmoke && status.frame>=(activeVideo == .ntsc ? 3600:3122) {
@@ -1003,7 +1105,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
     func windowDidChangeScreen(_ notification:Notification){d8ForcedSDR=false;if game != nil{updatePresentationRate()}}
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}
-    func windowWillClose(_ notification:Notification) {closing=true;manualViewer?.close();closeQuickSettings(allowResume:false);interfaceHost.close();mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
+    func windowWillClose(_ notification:Notification) {closing=true;manualViewer?.close();closeQuickSettings(allowResume:false);interfaceHost.close();mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();if raw4Active{worker.sync{lotus_preview_audio_raw4_stop()};raw4Active=false};classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }
 @main struct PreviewMain {
@@ -1020,7 +1122,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 !args.contains("--audio-smoke-test") && !args.contains("--realtime-race-test") &&
                 !args.contains("--realtime-display-test") && !args.contains("--fullscreen-smoke-test") &&
                 !args.contains("--display-smoke-test")
-            guard testOnly || raceOnly else{print("ARK qualification requires a self-test or private --race-smoke-test");exit(2)}
+            let modes=["--spatial-audio-smoke-test","--studio-audio-smoke-test","--paula-studio-private"]
+            let chosen=modes.filter{args.contains($0)}
+            let allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--windowed"])
+            let audioOnly=chosen.count==1 && args.dropFirst().filter({!$0.hasPrefix("--")}).count==1 &&
+                args.dropFirst().filter({$0.hasPrefix("--")}).allSatisfy{allowed.contains($0)}
+            guard testOnly || raceOnly || audioOnly else{print("ARK qualification requires an explicit private test or Studio session");exit(2)}
             #endif
             if args.contains("--update-test"){
                 AmigaUpdateCheck.selfTest();PrivateGameData.selfTest()
@@ -1067,7 +1174,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let realtimeDisplay=args.contains("--realtime-display-test")||realtimeRace
             let displaySmoke=args.contains("--display-smoke-test")||realtimeDisplay
             let smoke=args.contains("--smoke-test")||args.contains("--race-smoke-test")||fullscreenSmoke||args.contains("--display-smoke-test")
-            let audioSmoke=args.contains("--audio-smoke-test")||realtimeDisplay
+            let audioSmoke=args.contains("--audio-smoke-test")||args.contains("--spatial-audio-smoke-test")||realtimeDisplay
+            if args.contains("--spatial-audio-smoke-test") && smoke{
+                fputs("Spatial audio smoke requires non-accelerated playback.\n",stderr);exit(2)
+            }
             let defaults=UserDefaults(suiteName:PreviewBuild.preferencesSuite)!
             let automated=smoke||audioSmoke
             var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.load(defaults)

@@ -133,6 +133,7 @@ static int16_t audio_ring[AUDIO_RING_FRAMES*2];
 static uint64_t audio_write_cycle;
 #ifdef LOTUS_ARK_PAULA
 static ArkPaulaBridge *ark_audio;
+static unsigned ark_raw4_active;
 #endif
 static void audio_sink(void *ctx,int16_t l,int16_t r){
  (void)ctx;
@@ -372,3 +373,37 @@ int lotus_preview_ark_audio_finish(void){
  ark_audio=NULL;audio_enabled=0;return 1;
 }
 #endif
+unsigned lotus_preview_audio_backend(void){
+#ifdef LOTUS_ARK_PAULA
+ return audio_enabled&&ark_audio?1u:0u;
+#else
+ return 0;
+#endif
+}
+int lotus_preview_audio_raw4_start(void){
+#ifdef LOTUS_ARK_PAULA
+ if(!audio_enabled||!ark_audio||ark_raw4_active||audio_count||
+    ark_paula_stats(ark_audio).pending_frames)return 0;
+ if(!ark_paula_capture_start(ark_audio,PAULA_TAP_RAW4,32768))return 0;
+ ark_raw4_active=1;return 1;
+#else
+ return 0;
+#endif
+}
+size_t lotus_preview_audio_raw4_pop(float *out,size_t frames){
+#ifdef LOTUS_ARK_PAULA
+ if(ark_raw4_active&&ark_audio&&out&&frames)return ark_paula_capture_pop(ark_audio,out,frames);
+#else
+ (void)out;(void)frames;
+#endif
+ return 0;
+}
+void lotus_preview_audio_raw4_stop(void){
+#ifdef LOTUS_ARK_PAULA
+ if(ark_audio&&ark_raw4_active){
+  /* This is a monitor, not an archival recording. The owner has stopped
+     the producer; explicit discard also recovers an overflowed tap. */
+  (void)ark_paula_capture_discard(ark_audio);ark_raw4_active=0;
+ }
+#endif
+}

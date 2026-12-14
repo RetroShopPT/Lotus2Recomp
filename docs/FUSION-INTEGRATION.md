@@ -165,3 +165,9 @@ See [IE07 integration and validation](INTERFACE-IE07.md). IE06, D9, Save Studio 
 ## IE08 — ARK INT-04 and Studio consolidation (14 December 2026)
 
 See [IE08 integration and validation](INTERFACE-IE08.md). Exact action routes, Save Studio and the multilingual manual are preserved in both native qualification paths. PAL/NTSC accelerated race counters matched; the shared Original bridge drained and detached. No enhanced audio, Dev 8 guest binding or release.
+
+## Paula HD 1.0 RC2 — live spatial candidate
+
+See [PAULA-HD-RC2.md](PAULA-HD-RC2.md) for the opt-in Fusion INT-05
+integration, pinned reusable kit graph, PAL/NTSC live muted tests and
+remaining physical listening and release gates.
