@@ -50,9 +50,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.display.d9.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.display.d10.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.26 Hybrid — Display D9 Experimental"
+    static let version="0.26 Hybrid — Display D10 Experimental"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -96,6 +96,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var epoch:UInt64=0,lastStepTime:Double=0,smokePaused=false
     private var window:NSWindow!, game:GameView!, statusLabel:NSTextField!, timer:Timer?
     private var motionRendering=false
+    private var d10Governor=DisplayD10Governor()
+    private var d10DrawTiming=DisplayD10Timing(),d10WorkerTiming=DisplayD10Timing(),d10HandoffTiming=DisplayD10Timing()
+    private var d10Requested=false
     private var busy=false,paused=false,ready=false,closing=false
     private var status=LotusPreviewStatus()
     private var draws=0,renderErrors=0
@@ -132,6 +135,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         help.font=NSFont.systemFont(ofSize:12);help.textColor = .secondaryLabelColor
         game=GameView(frame:.zero,device:presenter.device)
         let d7env=ProcessInfo.processInfo.environment
+        d10Requested=d7env["LOTUS_D10_REALTIME_PROTECTION"]=="1"
         presenter.d7Settings=DisplayD7Settings(edrRequested:d7env["LOTUS_D7_EDR"]=="1",bloom:Float(d7env["LOTUS_D7_BLOOM"] ?? "") ?? 0,pacing:d7env["LOTUS_D7_PACING"]=="1",motion:d7env["LOTUS_D7_MOTION"]=="1",radius:Int(d7env["LOTUS_D7_RADIUS"] ?? "") ?? 2,halfBloom:d7env["LOTUS_D8_HALF_BLOOM"]=="1",reuseScratch:d7env["LOTUS_D8_REUSE_SCRATCH"]=="1",adaptiveBloom:d7env["LOTUS_D9_ADAPTIVE_BLOOM"]=="1")
         if let path=d7env["LOTUS_D8_MASK"],!path.isEmpty{
             do{presenter.d8Mask=try DisplayD8MaskFile.load(url:URL(fileURLWithPath:path))}
@@ -318,8 +322,26 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.draw()
     }
     private func updatePresentationRate(){
-        game.preferredFramesPerSecond=configuration.preferredFPS(screenMaximum:window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60,activeVideo:activeVideo)
+        let requested=configuration.preferredFPS(screenMaximum:window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60,activeVideo:activeVideo)
+        d10Governor.configure(enabled:d10Requested,requestedFPS:requested,nominalFields:1/activeVideo.interval)
+        applyD10Presentation()
+    }
+    private func applyD10Presentation(){
+        presenter.d10Tier=d10Governor.enabled ? d10Governor.tier:nil
+        game.preferredFramesPerSecond=d10Governor.effectiveFPS
         presenter.presentationFPS=game.preferredFramesPerSecond
+    }
+    private func observeD10(){
+        // Accelerated tests are not wall-clock guest cadence.
+        guard d10Governor.enabled,!smoke,!paused else{return}
+        if d10Governor.observe(time:ProcessInfo.processInfo.systemUptime,fields:status.frame){
+            applyD10Presentation()
+            print("D10_TIER \(d10Governor.summary)")
+            fflush(stdout)
+        }
+    }
+    private var d10Summary:String{
+        d10Governor.summary+" | draw p90 "+d10DrawTiming.summary+" | worker p90 "+d10WorkerTiming.summary+" | handoff p90 "+d10HandoffTiming.summary
     }
     @objc private func toggleFPSCounter(){
         var value=configuration;value.showFPS = !value.fpsVisible
@@ -519,6 +541,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private func togglePause() {
         paused.toggle();epoch &+= 1;game.pressed.removeAll();resetControllerRuntime()
         presenter.resetMotion();fpsMeter.reset();neoMeter.reset();neoRasterSample=nil;recentFPS.removeAll()
+        d10Governor.reanchor();d10DrawTiming.reset();d10WorkerTiming.reset();d10HandoffTiming.reset()
         if paused{fpsLabel?.stringValue="  PAUSED  "}
         game.isPaused = !motionRendering || paused
         if paused {audio?.suspend();statusLabel.stringValue="PAUSA — Esc para continuar"}
@@ -544,6 +567,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
         busy=true
         let packetEpoch=epoch
+        let d10Measure=d10Governor.enabled
         var primary:UInt32=0,secondary:UInt32=0
         if window.isKeyWindow {
             let samples=controllerSamples()
@@ -561,6 +585,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let accelerated=smoke
         let racing=raceSmoke,ntsc=activeVideo == .ntsc
         worker.async { [weak self] in
+            let workerStart=d10Measure ? ProcessInfo.processInfo.systemUptime:0
             var packet=FramePacket()
             packet.epoch=packetEpoch
             lotus_preview_status(&packet.status)
@@ -612,7 +637,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             packet.nativeCount=lotus_native_executions()
             packet.fetchedCount=lotus_native_fetched()
             #endif
-            DispatchQueue.main.async {self?.accept(packet)}
+            let finished=d10Measure ? ProcessInfo.processInfo.systemUptime:0
+            DispatchQueue.main.async {
+                if let self=self,d10Measure,packet.epoch==self.epoch,!self.paused{
+                    self.d10WorkerTiming.record(finished-workerStart)
+                    self.d10HandoffTiming.record(ProcessInfo.processInfo.systemUptime-finished)
+                }
+                self?.accept(packet)
+            }
         }
     }
     private func accept(_ packet:FramePacket) {
@@ -636,6 +668,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if !motionRendering || paused{game.draw()}
         }
         if paused || packet.epoch != epoch {return}
+        observeD10()
         updateFPS()
         if let a=audio {
             do {try a.enqueue(packet.pcm)}
@@ -675,6 +708,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 guard recentFPS.count>=3 else{exit(8)}
                 let rates=(recentFPS.map{$0.0}.reduce(0,+)/Double(recentFPS.count),recentFPS.map{$0.1}.reduce(0,+)/Double(recentFPS.count))
                 let target=Double(game.preferredFramesPerSecond)
+                print("D10_RUNTIME \(d10Summary)")
                 print("D9_RUNTIME \(presenter.d7PacingSummary) | \(presenter.d9BloomSummary) | \(presenter.d8ScratchSummary)")
                 print("REALTIME_DISPLAY timing=\(activeVideo.rawValue) target=\(target) render=\(rates.0) fields=\(rates.1) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden) motionPairs=\(presenter.compensatedPairs)")
                 let rateOK=abs(rates.1-1/activeVideo.interval)<3 && rates.0>5 && rates.0<=target+5
@@ -713,7 +747,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let available=Double(view.window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1)
         presenter.d7Headroom=DisplayD7Settings.headroom(requested:true,available:available)
         let potential=Double(view.window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1)
-        let useEDR=presenter.d7Settings.edrRequested && !d8ForcedSDR && potential.isFinite && potential>1
+        let useEDR=presenter.d7Settings.edrRequested && (presenter.d10Tier?.allowEDR ?? true) && !d8ForcedSDR && potential.isFinite && potential>1
         let format:MTLPixelFormat=useEDR ? .rgba16Float:.bgra8Unorm
         // Never change a drawable format while previously submitted buffers are active.
         if view.colorPixelFormat != format{
@@ -726,6 +760,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         return true
     }
     func draw(in view:MTKView) {
+        let start=d10Governor.enabled ? ProcessInfo.processInfo.systemUptime:0
+        defer{if d10Governor.enabled,!paused{d10DrawTiming.record(ProcessInfo.processInfo.systemUptime-start)}}
         guard configureD7Output(view) else{return}
         guard presenter.canSubmit else{presenter.noteBackpressure();return}
         guard let pass=view.currentRenderPassDescriptor,let drawable=view.currentDrawable else{return}
