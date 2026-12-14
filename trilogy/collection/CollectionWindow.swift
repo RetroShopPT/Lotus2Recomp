@@ -8,7 +8,9 @@ final class CollectionWindow: NSWindowController {
     private let information = NSTextField(wrappingLabelWithString: "")
     private let status = NSTextField(wrappingLabelWithString: "")
     private let sourceLabel = NSTextField(labelWithString: "No local reference selected")
-    private let screen = NSImageView()
+    private let screen = CollectionDisplayView()
+    private var displayGeneration:UInt64?
+    private var displayFault=false
     private let choose = NSButton(title: "Select Reference ADF…", target: nil, action: nil)
     private let start = NSButton(title: "Start Reference Session", target: nil, action: nil)
     private let advance = NSButton(title: "Advance 8 Fields", target: nil, action: nil)
@@ -76,7 +78,6 @@ final class CollectionWindow: NSWindowController {
         let second = NSStackView(views: [advance, probe, liveButton, help])
         second.orientation = .horizontal
         second.spacing = 8
-        screen.imageScaling = .scaleProportionallyUpOrDown
         screen.wantsLayer = true
         screen.layer?.backgroundColor = NSColor.black.cgColor
         screen.layer?.cornerRadius = 9
@@ -150,7 +151,7 @@ final class CollectionWindow: NSWindowController {
         let quiet = !busy && !liveGate.running && !liveGate.inFlight
         selection.isEnabled = quiet
         choose.isEnabled = eligible && quiet
-        start.isEnabled = eligible && reference != nil && quiet && !blocked
+        start.isEnabled = eligible && reference != nil && quiet && !blocked && !displayFault
         stopButton.isEnabled = quiet && (active || blocked)
         advance.isEnabled = active && quiet && !blocked
         probe.isEnabled = active && quiet && !blocked && currentField == 0
@@ -187,7 +188,7 @@ final class CollectionWindow: NSWindowController {
         active = phase == .active
         blocked = phase == .blocked
         activeGeneration = active ? generation : nil
-        if !active { currentField = 0; screen.image = nil }
+        if !active { currentField = 0; displayGeneration=nil;screen.clearFrame() }
         status.stringValue = message
         refresh()
     }
@@ -196,6 +197,21 @@ final class CollectionWindow: NSWindowController {
         guard !busy, !liveGate.running, !liveGate.inFlight, let source = reference else { return }
         let game = selectedGame
         begin("Checking reference and starting isolated guest…")
+        // Stop new draws and wait for actual Metal completions before the
+        // supervisor can replace the worker. On preflight failure the old
+        // worker remains active and its last raster is restored.
+        screen.drain { [weak self] drained in
+            guard let self=self else{return}
+            guard drained else{
+                self.displayFault=true
+                self.finish("GPU drain incomplete; new sessions blocked. Retry Stop Session.",phase:.blocked,generation:nil)
+                return
+            }
+            self.launchDrained(game:game,source:source)
+        }
+    }
+
+    private func launchDrained(game:CatalogGame,source:URL){
         workerQueue.async {
             do {
                 let generation = try self.runtime.launch(game: game, source: source)
@@ -203,14 +219,29 @@ final class CollectionWindow: NSWindowController {
                     self.currentField = 0
                     self.liveAudioFrames = 0
                     self.keyboard.neutralize()
-                    self.screen.image = nil
+                    guard self.screen.beginSession() else{
+                        self.displayFault=true
+                        self.finish("Display could not reopen; stop the worker before retry.",phase:.blocked,generation:nil)
+                        return
+                    }
+                    self.displayGeneration=self.screen.generation
                     self.finish("Reference session ready — run live preview, advance or run the boot probe.",
                                 phase: .active, generation: generation)
                 }
             } catch {
                 let phase = self.runtime.phase
                 let gen = self.runtime.generation
-                DispatchQueue.main.async { self.finish(error.localizedDescription, phase: phase, generation: gen) }
+                DispatchQueue.main.async {
+                    if phase == .active{
+                        guard self.screen.beginSession(restoreLast:true) else{
+                            self.displayFault=true
+                            self.finish("Previous display session could not reopen.",phase:.blocked,generation:nil)
+                            return
+                        }
+                        self.displayGeneration=self.screen.generation
+                    }
+                    self.finish(error.localizedDescription, phase: phase, generation: gen)
+                }
             }
         }
     }
@@ -242,7 +273,9 @@ final class CollectionWindow: NSWindowController {
                 DispatchQueue.main.async {
                     guard self.activeGeneration == generation else { return }
                     self.currentField = last.field
-                    if !imageData.isEmpty { self.screen.image = Self.image(imageData) }
+                    if !imageData.isEmpty,let token=self.displayGeneration{
+                        self.screen.offer(imageData,field:last.field,generation:token)
+                    }
                     self.finish("Field \(last.field) | CPU steps \(last.steps) | PCM frames drained \(audio) (not played)",
                                 phase: .active, generation: generation)
                 }
@@ -269,10 +302,25 @@ final class CollectionWindow: NSWindowController {
         guard !busy, !liveGate.inFlight else { return }
         pauseLive(message: nil)
         begin("Stopping reference session…")
+        screen.drain { [weak self] drained in
+            guard let self=self else{return}
+            guard drained else{
+                self.displayFault=true
+                self.finish("GPU drain incomplete; retry Stop Session.",phase:.blocked,generation:nil)
+                return
+            }
+            self.stopDrained()
+        }
+    }
+
+    private func stopDrained(){
         workerQueue.async {
             do {
                 try self.runtime.stop()
-                DispatchQueue.main.async { self.finish("Session stopped. Return to the collection.", phase: .idle, generation: nil) }
+                DispatchQueue.main.async {
+                    self.displayFault=false
+                    self.finish("Session stopped. Return to the collection.", phase: .idle, generation: nil)
+                }
             } catch {
                 let phase = self.runtime.phase
                 DispatchQueue.main.async { self.finish(error.localizedDescription, phase: phase, generation: nil) }
@@ -315,7 +363,9 @@ final class CollectionWindow: NSWindowController {
                     self.currentField = frame.field
                     self.liveAudioFrames += frame.pcm.count / 4
                     if self.liveGate.running {
-                        if !frame.rgba.isEmpty { self.screen.image = Self.image(frame.rgba) }
+                        if !frame.rgba.isEmpty,let token=self.displayGeneration{
+                            self.screen.offer(frame.rgba,field:frame.field,generation:token)
+                        }
                         self.status.stringValue = "LIVE PAL | Field \(frame.field) | PCM drained \(self.liveAudioFrames) (muted)"
                     }
                     self.refresh()
@@ -340,6 +390,19 @@ final class CollectionWindow: NSWindowController {
         cancellation.lock(); quitting = true; cancellation.unlock()
         pauseLive(message: nil)
         begin("Stopping before quit…")
+        screen.drain { [weak self] drained in
+            guard let self=self else{completion(false);return}
+            guard drained else{
+                self.cancellation.lock();self.quitting=false;self.cancellation.unlock()
+                self.displayFault=true
+                self.finish("GPU shutdown incomplete. Retry Stop Session.",phase:.blocked,generation:nil)
+                completion(false);return
+            }
+            self.quitDrained(completion:completion)
+        }
+    }
+
+    private func quitDrained(completion:@escaping(Bool)->Void){
         workerQueue.async {
             let stopped: Bool
             do { try self.runtime.stop(); stopped = true } catch { stopped = false }
@@ -364,12 +427,14 @@ final class CollectionWindow: NSWindowController {
             }
             guard condition() else { throw CollectionError.protocolError(message) }
         }
+        showWindow(nil)
+        window?.orderFrontRegardless()
         reference = source
         startReference()
         try wait("Reference did not start", seconds: 15) { !self.busy && self.active }
         runProbe()
         try wait("Boot probe did not finish", seconds: 40) { !self.busy }
-        guard active && currentField > 0 && screen.image != nil else {
+        guard active && currentField > 0 && screen.hasFrame else {
             throw CollectionError.protocolError("Boot image unavailable")
         }
         let baseline = currentField
@@ -385,17 +450,29 @@ final class CollectionWindow: NSWindowController {
             _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
         }
         guard currentField == frozen, keyboard.ports.0 == 0, keyboard.ports.1 == 0,
-              liveAudioFrames > 0, screen.image != nil else {
+              liveAudioFrames > 0, screen.hasFrame else {
             throw CollectionError.protocolError("Pause/input/PCM/raster qualification failed")
         }
         toggleLive()
         try wait("Resume did not advance", seconds: 8) { self.currentField >= frozen + 20 }
         pauseLive(message: nil)
         try wait("Resume step did not drain", seconds: 10) { !self.liveGate.inFlight }
-        print("PASS actual AppKit timer preview: boot=\(baseline), pause=\(frozen), resume=\(currentField), drained PCM=\(liveAudioFrames)")
+        try wait("Metal frame did not complete", seconds:5){self.screen.completed>0}
+        guard screen.metalActive,screen.errors==0 else{throw CollectionError.protocolError("Metal renderer unavailable or failed")}
+        let previousDisplay=screen.generation
+        print("PASS actual AppKit timer preview: boot=\(baseline), pause=\(frozen), resume=\(currentField), drained PCM=\(liveAudioFrames), Metal completions=\(screen.completed)")
         stopSession()
         try wait("Worker stop did not finish", seconds: 15) { !self.busy && !self.active && !self.blocked }
-        print("PASS actual live window clean stop")
+        guard screen.drained,!screen.hasFrame else{throw CollectionError.protocolError("Display did not drain/clear")}
+        startReference()
+        try wait("Reference restart did not finish",seconds:15){!self.busy && self.active}
+        guard screen.generation != previousDisplay,!screen.hasFrame,
+              !screen.offer(Data(repeating:255,count:256000),field:1,generation:previousDisplay) else{
+            throw CollectionError.protocolError("Stale renderer generation accepted after restart")
+        }
+        stopSession()
+        try wait("Second stop did not finish",seconds:15){!self.busy && !self.active && !self.blocked}
+        print("PASS actual live window GPU drain, black reset, worker restart and stale frame rejection")
     }
 
     func testInitialState() -> Bool {

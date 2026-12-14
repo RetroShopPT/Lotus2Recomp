@@ -106,14 +106,6 @@ struct DisplayEngineOptions: Codable, Equatable {
     var adaptiveQuality=false
     var optimizedSampling=false
     var phosphorGlow=0.0
-    // D7 output settings are host-only, applied on the next launch.
-    var d7EDR=false
-    var d7Bloom=0.0
-    var d7Radius=2
-    var d7Motion=false
-    var d7Pacing=false
-    var d8HalfBloom=false
-    var d8ReuseScratch=false
     var queueDepth=2
     var adaptiveQueue=false
     var telemetry=false
@@ -126,8 +118,6 @@ struct DisplayEngineOptions: Codable, Equatable {
         vignette=vignette.isFinite ? min(1,max(0,vignette)):0
         cornerRadius=cornerRadius.isFinite ? min(0.25,max(0,cornerRadius)):0
         phosphorGlow=phosphorGlow.isFinite ? min(1,max(0,phosphorGlow)):0
-        d7Bloom=d7Bloom.isFinite ? min(1,max(0,d7Bloom)):0
-        d7Radius=min(4,max(1,d7Radius))
     }
     var edgeParameters:SIMD4<Float>{var v=self;v.normalize();return SIMD4(Float(v.vignette),Float(v.cornerRadius),v.optimizedSampling ? 1:0,Float(v.phosphorGlow))}
 }
@@ -146,7 +136,7 @@ extension DisplayTone {
     }
 }
 extension DisplayEngineOptions {
-    private enum CodingKeys:String,CodingKey{case integerScaling,exactTextureReuse,texturePool,neonCompare,adaptiveQuality,optimizedSampling,phosphorGlow,d7EDR,d7Bloom,d7Radius,d7Motion,d7Pacing,d8HalfBloom,d8ReuseScratch,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
+    private enum CodingKeys:String,CodingKey{case integerScaling,exactTextureReuse,texturePool,neonCompare,adaptiveQuality,optimizedSampling,phosphorGlow,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
     init(from decoder:Decoder)throws{
         self = .standard
         guard let c=try? decoder.container(keyedBy:CodingKeys.self) else{return}
@@ -158,13 +148,6 @@ extension DisplayEngineOptions {
         adaptiveQuality=(try? c.decode(Bool.self,forKey:.adaptiveQuality)) ?? false
         optimizedSampling=(try? c.decode(Bool.self,forKey:.optimizedSampling)) ?? false
         phosphorGlow=(try? c.decode(Double.self,forKey:.phosphorGlow)) ?? 0
-        d7EDR=(try? c.decode(Bool.self,forKey:.d7EDR)) ?? false
-        d7Bloom=(try? c.decode(Double.self,forKey:.d7Bloom)) ?? 0
-        d7Radius=(try? c.decode(Int.self,forKey:.d7Radius)) ?? 2
-        d7Motion=(try? c.decode(Bool.self,forKey:.d7Motion)) ?? false
-        d7Pacing=(try? c.decode(Bool.self,forKey:.d7Pacing)) ?? false
-        d8HalfBloom=(try? c.decode(Bool.self,forKey:.d8HalfBloom)) ?? false
-        d8ReuseScratch=(try? c.decode(Bool.self,forKey:.d8ReuseScratch)) ?? false
         queueDepth=(try? c.decode(Int.self,forKey:.queueDepth)) ?? 2
         adaptiveQueue=(try? c.decode(Bool.self,forKey:.adaptiveQueue)) ?? false
         telemetry=(try? c.decode(Bool.self,forKey:.telemetry)) ?? false

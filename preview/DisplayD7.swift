@@ -10,6 +10,8 @@ struct DisplayD7Settings:Equatable {
     var radius:Int=2
     var halfBloom=false
     var reuseScratch=false
+    var adaptiveBloom=false
+    var directEDR=false
     var normalized:Self {
         var s=self
         s.bloom=s.bloom.isFinite ? min(1,max(0,s.bloom)):0
@@ -28,16 +30,32 @@ struct DisplayD7Settings:Equatable {
 struct DisplayD7Pacing {
     private(set) var generation:UInt64=0
     private(set) var dropped=0,invalid=0,late=0,intervalCount=0
+    // D11: count all submissions and observed callbacks in the current
+    // generation. A missing or zero timestamp is not proof of a drop.
+    private(set) var submissions=0,callbacks=0,validTimestamps=0
+    var callbackCoverage:Double?{submissions>0 ? Double(callbacks)/Double(submissions):nil}
+    var timestampCoverage:Double?{submissions>0 ? Double(validTimestamps)/Double(submissions):nil}
+    var unobserved:Int{max(0,submissions-callbacks)}
+    var sufficientCoverage:Bool{
+        submissions>=150 && callbacks<=submissions && intervalCount>=149 &&
+            (timestampCoverage ?? 0)>=0.95
+    }
+    mutating func noteSubmission(token:UInt64){
+        guard token==generation else{return}
+        submissions+=1
+    }
     private var last:Double?
     private var samples=[Double]()
     private(set) var target=120
     mutating func reset(fps:Int){
         generation &+= 1
         target=max(1,min(1000,fps));dropped=0;invalid=0;late=0;intervalCount=0
+        submissions=0;callbacks=0;validTimestamps=0
         last=nil;samples.removeAll(keepingCapacity:true)
     }
     mutating func record(time:Double,token:UInt64) {
         guard token==generation else{return}
+        callbacks+=1
         if time==0{dropped+=1;return}
         guard time.isFinite,time>0 else{invalid+=1;return}
         if let prev=last {
@@ -49,7 +67,7 @@ struct DisplayD7Pacing {
             intervalCount+=1;samples.append(dt)
             if samples.count>240{samples.removeFirst()}
         }
-        last=time
+        validTimestamps+=1;last=time
     }
     func percentile(_ p:Double)->Double? {
         guard !samples.isEmpty,p.isFinite else{return nil}
@@ -59,7 +77,8 @@ struct DisplayD7Pacing {
     var summary:String{
         let p50=percentile(0.5).map{String(format:"%.2f",$0)} ?? "--"
         let p95=percentile(0.95).map{String(format:"%.2f",$0)} ?? "--"
-        return "Present \(target) Hz | p50/p95 \(p50)/\(p95) ms | late \(late) | drop \(dropped) | n \(intervalCount)"
+        let coverage=timestampCoverage.map{String(format:"%.1f%%",$0*100)} ?? "--"
+        return "Request \(target) Hz | recent p50/p95 \(p50)/\(p95) ms | late \(late) | no timestamp \(dropped) | invalid \(invalid) | n \(intervalCount) | submitted \(submissions) callbacks \(callbacks) valid \(validTimestamps) unobserved \(unobserved) coverage \(coverage)"
     }
 }
 
@@ -167,6 +186,7 @@ final class DisplayD7Postprocess {
     private let prefilter:MTLComputePipelineState,halfHorizontal:MTLComputePipelineState
     private let scratchPool=DisplayD8ScratchPool()
     var poolSummary:String{scratchPool.summary}
+    func purgeIdleScratch(){scratchPool.purgeIdle()}
     private let sdr:MTLRenderPipelineState,edr:MTLRenderPipelineState
     init(device:MTLDevice)throws {
         self.device=device
@@ -301,6 +321,7 @@ final class DisplayD8ScratchPool {
     private let budget:Int
     private var idle:[(DisplayD8ScratchKey,DisplayD8Scratch)]=[]
     private var bytes=0,active=0,hits=0,allocs=0,refused=0
+    private var generation:UInt64=0
     init(budget:Int=96*1024*1024){self.budget=max(0,budget)}
     var summary:String{
         lock.lock();defer{lock.unlock()}
@@ -321,14 +342,21 @@ final class DisplayD8ScratchPool {
             scratch=made;bytes+=cost;allocs+=1
         }
         active+=1
+        let token=generation
         return DisplayD8ScratchLease(scratch){[weak self] in
-            self?.put(key:key,scratch:scratch,reuse:reuse)
+            self?.put(key:key,scratch:scratch,reuse:reuse,generation:token)
         }
     }
-    private func put(key:DisplayD8ScratchKey,scratch:DisplayD8Scratch,reuse:Bool){
+    func purgeIdle(){
+        lock.lock();defer{lock.unlock()}
+        generation &+= 1
+        for entry in idle{bytes-=entry.0.bytes}
+        idle.removeAll(keepingCapacity:true)
+    }
+    private func put(key:DisplayD8ScratchKey,scratch:DisplayD8Scratch,reuse:Bool,generation token:UInt64){
         lock.lock();defer{lock.unlock()}
         active-=1
-        if reuse{
+        if reuse && token==generation{
             // Keep the most recently returned surfaces; small stale entries
             // must not prevent reuse of a new output resolution.
             while idle.count>=4{bytes-=idle.removeFirst().0.bytes}
@@ -408,4 +436,181 @@ struct DisplayD8MaskFile {
         return Self(variants:result.sorted{$0.minimumHeight<$1.minimumHeight})
     }
     func variant(forHeight height:Int)->DisplayD8MaskVariant?{variants.last{$0.minimumHeight<=height}}
+}
+
+// D9: presentation-only budget governor. The requested preference is
+// immutable. GPU completion timestamps—not CPU time or late scanout alone—
+// drive adaptation. One step per generation; old command buffers cannot
+// immediately degrade the new tier again.
+enum DisplayD9BloomTier:Int,Equatable {case off=0,half=1,full=2}
+struct DisplayD9AdaptiveBloom {
+    struct Context:Equatable {
+        let maximum:DisplayD9BloomTier
+        let strength:Float,radius:Int,width:Int,height:Int,fps:Int
+        let edr:Bool
+    }
+    private var context:Context?
+    private(set) var generation:UInt64=0,tier:DisplayD9BloomTier = .off
+    private(set) var downgraded=0,recovered=0,scratchFailures=0,windows=0
+    private(set) var lastGPUP90:Double?
+    private var samples=[Double](),heavy=0,quiet=0
+    static let windowSize=45
+    var active:Bool{context != nil}
+    mutating func invalidate(){
+        generation &+= 1;context=nil;tier = .off
+        downgraded=0;recovered=0;scratchFailures=0;windows=0
+        lastGPUP90=nil;clearEvidence()
+    }
+    private mutating func clearEvidence(){
+        samples.removeAll(keepingCapacity:true);heavy=0;quiet=0
+    }
+    mutating func prepare(_ requested:DisplayD7Settings,width:Int,height:Int,fps:Int,edr:Bool,live:Bool)->DisplayD7Settings{
+        let r=requested.normalized
+        // An offscreen diagnostic must not disturb a live policy.
+        guard live else{return r}
+        guard r.adaptiveBloom,r.bloom>0,width>0,height>0 else{
+            if active{invalidate()};return r
+        }
+        let c=Context(maximum:r.halfBloom ? .half:.full,strength:r.bloom,radius:r.radius,
+                      width:width,height:height,fps:(1...1000).contains(fps) ? fps:60,edr:edr)
+        if c != context{
+            invalidate();context=c;tier=c.maximum
+        }
+        return effective(r)
+    }
+    func effective(_ requested:DisplayD7Settings)->DisplayD7Settings{
+        var r=requested.normalized
+        guard active && r.adaptiveBloom else{return r}
+        if tier == .off{r.bloom=0}
+        else if tier == .half{r.halfBloom=true}
+        return r
+    }
+    private mutating func move(_ next:DisplayD9BloomTier){
+        guard tier != next else{return}
+        if next.rawValue<tier.rawValue{downgraded+=1}else{recovered+=1}
+        tier=next;generation &+= 1;clearEvidence()
+    }
+    mutating func scratchFailed(token:UInt64){
+        guard token==generation,active,tier != .off else{return}
+        scratchFailures+=1
+        if let next=DisplayD9BloomTier(rawValue:tier.rawValue-1){move(next)}
+    }
+    mutating func completed(gpuSeconds:Double?,ok:Bool,token:UInt64){
+        guard token==generation,let c=context else{return}
+        guard ok,let g=gpuSeconds,g.isFinite,g>0,g<=10 else{clearEvidence();return}
+        samples.append(g)
+        guard samples.count==Self.windowSize else{return}
+        let a=samples.sorted(),p=a[(a.count*9+9)/10-1]
+        samples.removeAll(keepingCapacity:true);windows+=1;lastGPUP90=p
+        let budget=1/Double(c.fps)
+        if p>budget*0.85{
+            heavy=min(2,heavy+1);quiet=0
+            if heavy==2,tier != .off,let next=DisplayD9BloomTier(rawValue:tier.rawValue-1){move(next)}
+        }else if p<=budget*0.45{
+            heavy=0;quiet=min(8,quiet+1)
+            if quiet==8,tier.rawValue<c.maximum.rawValue,let next=DisplayD9BloomTier(rawValue:tier.rawValue+1){move(next)}
+        }else{heavy=0;quiet=0}
+    }
+    var summary:String{
+        guard let c=context else{return "Bloom governor inactive"}
+        let gpu=lastGPUP90.map{String(format:"%.2f",$0*1000)} ?? "--"
+        return "Bloom \(tier)/\(c.maximum) | GPU p90 \(gpu) ms | windows \(windows) down \(downgraded) up \(recovered) scratch \(scratchFailures)"
+    }
+}
+
+// D9 session boundary for hosts that swap game adapters (Lotus Trilogy).
+// The host must stop producing frames, quiesce, then reopen only after
+// GPU completion; it remains responsible for CPU/audio/input lifecycles.
+struct DisplayD9SessionGate {
+    private(set) var generation:UInt64=0
+    private(set) var accepting=true
+    mutating func quiesce(){if accepting{accepting=false;generation &+= 1}}
+    @discardableResult mutating func reopen(inFlight:Int)->Bool{
+        guard !accepting,inFlight==0 else{return false}
+        accepting=true;generation &+= 1;return true
+    }
+    func permits(_ token:UInt64)->Bool{accepting && token==generation}
+}
+
+// D10 host-only realtime protection. Use observed guest field delivery,
+// never change guest clocks or schedule CPU/audio from a display callback.
+enum DisplayD10Tier:Int,Equatable {case requested=0,efficient=1,protect=2
+    func hostFPS(_ requested:Int)->Int{self == .requested ? requested:min(requested,60)}
+    var allowCompensation:Bool{self == .requested}
+    var allowBlend:Bool{self != .protect}
+    var allowEDR:Bool{self != .protect}
+}
+struct DisplayD10Governor {
+    private(set) var tier:DisplayD10Tier = .requested
+    private(set) var enabled=false,requestedFPS=60
+    private(set) var nominalFields=50.0
+    private(set) var down=0,up=0,windows=0
+    // D11: a recovery that collapses soon afterward doubles the next
+    // healthy-window requirement. Bounded and reset only by new settings.
+    private(set) var recoveryWindows=12,failedRecoveries=0
+    private var probation=0
+    private(set) var lastFields:Double?
+    private var anchor:(time:Double,fields:UInt64)?
+    private var hot=0,quiet=0
+    mutating func configure(enabled:Bool,requestedFPS:Int,nominalFields:Double){
+        let fps=(1...1000).contains(requestedFPS) ? requestedFPS:60
+        let nominal=nominalFields.isFinite && nominalFields>0 && nominalFields<=1000 ? nominalFields:50
+        guard self.enabled != enabled || self.requestedFPS != fps || self.nominalFields != nominal else{return}
+        self.enabled=enabled;self.requestedFPS=fps;self.nominalFields=nominal
+        tier = .requested;down=0;up=0;windows=0;recoveryWindows=12;failedRecoveries=0;lastFields=nil;reanchor()
+    }
+    mutating func reanchor(){anchor=nil;hot=0;quiet=0;probation=0;lastFields=nil}
+    var effectiveFPS:Int{tier.hostFPS(requestedFPS)}
+    @discardableResult mutating func observe(time:Double,fields:UInt64)->Bool{
+        guard enabled,time.isFinite,time>=0 else{return false}
+        guard let a=anchor else{anchor=(time,fields);return false}
+        guard time>=a.time,fields>=a.fields,time-a.time<=5 else{reanchor();anchor=(time,fields);return false}
+        let elapsed=time-a.time
+        guard elapsed>=1 else{return false}
+        anchor=(time,fields)
+        let rate=Double(fields-a.fields)/elapsed
+        lastFields=rate;windows+=1
+        // Two slow one-second windows; recover after 12 healthy windows,
+        // increasing to 24/48 after a failed recovery within six windows.
+        // Never adapt based on render FPS or missing timestamps.
+        if rate<nominalFields*0.90{
+            hot=min(2,hot+1);quiet=0
+            if hot==2,let next=DisplayD10Tier(rawValue:tier.rawValue+1){
+                if probation>0{
+                    recoveryWindows=min(48,recoveryWindows*2);failedRecoveries+=1
+                }
+                probation=0;tier=next;down+=1;hot=0;quiet=0;return true
+            }
+        }else if rate>=nominalFields*0.97 && rate<=nominalFields*1.10{
+            quiet=min(recoveryWindows,quiet+1);hot=0
+            if quiet==recoveryWindows,let next=DisplayD10Tier(rawValue:tier.rawValue-1){
+                tier=next;up+=1;hot=0;quiet=0;probation=6;return true
+            }
+        }else{hot=0;quiet=0}
+        if probation>0{probation-=1}
+        return false
+    }
+    var summary:String{
+        guard enabled else{return "Realtime protection inactive"}
+        let fields=lastFields.map{String(format:"%.2f",$0)} ?? "--"
+        return "QoS \(tier) | request \(requestedFPS)/effective \(effectiveFPS) Hz | guest \(fields) fields/s | windows \(windows) down \(down) up \(up) recovery \(recoveryWindows) failed recoveries \(failedRecoveries)"
+    }
+}
+// Diagnostic only: bounded recent samples, never a feedback path into the
+// emulated clock. Main-thread draw and worker handoff durations measured
+// independently. Missing/invalid values do not become zero samples.
+struct DisplayD10Timing {
+    private var values=[Double]()
+    mutating func record(_ seconds:Double){
+        guard seconds.isFinite,seconds>=0,seconds<=10 else{return}
+        values.append(seconds)
+        if values.count>120{values.removeFirst()}
+    }
+    mutating func reset(){values.removeAll(keepingCapacity:true)}
+    var count:Int{values.count}
+    var p90:Double?{
+        guard !values.isEmpty else{return nil}
+        let a=values.sorted();return a[(a.count*9+9)/10-1]*1000
+    }
+    var summary:String{p90.map{String(format:"%.2f ms (n=%d)",$0,count)} ?? "--"}
 }

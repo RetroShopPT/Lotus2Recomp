@@ -116,10 +116,12 @@ def main():
         session = Path(temp) / "ark_session.o"
         run("clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
             "-I", ark / "runtime", "-c", ark / "runtime" / "ark_session.c", "-o", session)
-        run("swiftc", "-swift-version", "5", "-O", "-framework", "AppKit",
+        run("swiftc", "-swift-version", "5", "-O", "-framework", "AppKit", "-framework", "Metal", "-framework", "MetalKit",
             "-import-objc-header", ark / "runtime" / "ark_session.h",
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
-            COLLECTION / "CollectionWindow.swift", COLLECTION / "LivePreview.swift", COLLECTION / "CollectionTests.swift",
+            COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionDisplayView.swift",
+            *(ROOT / "preview" / source for source in ("DisplayEngine.swift", "GameConfiguration.swift", "PresentationTimeline.swift", "CRTMaskLibrary.swift", "DisplayD7.swift", "CRTDisplay.swift")),
+            COLLECTION / "LivePreview.swift", COLLECTION / "CollectionTests.swift",
             SOURCES / "main.swift", session, "-o", executable)
         run("codesign", "--force", "--sign", "-", stage)
         run("codesign", "--verify", "--deep", "--strict", stage)

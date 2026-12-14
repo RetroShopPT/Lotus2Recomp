@@ -135,18 +135,18 @@ float4 display_sample(texture2d<float> tex,float2 uv,bool soft,uint mode,bool op
     if(abs(norm)<1e-6)return tex.sample(nearest,uv);
     return clamp(sum/norm,0.0,1.0);
 }
-fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[texture(0)]],
-                                      constant float4 &crt [[buffer(0)]],
-                                      constant float4 &viewport [[buffer(1)]],
-                                      constant uint &style [[buffer(2)]],
-                                      texture2d<float> previous [[texture(1)]],
-                                      constant float4 &presentation [[buffer(3)]],
-                                      texture2d<half> forward [[texture(2)]],
-                                      texture2d<half> backward [[texture(3)]],
-                                      texture2d<float,access::read> maskTile [[texture(4)]],
-                                      constant float4 &maskSettings [[buffer(4)]],
-                                      constant float4 &displayTone [[buffer(5)]],
-                                      constant float4 &displayEdges [[buffer(6)]]) {
+inline float4 amiga_crt_color(VOut in,texture2d<float> tex,
+                                      constant float4 &crt,
+                                      constant float4 &viewport,
+                                      constant uint &style,
+                                      texture2d<float> previous,
+                                      constant float4 &presentation,
+                                      texture2d<half> forward,
+                                      texture2d<half> backward,
+                                      texture2d<float,access::read> maskTile,
+                                      constant float4 &maskSettings,
+                                      constant float4 &displayTone,
+                                      constant float4 &displayEdges) {
     constexpr sampler nearest(coord::normalized,address::clamp_to_edge,filter::nearest);
     uint filterMode=uint(presentation.w);
     bool optimized=displayEdges.z>0.5;
@@ -267,6 +267,41 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
     float gain=1.0+crt.w*fade*beam;
     return display_edge(display_grade(float4(clamp(c*scan*grille*gain*customMask,0.0,1.0),raw.a),displayTone),local,viewport.zw,displayEdges);
 }
+// D12 direct EDR: preserve the intermediate BGRA8 quantization from D7.
+// The original SDR output and the bloom path remain unchanged.
+fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[texture(0)]],
+                                      constant float4 &crt [[buffer(0)]],
+                                      constant float4 &viewport [[buffer(1)]],
+                                      constant uint &style [[buffer(2)]],
+                                      texture2d<float> previous [[texture(1)]],
+                                      constant float4 &presentation [[buffer(3)]],
+                                      texture2d<half> forward [[texture(2)]],
+                                      texture2d<half> backward [[texture(3)]],
+                                      texture2d<float,access::read> maskTile [[texture(4)]],
+                                      constant float4 &maskSettings [[buffer(4)]],
+                                      constant float4 &displayTone [[buffer(5)]],
+                                      constant float4 &displayEdges [[buffer(6)]]) {
+    return amiga_crt_color(in,tex,crt,viewport,style,previous,presentation,forward,backward,maskTile,maskSettings,displayTone,displayEdges);
+}
+fragment float4 amiga_crt_edr(VOut in [[stage_in]],texture2d<float> tex [[texture(0)]],
+                                      constant float4 &crt [[buffer(0)]],
+                                      constant float4 &viewport [[buffer(1)]],
+                                      constant uint &style [[buffer(2)]],
+                                      texture2d<float> previous [[texture(1)]],
+                                      constant float4 &presentation [[buffer(3)]],
+                                      texture2d<half> forward [[texture(2)]],
+                                      texture2d<half> backward [[texture(3)]],
+                                      texture2d<float,access::read> maskTile [[texture(4)]],
+                                      constant float4 &maskSettings [[buffer(4)]],
+                                      constant float4 &displayTone [[buffer(5)]],
+                                      constant float4 &displayEdges [[buffer(6)]],constant float &headroom [[buffer(7)]]) {
+    float4 raw=amiga_crt_color(in,tex,crt,viewport,style,previous,presentation,forward,backward,maskTile,maskSettings,displayTone,displayEdges);
+    raw=rint(clamp(raw,0.0,1.0)*255.0)/255.0;
+    float3 c=select(raw.rgb/12.92,pow((raw.rgb+0.055)/1.055,float3(2.4)),raw.rgb>0.04045);
+    float peak=max(c.r,max(c.g,c.b));
+    c*=1.0+(headroom-1.0)*0.5*smoothstep(0.65,1.0,peak);
+    return float4(clamp(c,0.0,headroom),raw.a);
+}
 """
 enum CRTMode: Int, CaseIterable {
     case pixel, scanlines, monitor, arcade
@@ -285,13 +320,49 @@ enum CRTMode: Int, CaseIterable {
 enum PreviewError: Error { case metal, pipeline, texture, command, mismatch }
 final class Presenter {
     let device:MTLDevice, queue:MTLCommandQueue, pipeline:MTLRenderPipelineState
+    private let directEDRPipeline:MTLRenderPipelineState?
+    private(set) var d12DirectFrames=0
     private var imageLease:DisplayResourceLease<MTLTexture>
     private var image:MTLTexture{imageLease.resource}
     private let sourcePool=DisplayLeasePool<RTGSurfaceLayout,MTLTexture>(limit:12,budget:3*1024*1024)
     var texturePoolStats:DisplayPoolStats{sourcePool.snapshot}
     private var inFlight=0
+    private var d9Bloom=DisplayD9AdaptiveBloom()
+    // nil retains the independent D6/D9 policies. A selected D10 policy
+    // coordinates the effective host quality without mutating preferences.
+    var d10Tier:DisplayD10Tier?{didSet{
+        if oldValue != d10Tier{quality.invalidate();d9Bloom.invalidate()}
+    }}
+    private var d9Session=DisplayD9SessionGate()
+    var d9BloomSummary:String{d9Bloom.summary}
+    var displaySessionGeneration:UInt64{d9Session.generation}
+    var d9AcceptingFrames:Bool{d9Session.accepting}
+    // Host-only lifecycle; no waiting on the main thread. The caller must
+    // stop producing guest frames and drain audio separately.
+    func quiesceDisplaySession(){
+        guard d9Session.accepting else{return}
+        d9Session.quiesce();resetMotion()
+    }
+    var displaySessionDrained:Bool{!d9Session.accepting && inFlight==0}
+    @discardableResult func reopenDisplaySession()->Bool{
+        guard displaySessionDrained else{return false}
+        // Never expose the previous game's raster to the new adapter.
+        var black=Data(repeating:0,count:rgbaBytes)
+        black.withUnsafeMutableBytes{raw in
+            let bytes=raw.bindMemory(to:UInt8.self)
+            for i in stride(from:3,to:bytes.count,by:4){bytes[i]=255}
+        }
+        guard publishDisplayFrame(black,sequence:nil) else{return false}
+        resetMotion();textureHistory.reset();sourcePool.purgeIdle()
+        d7Postprocess?.purgeIdleScratch()
+        return d9Session.reopen(inFlight:inFlight)
+    }
+    @discardableResult func uploadSessionFrame(_ data:Data,sequence:UInt64?=nil,generation:UInt64)->Bool{
+        guard d9Session.permits(generation) else{return false}
+        return publishDisplayFrame(data,sequence:sequence)
+    }
     var d7Settings=DisplayD7Settings() {didSet{
-        if oldValue != d7Settings{d7Pacing.reset(fps:presentationFPS);quality.invalidate()}
+        if oldValue != d7Settings{d7Pacing.reset(fps:presentationFPS);quality.invalidate();d9Bloom.invalidate()}
     }}
     var d8Mask:DisplayD8MaskFile?{didSet{d8MaskCache=nil;quality.invalidate()}}
     var d8MaskRotated=false{didSet{if oldValue != d8MaskRotated{d8MaskCache=nil;quality.invalidate()}}}
@@ -314,17 +385,17 @@ final class Presenter {
         didSet {
             if !displayOptions.exactTextureReuse{textureHistory.reset()}
             sourcePool.setEnabled(displayOptions.texturePool)
-            if oldValue != displayOptions{pacing.reset(fps:presentationFPS);quality.invalidate()}
+            if oldValue != displayOptions{pacing.reset(fps:presentationFPS);quality.invalidate();d9Bloom.invalidate()}
         }
     }
     private var textureHistory=DisplayTextureHistory()
     private(set) var displayCounters=DisplayEngineCounters()
     private var pacing=DisplayPacing()
     private var quality=DisplayAdaptiveQuality()
-    var presentationFPS=60 {didSet{if oldValue != presentationFPS{pacing.reset(fps:presentationFPS);quality.invalidate();d7Pacing.reset(fps:presentationFPS)}}}
+    var presentationFPS=60 {didSet{if oldValue != presentationFPS{pacing.reset(fps:presentationFPS);quality.invalidate();d7Pacing.reset(fps:presentationFPS);d9Bloom.invalidate()}}}
     var activeQueueDepth:Int{displayOptions.adaptiveQueue ? pacing.depth:displayOptions.queueDepth}
-    var pacingSummary:String{"Queue \(activeQueueDepth) | " + pacing.summary + (displayOptions.adaptiveQuality ? " | "+quality.summary:"") + (displayOptions.texturePool ? " | "+texturePoolStats.summary:"") + (d7Settings.pacing ? " | "+d7Pacing.summary:"") + (d7Settings.reuseScratch ? " | "+d8ScratchSummary+" | bloom bypass "+String(d8BloomBypasses):"")}
-    var canSubmit:Bool {inFlight<activeQueueDepth}
+    var pacingSummary:String{"Queue \(activeQueueDepth) | " + pacing.summary + (displayOptions.adaptiveQuality ? " | "+quality.summary:"") + (displayOptions.texturePool ? " | "+texturePoolStats.summary:"") + (d7Settings.pacing ? " | "+d7Pacing.summary:"") + (d7Settings.reuseScratch ? " | "+d8ScratchSummary+" | bloom bypass "+String(d8BloomBypasses):"") + (d7Settings.adaptiveBloom ? " | "+d9Bloom.summary:"")}
+    var canSubmit:Bool {d9Session.accepting && inFlight<activeQueueDepth}
     func noteBackpressure(){displayCounters.queueFull();if displayOptions.adaptiveQueue{pacing.queueFull()}}
     var mode:CRTMode = .arcade {didSet{if oldValue != mode{quality.invalidate()}}}
     var intensity:Float = 1.0 {didSet{if oldValue != intensity{quality.invalidate()}}}
@@ -350,7 +421,7 @@ final class Presenter {
     private var previous:MTLTexture?{previousLease?.resource}
     private var transitionStart:Double?
     private var lastSequence:UInt64?
-    func resetMotion(){d7Pacing.reset(fps:presentationFPS);transitionStart=nil;lastSequence=nil;previousLease=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil;neoSequence=nil;neoEpoch &+= 1;neoCounters.resetHistory();pacing.reset(fps:presentationFPS);quality.invalidate()}
+    func resetMotion(){d9Bloom.invalidate();d7Pacing.reset(fps:presentationFPS);transitionStart=nil;lastSequence=nil;previousLease=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil;neoSequence=nil;neoEpoch &+= 1;neoCounters.resetHistory();pacing.reset(fps:presentationFPS);quality.invalidate()}
     var motionInterval:Double=141648.0/7093790.0 {
         didSet{
             if motionInterval != oldValue{
@@ -379,6 +450,9 @@ final class Presenter {
         desc.fragmentFunction=lib.makeFunction(name:"amiga_crt_fragment")
         desc.colorAttachments[0].pixelFormat = .bgra8Unorm
         pipeline=try d.makeRenderPipelineState(descriptor:desc)
+        desc.fragmentFunction=lib.makeFunction(name:"amiga_crt_edr")
+        desc.colorAttachments[0].pixelFormat = .rgba16Float
+        directEDRPipeline=desc.fragmentFunction.flatMap{_ in try? d.makeRenderPipelineState(descriptor:desc)}
         guard let motion=lib.makeFunction(name:"lotus_motion_tiles") else{throw PreviewError.pipeline}
         motionPipeline=try d.makeComputePipelineState(function:motion)
         let flow=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:40,height:25,mipmapped:false)
@@ -394,6 +468,10 @@ final class Presenter {
     // A published source texture is immutable. Metal command buffers retain
     // their resources, so future uploads never overwrite pixels in flight.
     @discardableResult func upload(_ data:Data,sequence:UInt64?=nil)->Bool {
+        guard d9Session.accepting else{return false}
+        return publishDisplayFrame(data,sequence:sequence)
+    }
+    private func publishDisplayFrame(_ data:Data,sequence:UInt64?)->Bool {
         guard data.count==rgbaBytes else{return false}
         let reused=textureHistory.canReuse(data,enabled:displayOptions.exactTextureReuse,neon:displayOptions.neonCompare)
         let lease:DisplayResourceLease<MTLTexture>
@@ -439,13 +517,20 @@ final class Presenter {
         return(f,b)
     }
     @discardableResult func encode(_ pass:MTLRenderPassDescriptor,width:Int,height:Int,present:MTLDrawable?=nil,testPhase:Double?=nil,completion:((Bool)->Void)?=nil) throws->Bool {
+        guard d9Session.accepting else{return false}
         if present != nil && !canSubmit{noteBackpressure();return false}
         guard let geometry=DisplayViewport.fit(width:width,height:height,sourceWidth:w,sourceHeight:h,aspect43:aspect43,integer:displayOptions.integerScaling),
               let cmd=queue.makeCommandBuffer() else {throw PreviewError.command}
         var currentLease=imageLease,priorLease=previousLease ?? imageLease,phase=transitionStart.map{Self.motionPhase(elapsed:ProcessInfo.processInfo.systemUptime-$0,interval:motionInterval)} ?? 1
         var motion=false,forward=emptyFlow,backward=emptyFlow
         var presentedSequence=neoSequence
-        if enhancedMotion && smoothMotion{
+        let hostTier=present != nil ? d10Tier:nil
+        let blendAllowed=smoothMotion && (hostTier?.allowBlend ?? true)
+        let compensateAllowed=hostTier?.allowCompensation ?? true
+        if !blendAllowed{
+            currentLease=imageLease;priorLease=imageLease;phase=1
+        }
+        if enhancedMotion && blendAllowed && compensateAllowed{
             phase=1
             if let selection=timeline.select(now:ProcessInfo.processInfo.systemUptime),
                let older=history.first(where:{$0.sequence==selection.older}),
@@ -461,11 +546,23 @@ final class Presenter {
                 }
             }
         }
-        var d7=d7Settings.normalized
         var post:DisplayD7Postprocess?,scratch:DisplayD8Scratch?
         var scenePass=pass
         let wantsEDR=pass.colorAttachments[0].texture?.pixelFormat == .rgba16Float
-        if wantsEDR || d7.bloom>0 {
+        var requested=d7Settings
+        if let tier=hostTier{
+            // One governor owns optional quality while D10 is active.
+            requested.adaptiveBloom=false
+            if tier == .efficient{requested.halfBloom=true}
+            if tier == .protect{requested.bloom=0}
+        }
+        var d7=d9Bloom.prepare(requested,width:width,height:height,fps:presentationFPS,edr:wantsEDR,live:present != nil)
+        // Only use the direct path when no bloom is needed and the normal
+        // opaque-black clear is equivalent to the encoded SDR intermediate.
+        let clear=pass.colorAttachments[0].clearColor
+        let directEDR=wantsEDR && d7.directEDR && d7.bloom==0 && directEDRPipeline != nil &&
+            pass.colorAttachments[0].loadAction == .clear && clear.red==0 && clear.green==0 && clear.blue==0 && clear.alpha==1
+        if !directEDR && (wantsEDR || d7.bloom>0) {
             if d7Postprocess==nil{
                 do{d7Postprocess=try DisplayD7Postprocess(device:device)}
                 catch{flowCache=nil;throw error}
@@ -474,12 +571,26 @@ final class Presenter {
             if let p=post {
                 do{scratch=try p.borrow(width:width,height:height,bloom:d7.bloom>0,half:d7.halfBloom,reuse:d7.reuseScratch,command:cmd)}
                 catch{
-                    // Bounded scratch: skip bloom rather than exceed budget.
-                    if d7.bloom>0{d8BloomBypasses+=1}
-                    d7.bloom=0
-                    if wantsEDR{
-                        do{scratch=try p.borrow(width:width,height:height,bloom:false,half:false,reuse:d7.reuseScratch,command:cmd)}
-                        catch{flowCache=nil;throw error}
+                    // D9 adaptive mode attempts the next smaller bloom tier
+                    // before disabling the effect. No unbounded allocations.
+                    if present != nil && d9Bloom.active && d7.bloom>0{
+                        d9Bloom.scratchFailed(token:d9Bloom.generation)
+                        d7=d9Bloom.effective(d7Settings)
+                        if d7.bloom>0{
+                            scratch=try? p.borrow(width:width,height:height,bloom:true,half:d7.halfBloom,reuse:d7.reuseScratch,command:cmd)
+                            if scratch==nil{
+                                d9Bloom.scratchFailed(token:d9Bloom.generation)
+                                d7=d9Bloom.effective(d7Settings)
+                            }
+                        }
+                    }
+                    if scratch==nil{
+                        if d7Settings.bloom>0{d8BloomBypasses+=1}
+                        d7.bloom=0
+                        if wantsEDR{
+                            do{scratch=try p.borrow(width:width,height:height,bloom:false,half:false,reuse:d7.reuseScratch,command:cmd)}
+                            catch{flowCache=nil;throw error}
+                        }
                     }
                 }
             }
@@ -495,14 +606,23 @@ final class Presenter {
         guard let e=cmd.makeRenderCommandEncoder(descriptor:scenePass) else{flowCache=nil;throw PreviewError.command}
         let vw=geometry.width,vh=geometry.height
         e.setViewport(MTLViewport(originX:geometry.x,originY:geometry.y,width:vw,height:vh,znear:0,zfar:1))
-        e.setRenderPipelineState(pipeline)
+        e.setRenderPipelineState(directEDR ? directEDRPipeline! : pipeline)
+        if directEDR{
+            var headroom=DisplayD7Postprocess.safeHeadroom(d7Headroom)
+            e.setFragmentBytes(&headroom,length:4,index:7)
+            d12DirectFrames+=1
+        }
         e.setFragmentTexture(currentLease.resource,index:0);e.setFragmentTexture(priorLease.resource,index:1)
         e.setFragmentTexture(forward,index:2);e.setFragmentTexture(backward,index:3)
-        let requestedFilter=displayOptions.scaleFilter.effective(sourceWidth:w,sourceHeight:h,viewport:geometry)
-        let filter=quality.prepare(requested:requestedFilter,fps:presentationFPS,viewport:geometry,enabled:displayOptions.adaptiveQuality && present != nil)
+        var requestedFilter=displayOptions.scaleFilter.effective(sourceWidth:w,sourceHeight:h,viewport:geometry)
+        if let tier=hostTier,requestedFilter.isAdvanced{
+            if tier == .efficient && requestedFilter.rawValue>DisplayScaleFilter.bicubic.rawValue{requestedFilter = .bicubic}
+            if tier == .protect{requestedFilter = .bilinear}
+        }
+        let filter=quality.prepare(requested:requestedFilter,fps:presentationFPS,viewport:geometry,enabled:hostTier==nil && displayOptions.adaptiveQuality && present != nil)
         // Exact identical source textures do not need a second filtered sample.
         // Keep the original phase for presentation diagnostics.
-        let renderPhase:Float=displayOptions.exactTextureReuse && currentLease.resource === priorLease.resource ? 1:(smoothMotion ? phase:1)
+        let renderPhase:Float=displayOptions.exactTextureReuse && currentLease.resource === priorLease.resource ? 1:(blendAllowed ? phase:1)
         var presentation=SIMD4<Float>(softPicture ? 1:0,renderPhase,motion ? (d7.motion ? 2:1):(d7.motion ? -1:0),Float(filter.rawValue))
         e.setFragmentBytes(&presentation,length:MemoryLayout<SIMD4<Float>>.stride,index:3)
         var settings=mode.parameters(intensity)
@@ -540,18 +660,19 @@ final class Presenter {
             let pin=DisplayCompletionPin([currentLease,priorLease])
             let sequence=presentedSequence,generation=neoEpoch
             // Intermediate blend/motion submissions, not proven novel pixels.
-            let synthetic=smoothMotion && phase>0 && phase<1
+            let synthetic=blendAllowed && phase>0 && phase<1
             inFlight+=1
             if d7.pacing{
                 let generation=d7Pacing.generation
+                d7Pacing.noteSubmission(token:generation)
                 drawable.addPresentedHandler{[weak self] value in
                     let time=value.presentedTime
                     DispatchQueue.main.async{self?.d7Pacing.record(time:time,token:generation)}
                 }
             }
             cmd.present(drawable)
-            let measure=displayOptions.adaptiveQueue || displayOptions.telemetry || displayOptions.adaptiveQuality
-            let token=pacing.generation,qualityToken=quality.generation
+            let measure=displayOptions.adaptiveQueue || displayOptions.telemetry || displayOptions.adaptiveQuality || d9Bloom.active
+            let token=pacing.generation,qualityToken=quality.generation,bloomToken=d9Bloom.generation,sessionToken=d9Session.generation
             let submitted=measure ? ProcessInfo.processInfo.systemUptime:0
             cmd.addCompletedHandler{[weak self,pin] result in
                 pin.release()
@@ -564,9 +685,12 @@ final class Presenter {
                         self.inFlight-=1
                         if measure{self.pacing.completed(wallSeconds:wall,gpuSeconds:gpu,ok:ok,generation:token)}
                         self.quality.completed(gpuSeconds:gpu,ok:ok,generation:qualityToken)
-                        if !ok{self.flowCache=nil}else if self.neoEpoch==generation{self.neoCounters.presented(sequence:sequence,interpolated:synthetic)}
+                        self.d9Bloom.completed(gpuSeconds:gpu,ok:ok,token:bloomToken)
+                        if self.d9Session.permits(sessionToken){
+                            if !ok{self.flowCache=nil}else if self.neoEpoch==generation{self.neoCounters.presented(sequence:sequence,interpolated:synthetic)}
+                        }
                     }
-                    completion?(ok)
+                    if self?.d9Session.permits(sessionToken)==true{completion?(ok)}
                 }
             }
             cmd.commit()
@@ -943,6 +1067,88 @@ final class Presenter {
         sample.withUnsafeMutableBytes{edrOut.getBytes($0.baseAddress!,bytesPerRow:8,from:MTLRegionMake2D(320,240,1,1),mipmapLevel:0)}
         guard sample.prefix(3).allSatisfy({Float16(bitPattern:$0)>1 && Float16(bitPattern:$0)<=2}),Float16(bitPattern:sample[3])==1 else{throw PreviewError.mismatch}
         print("PASS: D8 imported mask in OCS shader, strength bypass, pooled half bloom and EDR Presenter")
+        // Paired full-frame reference/direct EDR with identical scene and
+        // opaque-black clear. Check all channels including letterbox and
+        // intermediate quantization, for every spatial filter and CRT mode.
+        pooled.d7Settings=DisplayD7Settings(edrRequested:true,reuseScratch:true)
+        var directCount=0,maxDelta:Float=0
+        let source=Data((0..<rgbaBytes).map{UInt8($0%4==3 ? 255:($0/4*13+$0%4*47)%256)})
+        guard pooled.upload(source) else{throw PreviewError.texture}
+        var reference16=[UInt16](repeating:0,count:640*480*4)
+        var direct16=reference16
+        for filter in DisplayScaleFilter.allCases{
+            for mode in CRTMode.allCases{
+                pooled.mode=mode;pooled.displayOptions.scaleFilter=filter
+                pooled.d7Settings.directEDR=false
+                try pooled.encode(pass,width:640,height:480)
+                reference16.withUnsafeMutableBytes{edrOut.getBytes($0.baseAddress!,bytesPerRow:640*8,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)}
+                pooled.d7Settings.directEDR=true
+                try pooled.encode(pass,width:640,height:480)
+                direct16.withUnsafeMutableBytes{edrOut.getBytes($0.baseAddress!,bytesPerRow:640*8,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)}
+                for i in reference16.indices{
+                    let a=Float(Float16(bitPattern:reference16[i])),b=Float(Float16(bitPattern:direct16[i]))
+                    let error=abs(a-b)
+                    maxDelta=max(maxDelta,error)
+                    guard error<=0.012 else{throw PreviewError.mismatch}
+                }
+                directCount+=reference16.count
+            }
+        }
+        guard pooled.d12DirectFrames==24 else{throw PreviewError.mismatch}
+        // The direct flag cannot bypass the required bloom or nonblack clear.
+        pooled.d7Settings.bloom=0.3
+        try pooled.encode(pass,width:640,height:480)
+        pooled.d7Settings.bloom=0
+        pass.colorAttachments[0].clearColor=MTLClearColorMake(0.1,0,0,1)
+        try pooled.encode(pass,width:640,height:480)
+        pass.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,1)
+        guard pooled.d12DirectFrames==24 else{throw PreviewError.mismatch}
+
+        print("PASS: D12 direct EDR \(directCount) channel comparisons / max linear error \(maxDelta); all 6 spatial filters and 4 CRT modes")
+        // Benchmarks isolate the EDR path (not complete game or scanout).
+        pooled.mode = .pixel;pooled.displayOptions.scaleFilter = .nearest
+        for (dw,dh) in [(960,600),(1920,1200)]{
+            let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba16Float,width:dw,height:dh,mipmapped:false)
+            d.storageMode = .private;d.usage = .renderTarget
+            guard let target=pooled.device.makeTexture(descriptor:d) else{throw PreviewError.texture}
+            pass.colorAttachments[0].texture=target
+            var times=[[Double](),[Double]()]
+            for i in 0..<18{
+                for path in (i%2==0 ? [0,1]:[1,0]){
+                    pooled.d7Settings.directEDR=path==1
+                    try pooled.encode(pass,width:dw,height:dh)
+                    if i>=3,let ms=pooled.d7LastOffscreenGPUms{times[path].append(ms)}
+                }
+            }
+            for path in 0...1{
+                let a=times[path].sorted();guard a.count==15 else{throw PreviewError.mismatch}
+                print("D12_EDR_BENCH \(dw)x\(dh) \(path==0 ? "reference":"direct") median_ms=\(String(format:"%.4f",a[7])) p90_ms=\(String(format:"%.4f",a[13]))")
+            }
+        }
+        pooled.mode = .pixel;pooled.displayOptions = .standard
+        pass.colorAttachments[0].texture=edrOut
+
+        // The next game must not see a previous adapter's image or callback.
+        let priorSession=pooled.displaySessionGeneration
+        pooled.quiesceDisplaySession()
+        guard pooled.displaySessionDrained,!pooled.d9AcceptingFrames,!pooled.upload(white),
+              !pooled.uploadSessionFrame(white,sequence:1,generation:priorSession) else{throw PreviewError.mismatch}
+        let blocked=try pooled.encode(pass,width:640,height:480)
+        guard !blocked,pooled.reopenDisplaySession(),pooled.d9AcceptingFrames,
+              pooled.displaySessionGeneration != priorSession,
+              !pooled.uploadSessionFrame(white,sequence:2,generation:priorSession) else{throw PreviewError.mismatch}
+        pooled.d7Settings=DisplayD7Settings()
+        pass.colorAttachments[0].texture=poolOutput
+        try pooled.encode(pass,width:640,height:480)
+        poolOutput.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        guard bytes.enumerated().allSatisfy({$0.offset%4==3 ? $0.element==255:$0.element==0}) else{throw PreviewError.mismatch}
+        let currentSession=pooled.displaySessionGeneration
+        guard pooled.uploadSessionFrame(white,sequence:1,generation:currentSession) else{throw PreviewError.mismatch}
+        try pooled.encode(pass,width:640,height:480)
+        poolOutput.getBytes(&bytes,bytesPerRow:640*4,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)
+        guard rgb(320,240)==[255,255,255] else{throw PreviewError.mismatch}
+        print("PASS: D9 OCS session boundary, black reset, old-generation rejection and fresh frame")
+
         print("PASS: D1 GPU SDR reference, neutral identity, exact texture reuse/sequence preservation, identical motion pair and odd integer viewport")
     }
 }
