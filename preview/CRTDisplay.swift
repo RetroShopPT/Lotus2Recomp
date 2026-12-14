@@ -614,6 +614,7 @@ final class Presenter {
             inFlight+=1
             if d7.pacing{
                 let generation=d7Pacing.generation
+                d7Pacing.noteSubmission(token:generation)
                 drawable.addPresentedHandler{[weak self] value in
                     let time=value.presentedTime
                     DispatchQueue.main.async{self?.d7Pacing.record(time:time,token:generation)}

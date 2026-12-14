@@ -29,16 +29,32 @@ struct DisplayD7Settings:Equatable {
 struct DisplayD7Pacing {
     private(set) var generation:UInt64=0
     private(set) var dropped=0,invalid=0,late=0,intervalCount=0
+    // D11: count all submissions and observed callbacks in the current
+    // generation. A missing or zero timestamp is not proof of a drop.
+    private(set) var submissions=0,callbacks=0,validTimestamps=0
+    var callbackCoverage:Double?{submissions>0 ? Double(callbacks)/Double(submissions):nil}
+    var timestampCoverage:Double?{submissions>0 ? Double(validTimestamps)/Double(submissions):nil}
+    var unobserved:Int{max(0,submissions-callbacks)}
+    var sufficientCoverage:Bool{
+        submissions>=150 && callbacks<=submissions && intervalCount>=149 &&
+            (timestampCoverage ?? 0)>=0.95
+    }
+    mutating func noteSubmission(token:UInt64){
+        guard token==generation else{return}
+        submissions+=1
+    }
     private var last:Double?
     private var samples=[Double]()
     private(set) var target=120
     mutating func reset(fps:Int){
         generation &+= 1
         target=max(1,min(1000,fps));dropped=0;invalid=0;late=0;intervalCount=0
+        submissions=0;callbacks=0;validTimestamps=0
         last=nil;samples.removeAll(keepingCapacity:true)
     }
     mutating func record(time:Double,token:UInt64) {
         guard token==generation else{return}
+        callbacks+=1
         if time==0{dropped+=1;return}
         guard time.isFinite,time>0 else{invalid+=1;return}
         if let prev=last {
@@ -50,7 +66,7 @@ struct DisplayD7Pacing {
             intervalCount+=1;samples.append(dt)
             if samples.count>240{samples.removeFirst()}
         }
-        last=time
+        validTimestamps+=1;last=time
     }
     func percentile(_ p:Double)->Double? {
         guard !samples.isEmpty,p.isFinite else{return nil}
@@ -60,7 +76,8 @@ struct DisplayD7Pacing {
     var summary:String{
         let p50=percentile(0.5).map{String(format:"%.2f",$0)} ?? "--"
         let p95=percentile(0.95).map{String(format:"%.2f",$0)} ?? "--"
-        return "Request \(target) Hz | recent p50/p95 \(p50)/\(p95) ms | late \(late) | no timestamp \(dropped) | invalid \(invalid) | n \(intervalCount)"
+        let coverage=timestampCoverage.map{String(format:"%.1f%%",$0*100)} ?? "--"
+        return "Request \(target) Hz | recent p50/p95 \(p50)/\(p95) ms | late \(late) | no timestamp \(dropped) | invalid \(invalid) | n \(intervalCount) | submitted \(submissions) callbacks \(callbacks) valid \(validTimestamps) unobserved \(unobserved) coverage \(coverage)"
     }
 }
 
@@ -527,6 +544,10 @@ struct DisplayD10Governor {
     private(set) var enabled=false,requestedFPS=60
     private(set) var nominalFields=50.0
     private(set) var down=0,up=0,windows=0
+    // D11: a recovery that collapses soon afterward doubles the next
+    // healthy-window requirement. Bounded and reset only by new settings.
+    private(set) var recoveryWindows=12,failedRecoveries=0
+    private var probation=0
     private(set) var lastFields:Double?
     private var anchor:(time:Double,fields:UInt64)?
     private var hot=0,quiet=0
@@ -535,9 +556,9 @@ struct DisplayD10Governor {
         let nominal=nominalFields.isFinite && nominalFields>0 && nominalFields<=1000 ? nominalFields:50
         guard self.enabled != enabled || self.requestedFPS != fps || self.nominalFields != nominal else{return}
         self.enabled=enabled;self.requestedFPS=fps;self.nominalFields=nominal
-        tier = .requested;down=0;up=0;windows=0;lastFields=nil;reanchor()
+        tier = .requested;down=0;up=0;windows=0;recoveryWindows=12;failedRecoveries=0;lastFields=nil;reanchor()
     }
-    mutating func reanchor(){anchor=nil;hot=0;quiet=0;lastFields=nil}
+    mutating func reanchor(){anchor=nil;hot=0;quiet=0;probation=0;lastFields=nil}
     var effectiveFPS:Int{tier.hostFPS(requestedFPS)}
     @discardableResult mutating func observe(time:Double,fields:UInt64)->Bool{
         guard enabled,time.isFinite,time>=0 else{return false}
@@ -548,25 +569,30 @@ struct DisplayD10Governor {
         anchor=(time,fields)
         let rate=Double(fields-a.fields)/elapsed
         lastFields=rate;windows+=1
-        // Two slow one-second windows; recover only after twelve healthy
-        // windows. No adaptation based on render FPS or missing timestamps.
+        // Two slow one-second windows; recover after 12 healthy windows,
+        // increasing to 24/48 after a failed recovery within six windows.
+        // Never adapt based on render FPS or missing timestamps.
         if rate<nominalFields*0.90{
             hot=min(2,hot+1);quiet=0
             if hot==2,let next=DisplayD10Tier(rawValue:tier.rawValue+1){
-                tier=next;down+=1;hot=0;quiet=0;return true
+                if probation>0{
+                    recoveryWindows=min(48,recoveryWindows*2);failedRecoveries+=1
+                }
+                probation=0;tier=next;down+=1;hot=0;quiet=0;return true
             }
         }else if rate>=nominalFields*0.97 && rate<=nominalFields*1.10{
-            quiet=min(12,quiet+1);hot=0
-            if quiet==12,let next=DisplayD10Tier(rawValue:tier.rawValue-1){
-                tier=next;up+=1;hot=0;quiet=0;return true
+            quiet=min(recoveryWindows,quiet+1);hot=0
+            if quiet==recoveryWindows,let next=DisplayD10Tier(rawValue:tier.rawValue-1){
+                tier=next;up+=1;hot=0;quiet=0;probation=6;return true
             }
         }else{hot=0;quiet=0}
+        if probation>0{probation-=1}
         return false
     }
     var summary:String{
         guard enabled else{return "Realtime protection inactive"}
         let fields=lastFields.map{String(format:"%.2f",$0)} ?? "--"
-        return "QoS \(tier) | request \(requestedFPS)/effective \(effectiveFPS) Hz | guest \(fields) fields/s | windows \(windows) down \(down) up \(up)"
+        return "QoS \(tier) | request \(requestedFPS)/effective \(effectiveFPS) Hz | guest \(fields) fields/s | windows \(windows) down \(down) up \(up) recovery \(recoveryWindows) failed recoveries \(failedRecoveries)"
     }
 }
 // Diagnostic only: bounded recent samples, never a feedback path into the

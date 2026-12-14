@@ -22,6 +22,7 @@ final class PacingProbe:NSObject,MTKViewDelegate {
         let token=clock.generation
         let measuring=ProcessInfo.processInfo.systemUptime-start>=0.75
         if measuring{
+            clock.noteSubmission(token:token)
             drawable.addPresentedHandler{[weak self] value in
                 let t=value.presentedTime
                 DispatchQueue.main.async{self?.clock.record(time:t,token:token)}
@@ -59,13 +60,12 @@ final class PacingProbe:NSObject,MTKViewDelegate {
             Timer.scheduledTimer(withTimeInterval:0.25,repeats:false){_ in
                 print("D8_DRAWABLE depth=\(depth) \(probe.clock.summary) pressure=\(probe.pressure) unavailable=\(probe.unavailable) gpuErrors=\(probe.gpuErrors)")
                 if let p50=probe.clock.percentile(0.5),let p95=probe.clock.percentile(0.95),
-                   probe.clock.intervalCount>=150,abs(p50-1000/120)<1,p95<12.5 {
+                   probe.clock.sufficientCoverage,abs(p50-1000/120)<1,p95<12.5 {
                     print("PASS: synthetic drawable pacing at requested 120 Hz, not gameplay or input-to-photon")
-                }else{print("NOT QUALIFIED: requested 120 Hz, observed timestamps do not meet synthetic pacing criteria")}
+                }else{print("NOT QUALIFIED: requested 120 Hz, observed timestamp coverage or intervals do not meet synthetic pacing criteria")}
                 panel.orderOut(nil);fflush(stdout);exit(0)
             }
         }
         app.run()
     }
 }
-
