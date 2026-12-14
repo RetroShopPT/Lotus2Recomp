@@ -2,6 +2,7 @@ import Foundation
 
 // Game adapter: retain the INT-02 page IDs and shortcuts exactly.
 enum LotusInterfaceProfile {
+    static let dashboardDestinations = ["cpu":0,"controller":4,"display":1,"audio":3,"chipset":1,"interface":5]
     static let pages: [InterfacePage] = [
         .init(5, "Play", "Race setup and quick access"),
         .init(1, "Display", "Timing, presentation and picture"),
@@ -12,7 +13,7 @@ enum LotusInterfaceProfile {
         .init(6, "Enhancements", "Optional host-side picture and motion processing"),
         .init(7, "Updates", "Existing source and private update channels"),
         .init(9, "Game Archive", "Demoscene showcase, 1991 press and original scans"),
-        .init(8, "About", "AmigaRecompKit engines, build information and credits")
+        .init(8, "Engine Dashboard", "AmigaRecompKit engines, entry snapshot and credits")
     ]
     static func make(hybridAvailable: Bool) -> InterfaceProfile {
         // These are static build capabilities. Actual backend is shown separately.

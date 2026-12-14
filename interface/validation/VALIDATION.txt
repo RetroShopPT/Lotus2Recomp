@@ -12,7 +12,7 @@ PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stall
 PASS Lotus timeline: 8690 requests, 7 refresh rates, bounded adjacent source fields and discontinuities
 ..
 ----------------------------------------------------------------------
-Ran 2 tests in 0.000s
+Ran 2 tests in 0.001s
 
 OK
 PASS GPA pure status/pressure/rumble guards: 184380 scenarios, output canaries intact
@@ -21,8 +21,7 @@ PASS: Game Archive private storage, missing files, format/size guards, exact byt
 PASS: archive reader 17257 navigation and dimension scenarios, bookmarks per PDF identity, fit scaling
 PASS: showcase press metadata, isolated local review slots, 28902 timeline/replay/capture cases, immutable RGBA, rate and memory bounds, expiry, no synthetic backfill
 PASS: Interface Engine portable navigation, profile validation, ten shortcuts, theme persistence and palette contrast — 66189 assertions
+PASS: Engine Dashboard profile routes, source/setting/snapshot distinction, freshness and missing readings — 17534 assertions
 PASS: Interface Engine input normalization, command/reconnect/focus routing, release gate and complete attract playlist — 814687 assertions
 PASS: syntax parse of seventeen Swift files (not AppKit/Metal type checking)
-PASS: 17 base blobs and atomic git apply check; no files written
-PASS: check-2aa5486 reproduces all 25 tracked files byte-for-byte
-PASS: check-94c7c9d reproduces all 25 tracked files byte-for-byte
+PASS: cumulative 0.26 and incremental IE-02 patches replay all 25 recovered source files byte-for-byte.

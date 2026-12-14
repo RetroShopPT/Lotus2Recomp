@@ -3,7 +3,7 @@ import Foundation
 /// Portable UI model for AmigaRecompKit. No game, renderer or CPU dependencies.
 public enum InterfaceEngine {
     public static let name = "Interface Engine"
-    public static let version = "0.2.0"
+    public static let version = "0.3.0"
 }
 
 public struct InterfacePalette: Equatable {
@@ -118,5 +118,60 @@ public struct InterfaceNavigation: Equatable {
         guard let index = profile.pages.firstIndex(where: { $0.id == selectedID }) else { return }
         let count = profile.pages.count
         selectedID = profile.pages[(index + offset % count + count) % count].id
+    }
+}
+
+/// The dashboard distinguishes readings from the last host snapshot, configuration
+/// choices and missing data. Source capabilities are never promoted to runtime tests.
+public enum InterfaceReadingOrigin: String, Equatable {
+    case snapshot = "At entry"
+    case setting = "Setting"
+    case unavailable = "Not measured"
+}
+public struct InterfaceReading: Equatable {
+    public let label, value: String
+    public let origin: InterfaceReadingOrigin
+    public init(_ label: String, _ value: String?, _ origin: InterfaceReadingOrigin) {
+        self.label = label
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty || origin == .unavailable {
+            self.value = "—"; self.origin = .unavailable
+        } else {
+            self.value = trimmed; self.origin = origin
+        }
+    }
+    public var text: String { "\(label): \(value)  [\(origin.rawValue)]" }
+    /// A reported rate is a completed host measurement, not a game simulation FPS.
+    public static func rate(_ label: String, _ value: Double?, unit: String,
+                            sampledAt: Double?, now: Double, maximumAge: Double = 3) -> Self {
+        guard let value = value, value.isFinite, value >= 0,
+              let stamp = sampledAt, stamp.isFinite, stamp >= 0,
+              now.isFinite, now >= stamp, maximumAge.isFinite, maximumAge >= 0,
+              now - stamp <= maximumAge else { return Self(label, nil, .unavailable) }
+        return Self(label, String(format: "%.1f", value) + " " + unit, .snapshot)
+    }
+}
+public struct InterfaceDashboard {
+    public enum ValidationError: Error, Equatable { case unknownModule, unknownPage, invalidReading, duplicateReading }
+    public struct Row: Equatable {
+        public let module: InterfaceModule
+        public let readings: [InterfaceReading]
+        public let destination: InterfacePage?
+    }
+    public let rows: [Row]
+    /// A game adapter supplies only observations it owns and routes to its own pages.
+    public init(profile: InterfaceProfile, destinations: [String:Int] = [:],
+                readings: [String:[InterfaceReading]] = [:]) throws {
+        let ids = Set(profile.modules.map(\.id))
+        guard Set(destinations.keys).isSubset(of: ids), Set(readings.keys).isSubset(of: ids) else { throw ValidationError.unknownModule }
+        let pages = Dictionary(uniqueKeysWithValues: profile.pages.map { ($0.id, $0) })
+        guard destinations.values.allSatisfy({ pages[$0] != nil }) else { throw ValidationError.unknownPage }
+        for values in readings.values {
+            guard values.count <= 12, values.allSatisfy({ !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { throw ValidationError.invalidReading }
+            guard Set(values.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) }).count == values.count else { throw ValidationError.duplicateReading }
+        }
+        rows = profile.modules.map { module in
+            Row(module: module, readings: readings[module.id] ?? [], destination: destinations[module.id].flatMap { pages[$0] })
+        }
     }
 }

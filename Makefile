@@ -116,7 +116,7 @@ preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
 	$(SPARKLE_ENV) $(BUILD)/InteractivePreviewHybrid --audio-test
 	$(SPARKLE_ENV) $(BUILD)/InteractivePreviewHybrid --hid-test
 preview-hybrid-app: $(BUILD)/InteractivePreviewHybrid
-	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interface Studio IE-02.app" preview/Info-Hybrid.plist "$(PRIVATE_ADF)" "$(SPARKLE_DIR)"
+	preview/package-app.sh "$(BUILD)/InteractivePreviewHybrid" "$(BUILD)/Ultimate Lotus 2 — Interface Studio IE-03.app" preview/Info-Hybrid.plist "$(PRIVATE_ADF)" "$(SPARKLE_DIR)"
 
 .PHONY: native-decode-check
 native-decode-check:

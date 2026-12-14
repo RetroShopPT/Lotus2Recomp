@@ -28,6 +28,8 @@ swiftc -Onone "$ROOT/interface/InterfaceInteraction.swift" "$ROOT/preview/LotusS
 "$TMP/showcase"
 swiftc -swift-version 5 -Onone "$ROOT/interface/InterfaceEngine.swift" "$ROOT/preview/LotusInterfaceProfile.swift" "$HERE/tests/InterfaceEngineTest.swift" -o "$TMP/interface_engine"
 "$TMP/interface_engine"
+swiftc -swift-version 5 -Onone "$ROOT/interface/InterfaceEngine.swift" "$ROOT/preview/LotusInterfaceProfile.swift" "$HERE/tests/InterfaceDashboardTest.swift" -o "$TMP/dashboard"
+"$TMP/dashboard"
 swiftc -swift-version 5 -Onone "$ROOT/interface/InterfaceInteraction.swift" "$ROOT/preview/LotusShowcase.swift" "$ROOT/preview/GameArchive.swift" "$HERE/tests/InterfaceInteractionTest.swift" -o "$TMP/interaction"
 "$TMP/interaction"
 swiftc -frontend -parse "$ROOT/interface/InterfaceInteraction.swift" "$ROOT/interface/InterfaceEngine.swift" "$ROOT/preview/LotusInterfaceProfile.swift"

@@ -49,9 +49,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.ie02.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.ie03.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.26 Hybrid — Studio IE-02"
+    static let version="0.26 Hybrid — Studio IE-03"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -334,9 +334,28 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
         }
     }
+    private func interfaceDashboardSnapshot()->[String:[InterfaceReading]] {
+        // Capture existing host-side data before togglePause clears the rate meter.
+        // No additional guest calls, device feature reports or polling are introduced.
+        let now=ProcessInfo.processInfo.systemUptime
+        let sample = !paused && configuration.fpsVisible ? recentFPS.last : nil
+        let stamp = sample != nil ? neoRasterSample?.time : nil
+        let hostAudio = audio.map { paused ? "Paused" : ($0.running ? "Available" : "Stopped") }
+        return [
+            "cpu":[.init("Guest cycle count",String(status.cycles),.snapshot)],
+            "display":[.rate("Render draws/s",sample?.0,unit:"FPS",sampledAt:stamp,now:now),
+                       .rate("Guest fields/s",sample?.1,unit:"Hz",sampledAt:stamp,now:now),
+                       .init("Host render request",game.map { String($0.preferredFramesPerSecond)+" FPS" },.snapshot),
+                       .init("Render errors",String(renderErrors),.snapshot)],
+            "controller":[.init("Active host backend",classicMode ? "Classic USB HID" : "GameController",.snapshot)],
+            "audio":[.init("Host audio output",hostAudio,.snapshot)],
+            "chipset":[.init("Guest fields",String(status.frame),.snapshot),.init("Blitter operations",String(status.blits),.snapshot)]
+        ]
+    }
     @objc private func showConfiguration(){
         guard ready,!closing,!gameOnly else{return}
         if let panel=configurationPanel {panel.window?.makeKeyAndOrderFront(nil);return}
+        let dashboardSnapshot=interfaceDashboardSnapshot()
         attractCapture.stop()
         resumeAfterConfiguration = !paused
         if resumeAfterConfiguration {togglePause()}
@@ -348,6 +367,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             buildVersion:PreviewBuild.version,
             checkUpdates:PreviewBuild.hybridAvailable && PreviewBuild.updatesAllowed ? {[weak self] in self?.checkForUpdates()} : nil,
             showAbout:{[weak self] in self?.showAbout()},themeDefaults:defaults,
+            dashboardSnapshot:dashboardSnapshot,
             studioSampler:{[weak self] in self?.controllerSamples() ?? []},
             captureFrames:attractCapture.frames,recordCapture:{[weak self] in
                 guard let self=self,self.ready,self.paused,!self.closing,!self.smoke,!self.audioSmoke else{return false}

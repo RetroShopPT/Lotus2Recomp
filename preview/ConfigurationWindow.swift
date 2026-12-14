@@ -34,6 +34,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let configureControllers:(()->Void)?
     private let displayNames:[String]
     private let buildVersion: String
+    private let dashboardSnapshot: [String:[InterfaceReading]]
     private let checkUpdates: (() -> Void)?
     private let showAbout: (() -> Void)?
     private let themeDefaults: UserDefaults
@@ -71,12 +72,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     init(title:String,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,hybridAvailable:Bool,
          displayNames:[String],activeVideo:AmigaVideoStandard = .pal,changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,buildVersion:String="Research preview",
          checkUpdates:(()->Void)?=nil,showAbout:(()->Void)?=nil,themeDefaults:UserDefaults = .standard,
-         studioSampler:(()->[AmigaControllerSample])?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,closed:@escaping()->Void) {
+         dashboardSnapshot:[String:[InterfaceReading]]=[:],studioSampler:(()->[AmigaControllerSample])?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,closed:@escaping()->Void) {
         config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
         self.activeVideo=activeVideo;self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.configureControllers=configureControllers;self.closed=closed
         self.buildVersion=buildVersion;self.checkUpdates=checkUpdates;self.showAbout=showAbout
         self.captureFrames=captureFrames;self.recordCapture=recordCapture;self.eraseCapture=eraseCapture
-        self.studioSampler=studioSampler
+        self.studioSampler=studioSampler;self.dashboardSnapshot=dashboardSnapshot
         let profile=LotusInterfaceProfile.make(hybridAvailable:hybridAvailable)
         self.interfaceProfile=profile;self.navigation=InterfaceNavigation(profile)
         self.themeDefaults=themeDefaults;self.studioTheme=InterfaceTheme.load(themeDefaults,fallback:profile.initialTheme)
@@ -485,6 +486,49 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let active="Active: "+activeVideo.title
         return active+(config.video==activeVideo ? " • Timing is applied at launch.":" • Restart to apply "+config.video.title+".")
     }
+    private func engineDashboard(){
+        row("Build",NSTextField(labelWithString:buildVersion))
+        note("AMIGARECOMPKIT / ENGINE DASHBOARD")
+        note("Source capabilities are not hardware validation. At entry = last available host snapshot when Studio opened; Setting = current choice, which may require restart. Game simulation is paused here.")
+        var readings=dashboardSnapshot
+        func append(_ id:String,_ reading:InterfaceReading){readings[id,default:[]].append(reading)}
+        append("cpu",.init("Active backend",activeEngine.title,.snapshot))
+        append("cpu",.init("Next launch",(hybridAvailable ? config.engine:.musashi).title,.setting))
+        append("display",.init("Picture preset",displayNames.indices.contains(config.displayMode) ? displayNames[config.displayMode]:nil,.setting))
+        append("display",.init("ProMotion Enhanced",config.promotionEnabled ? "On":"Off",.setting))
+        append("audio",.init("Master volume",config.muted ? "Muted":String(format:"%.0f%%",config.volume*100),.setting))
+        append("controller",.init("Input backend choice",config.classicHID ? "Classic USB HID":"GameController",.setting))
+        append("chipset",.init("Active timing",activeVideo.title,.snapshot))
+        append("chipset",.init("Next launch timing",config.video.title,.setting))
+        append("interface",.init("Engine version",InterfaceEngine.version,.snapshot))
+        append("interface",.init("Theme",interfaceProfile.title(for:studioTheme),.setting))
+        append("interface",.init("Controller navigation",controllerNavigation ? "On":"Off",.setting))
+        // Bad adapter data must not prevent access to the settings or credits.
+        guard let dashboard=(try? InterfaceDashboard(profile:interfaceProfile,destinations:LotusInterfaceProfile.dashboardDestinations,readings:readings)) ?? (try? InterfaceDashboard(profile:interfaceProfile)) else{return}
+        for item in dashboard.rows {
+            let module=item.module
+            let heading=NSTextField(labelWithString:module.title+"  /  "+module.state.rawValue)
+            heading.font=NSFont.systemFont(ofSize:13,weight:.semibold);heading.textColor=studioTheme.accent
+            let detail=text(module.detail)
+            let card=NSStackView(views:[heading,detail]);card.orientation = .vertical;card.alignment = .leading;card.spacing=4
+            card.edgeInsets=NSEdgeInsets(top:8,left:9,bottom:8,right:9)
+            card.wantsLayer=true;card.layer?.cornerRadius=6;card.layer?.backgroundColor=studioTheme.sidebar.cgColor
+            contents.addArrangedSubview(card);card.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+            heading.lineBreakMode = .byTruncatingTail
+            detail.widthAnchor.constraint(equalTo:card.widthAnchor,constant:-18).isActive=true
+            for reading in item.readings {
+                let label=text(reading.text);card.addArrangedSubview(label)
+                label.widthAnchor.constraint(equalTo:card.widthAnchor,constant:-18).isActive=true
+            }
+            if let destination=item.destination {
+                let b=NSButton(title:"Open "+destination.title,target:self,action:#selector(navigate(_:)))
+                b.tag=destination.id;b.setAccessibilityLabel("Open "+destination.title+" for "+module.title);card.addArrangedSubview(b)
+            }
+        }
+        note("Ultimate Lotus 2 • Interface Studio\nRetrobyte / Ultimate MiSTer\nIndependent research port. Original game assets are not included in the source distribution.")
+        let b=NSButton(title:"Credits and About…",target:self,action:#selector(openAbout));b.isEnabled=showAbout != nil
+        row("About",b)
+    }
     private func render(){
         controlIndex=nil;clearStudioHighlight();showcase?.pause();showcase=nil
         engineInfo=nil;videoInfo=nil;maskButtons.removeAll();maskInfo=nil;sliderReadouts.removeAll()
@@ -546,6 +590,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Active timing",NSTextField(labelWithString:activeVideo.title))
             row("Picture preset",NSTextField(labelWithString:displayNames.indices.contains(config.displayMode) ? displayNames[config.displayMode]:"Default"))
             if studioSampler != nil{row("Controller navigation (opt-in)",toggle(controllerNavigation,#selector(studioNavigationChanged(_:))))}
+            let dashboard=NSButton(title:"Engine Dashboard",target:self,action:#selector(navigate(_:)));dashboard.tag=8
+            row("AmigaRecompKit",dashboard)
             row("Showcase",NSButton(title:"Demoscene & Game Archive",target:self,action:#selector(openShowcase)))
             row("Play",NSButton(title:"Return to Game",target:self,action:#selector(done)))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
@@ -562,24 +608,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         case 9:
             archiveTabs()
         case 8:
-            row("Build",NSTextField(labelWithString:buildVersion))
-            row("CPU backend",NSTextField(labelWithString:activeEngine.title))
-            note("AMIGARECOMPKIT  /  ENGINE DIRECTORY")
-            note("Source capabilities for this candidate; not a report of native build or hardware validation.")
-            for module in interfaceProfile.modules {
-                let heading=NSTextField(labelWithString:module.title+"  /  "+module.state.rawValue)
-                heading.font=NSFont.systemFont(ofSize:13,weight:.semibold);heading.textColor=studioTheme.accent
-                let detail=text(module.detail)
-                let card=NSStackView(views:[heading,detail]);card.orientation = .vertical;card.alignment = .leading;card.spacing=4
-                card.edgeInsets=NSEdgeInsets(top:8,left:9,bottom:8,right:9)
-                card.wantsLayer=true;card.layer?.cornerRadius=6;card.layer?.backgroundColor=studioTheme.sidebar.cgColor
-                contents.addArrangedSubview(card);card.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
-                heading.lineBreakMode = .byTruncatingTail
-                detail.widthAnchor.constraint(equalTo:card.widthAnchor,constant:-18).isActive=true
-            }
-            note("Ultimate Lotus 2 • Interface Studio\nRetrobyte / Ultimate MiSTer\nIndependent research port. Original game assets are not included in the source distribution.")
-            let b=NSButton(title:"Credits and About…",target:self,action:#selector(openAbout));b.isEnabled=showAbout != nil
-            row("About",b)
+            engineDashboard()
         default:
             assertionFailure("Unknown Interface Studio page")
         }
@@ -650,6 +679,10 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.studioTitle.stringValue.contains("INTERFACE ENGINE"))
         precondition(panel.window?.title.contains("Interface Studio") == true)
         for item in panel.interfaceProfile.pages{tab(item.id);precondition(panel.navButtons.filter{$0.state == .on}.count==1)}
+        tab(8)
+        let dashboardLinks=controls(panel.contents).compactMap{$0 as? NSButton}.filter{$0.action==#selector(navigate(_:))}
+        precondition(dashboardLinks.map(\.tag)==[0,4,1,3,1,5])
+        precondition(NSApp.sendAction(dashboardLinks[0].action!,to:dashboardLinks[0].target,from:dashboardLinks[0]) && panel.page==0 && updates==0)
         for theme in InterfaceTheme.allCases{
             let control=panel.themeControl!;control.selectItem(at:InterfaceTheme.allCases.firstIndex(of:theme)!)
             panel.themeChanged(control);precondition(InterfaceTheme.load(testDefaults)==theme)
