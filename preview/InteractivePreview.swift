@@ -57,7 +57,7 @@ private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
     #if LOTUS_ARK_AUDIO_QUALIFICATION
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.ie08.paula-engine-rc4.qualification"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.ie08.paula-engine-rc5.qualification"
     #else
     static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.interface-ie08.configuration"
     #endif
@@ -123,6 +123,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var raw4Active=false
     private var studioOwnsRaw4=false
     private var raw4Levels:String?
+    private var outputSelectionForSession:UInt32?{
+        #if PAULA_HD_RC2
+        return selectedPaulaOutput
+        #else
+        return nil
+        #endif
+    }
     private var originalAudioItem:NSMenuItem?,spatialAudioItem:NSMenuItem?
     private var spatialSmoke:Bool { ProcessInfo.processInfo.arguments.contains("--spatial-audio-smoke-test") }
     private var studioSmoke:Bool { ProcessInfo.processInfo.arguments.contains("--studio-audio-smoke-test") }
@@ -131,6 +138,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private let studioCapture=PaulaStudioCapture()
     private var studioPanel:NSPanel?
     private var studioExportInFlight=false
+    private var selectedPaulaOutput:UInt32?
+    private var lastRouteReading:Double=0
+    private var studioRouteReadings=0
     // Monitor and its epoch belong exclusively to the emulation worker.
     private var studioMonitor:PaulaStudioMonitor?
     private var studioMonitorEpoch:UInt64?
@@ -339,7 +349,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
         audio?.shutdown();audio=nil
         do {
-            audio=try HostPCMOutput(muted:configuration.muted,ntsc:activeVideo == .ntsc,spatial:spatial)
+            audio=try HostPCMOutput(muted:configuration.muted,ntsc:activeVideo == .ntsc,spatial:spatial,outputID:outputSelectionForSession)
             audio?.setVolume(configuration.volume,muted:configuration.muted)
             audio?.suspend();audioError=nil
             statusLabel.stringValue="Audio: "+(audio?.rendererName ?? "Unavailable")+" — Esc to resume"
@@ -354,7 +364,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             #endif
             worker.sync{lotus_preview_audio_raw4_stop()};raw4Active=false
         }
-        raw4Levels=nil;audioError=reason;refreshAudioMenu()
+        raw4Levels=nil;audioError=reason
+        #if PAULA_HD_RC2
+        selectedPaulaOutput=nil;studioModel.selectedOutput=0
+        #endif
+        refreshAudioMenu()
         // Automated qualification must not claim success after a fallback.
         if spatialSmoke || studioSmoke{print("AUDIO_ENHANCED_FAIL "+reason);fflush(stdout);exit(5)}
         do {
@@ -373,20 +387,22 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         guard ready,!closing,!smoke,!audioSmoke,!gameOnly,configurationPanel==nil,quickOverlay==nil,
               manualViewer==nil,mappingPanel==nil,window.attachedSheet==nil else{return}
         if let p=studioPanel{
-            if !p.isVisible{studioModel.reading=nil}
+            if !p.isVisible{studioModel.reading=nil;refreshPaulaOutputs()}
             p.makeKeyAndOrderFront(nil);return
         }
         let p=NSPanel(contentRect:NSRect(x:0,y:0,width:680,height:660),
                       styleMask:[.titled,.closable,.resizable,.utilityWindow],backing:.buffered,defer:false)
-        p.title="Paula HD Engine — Studio RC4";p.isReleasedWhenClosed=false
+        p.title="Paula HD Engine — Studio RC5";p.isReleasedWhenClosed=false
         p.isFloatingPanel=true;p.hidesOnDeactivate=false
         p.contentViewController=NSHostingController(rootView:PaulaStudioView(model:studioModel,
             apply:{[weak self] in self?.applyPaulaEQ()},
             record:{[weak self] in self?.togglePaulaCapture()},
             export:{[weak self] in self?.exportPaulaCapture()},
             discard:{[weak self] in self?.discardPaulaCapture()},
-            exportVoices:{[weak self] in self?.exportPaulaVoices()}))
-        studioPanel=p;syncStudioCapture();refreshAudioMenu()
+            exportVoices:{[weak self] in self?.exportPaulaVoices()},
+            applyOutput:{[weak self] in self?.applyPaulaOutput()},
+            refreshOutputs:{[weak self] in self?.refreshPaulaOutputs()}))
+        studioPanel=p;syncStudioCapture();refreshAudioMenu();refreshPaulaOutputs()
         studioModel.status=paused ? "Paused — resume to measure" : "Monitoring original guest PCM"
         p.center();p.makeKeyAndOrderFront(nil)
     }
@@ -398,11 +414,39 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         audio?.shutdown();audio=nil
         do{
             audio=try HostPCMOutput(muted:configuration.muted,ntsc:activeVideo == .ntsc,
-                                    eqGains:[q.bass,q.middle,q.treble])
+                                    eqGains:[q.bass,q.middle,q.treble],outputID:selectedPaulaOutput)
             audio?.setVolume(configuration.volume,muted:configuration.muted)
             audio?.suspend();audioError=nil;studioModel.status="Digital HD applied — resume with Esc"
         }catch{fallbackToOriginal("EQ output unavailable: "+String(describing:error))}
         refreshAudioMenu()
+    }
+    private func refreshPaulaOutputs(){
+        studioModel.outputDevices=PaulaAudioRoutes.outputs()
+        if let id=selectedPaulaOutput,!studioModel.outputDevices.contains(where:{$0.id==id}){
+            studioModel.status="Selected output is no longer available."
+        }
+        studioModel.route=audio?.routeReading()
+    }
+    private func applyPaulaOutput(){
+        guard ready,paused,!busy,!closing,!studioExportInFlight,studioCapture.state != .recording else{
+            studioModel.status="Pause the game and stop capture before selecting output.";return
+        }
+        let desired:UInt32?=studioModel.selectedOutput==0 ? nil:studioModel.selectedOutput
+        if let id=desired,PaulaAudioRoutes.device(id)==nil{
+            studioModel.status="Output unavailable. Refresh the device list.";return
+        }
+        // Keep the profile and actual applied EQ, not the unapplied UI draft.
+        let spatial=raw4Active,gains=audio?.appliedEQ
+        audio?.shutdown();audio=nil
+        do{
+            audio=try HostPCMOutput(muted:configuration.muted,ntsc:activeVideo == .ntsc,
+                spatial:spatial,eqGains:gains,outputID:desired)
+            audio?.setVolume(configuration.volume,muted:configuration.muted)
+            audio?.suspend()
+            selectedPaulaOutput=desired;audioError=nil
+            studioModel.status="Output applied — resume with Esc"
+        }catch{fallbackToOriginal("Output selection failed: "+String(describing:error))}
+        refreshAudioMenu();refreshPaulaOutputs()
     }
     private func syncStudioCapture(){
         if studioOwnsRaw4 && studioCapture.state != .recording {
@@ -896,7 +940,16 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                         self.audio=try HostPCMOutput(muted:self.audioSmoke,ntsc:video == .ntsc,spatial:wantsSpatial,
                             eqGains:wantsStudio ? [0,-6,0]:nil)
                         #if PAULA_HD_RC2
-                        if wantsStudio{try self.studioCapture.start(includeRaw4:true);self.syncStudioCapture();print("AUDIO_STUDIO_START "+(self.audio?.rendererName ?? "Unavailable"))}
+                        if wantsStudio{
+                            guard let id=PaulaAudioRoutes.defaultOutputID() else{throw PaulaRouteError.unavailable}
+                            // Same device only. Verify explicit selection in the actual game graph.
+                            self.audio?.shutdown()
+                            self.audio=try HostPCMOutput(muted:true,ntsc:video == .ntsc,eqGains:[0,-6,0],outputID:id)
+                            self.selectedPaulaOutput=id
+                            guard self.audio?.routeReading().device?.id==id,PaulaAudioRoutes.defaultOutputID()==id else{throw PaulaRouteError.readback}
+                            try self.studioCapture.start(includeRaw4:true);self.syncStudioCapture()
+                            print("AUDIO_STUDIO_START "+(self.audio?.rendererName ?? "Unavailable")+" localRouteReadback=1")
+                        }
                         #endif
                         if wantsSpatial{print("AUDIO_SPATIAL_START "+(self.audio?.rendererName ?? "Unavailable"));fflush(stdout)}
                         self.audio?.setVolume(self.configuration.volume,muted:self.audioSmoke || self.configuration.muted)
@@ -995,7 +1048,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         attractCapture.expire(now:ProcessInfo.processInfo.systemUptime)
         guard ready,!closing,!paused,!busy,manualViewer==nil,quickOverlay==nil else{return}
         if let a=audio,!a.running {
-            if raw4Active || a.digitalActive {fallbackToOriginal("Enhanced audio route interrupted")}
+            if raw4Active || a.digitalActive || outputSelectionForSession != nil {fallbackToOriginal("Audio route interrupted")}
             else {a.shutdown();audio=nil;audioError="Dispositivo de áudio interrompido";if audioSmoke {exit(5)}}
         }
         if let a=audio {
@@ -1186,6 +1239,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
         #if PAULA_HD_RC2
         if studioModel.renderer != (audio?.rendererName ?? "Unavailable"){refreshAudioMenu()}
+        if studioSmoke || spatialSmoke || studioPanel?.isVisible==true{
+            let now=ProcessInfo.processInfo.systemUptime
+            if now-lastRouteReading>=0.25{
+                studioModel.route=audio?.routeReading();lastRouteReading=now
+                if studioModel.route != nil{studioRouteReadings+=1}
+            }
+        }
         #endif
         let sound=audio.map{"\(audioBackend) • \($0.rendererName) • 48 kHz • fila \($0.budget.pending)"} ?? (audioError==nil ? "sem áudio":"áudio indisponível")
         let controllerStatus=classicMode ? (hidAvailable ? "HID \(classic_hid_count())" : "HID indisponível") : "GC \(GCController.controllers().count)"
@@ -1239,6 +1299,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 var hash:UInt64=1469598103934665603
                 for x in pcm{hash=(hash ^ UInt64(UInt16(bitPattern:x))) &* 1099511628211}
                 guard hash==studioSmokeHash,let raw=try? studioCapture.completedRaw4(),raw.count==pcm.count*2 else{exit(5)}
+                guard studioRouteReadings>0,let route=studioModel.route,let id=selectedPaulaOutput,
+                      route.device?.id==id,PaulaAudioRoutes.defaultOutputID()==id else{exit(5)}
+                print("AUDIO_ROUTE_PASS readings=\(studioRouteReadings) rate=\(route.formatRate ?? 0) channels=\(route.formatChannels) queueMs=\(route.queuedMilliseconds) limitMs=\(route.queueLimitMilliseconds) presentationMs=\(route.presentationMilliseconds ?? -1) defaultUnchanged=1")
                 print("AUDIO_STUDIO_PASS readings=\(studioReadings) capturedFrames=\(pcm.count/2) raw4Samples=\(raw.count) exact=1 muted=1")
             }
             #endif

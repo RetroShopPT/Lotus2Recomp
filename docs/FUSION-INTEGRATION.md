@@ -185,3 +185,8 @@ remain unchanged.
 See [RC4](PAULA-HD-ENGINE-RC4.md) for the official subsystem name,
 pinned INT-05 kit, CD/Hi-Res export and synchronized four-voice
 capture qualification in the private IE08 frontend.
+
+## Paula HD Engine 1.0 RC5 — output route diagnostics
+
+See [RC5](PAULA-HD-ENGINE-RC5.md) for private session-local device
+selection, route readback and reported versus measured latency.

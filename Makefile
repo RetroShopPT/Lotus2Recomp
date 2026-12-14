@@ -26,7 +26,7 @@ ARK_LINK = $(ARK_CMAKE_LIB)/libark_paula_bridge.a $(ARK_CMAKE_LIB)/paula/libpaul
 ARK_CORE_FLAGS = -DLOTUS_ARK_PAULA -I "$(ARK_OVERLAY)" -I "$(ARK_SOURCE)/runtime" -I "$(ARK_SOURCE)/audio/paula_hd/include" -I "$(ARK_SOURCE)/hardware"
 ARK_CORE_DEPS = $(wildcard $(ARK_OVERLAY)/*.h) $(ARK_SOURCE)/runtime/ark_paula_bridge.h $(ARK_LINK)
 ARK_SWIFT_FLAGS = -D LOTUS_ARK_AUDIO_QUALIFICATION -Xcc -DLOTUS_ARK_PAULA -D PAULA_HD_RC2 -Xcc -I -Xcc "$(ARK_SOURCE)/audio/paula_hd/include"
-ARK_SWIFT_SOURCES = $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaLiveSpatialGraph.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaStudioLive.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaMastering.swift
+ARK_SWIFT_SOURCES = $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaLiveSpatialGraph.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaStudioLive.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaMastering.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaAudioRoutes.swift
 ARK_SWIFT_LINK = $(ARK_LINK) -lc++
 endif
 
