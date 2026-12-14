@@ -53,9 +53,17 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.interface-ie07.configuration"
+    #if LOTUS_ARK_AUDIO_QUALIFICATION
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.ark-int04.ie08.qualification"
+    #else
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.interface-ie08.configuration"
+    #endif
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.27 Hybrid — IE07 Qualification"
+    #if LOTUS_ARK_AUDIO_QUALIFICATION
+    static let version="0.27 Hybrid — ARK INT-04 / IE08 Qualification"
+    #else
+    static let version="0.27 Hybrid — IE08 Qualification"
+    #endif
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -481,6 +489,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         guard ready,!closing,paused,!gameOnly,configurationPanel != nil,mappingPanel==nil,
               quickOverlay==nil,manualViewer==nil,window.attachedSheet==nil,
               synchronizeInterfaceSupport(),interfaceHost.canOpen(action,ticket:ticket) else{return}
+        // A page route stays within Studio: no pause ownership transfer or modal tool.
+        if let pageID=action.pageID{configurationPanel?.openHostPage(pageID);return}
         // Closing Studio must not resume gameplay while transitioning to another modal tool.
         resumeAfterConfiguration=false
         configurationPanel?.close()
@@ -490,6 +500,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         case .restoreBackup:restoreSettingsBackup()
         case .backupFolder:showBackupFolder()
         case .userManual:openUserManual()
+        case .displaySettings,.audioSettings,.controllerSettings:break // handled above
         }
     }
     @objc private func showConfiguration(){
@@ -653,6 +664,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     if self.smoke || self.audioSmoke {exit(2)}
                     return
                 }
+                #if LOTUS_ARK_AUDIO_QUALIFICATION
+                guard pcmEnabled else{print("ARK_AUDIO_INIT_FAIL");exit(5)}
+                #endif
                 if !self.smoke {
                     do {
                         guard pcmEnabled else {throw PCMOutputError.format}
@@ -830,6 +844,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 if !accelerated {packet.pcm.append(contentsOf:temp.prefix(n*2))}
             }
             lotus_preview_audio_status(&packet.audioStatus)
+            #if LOTUS_ARK_AUDIO_QUALIFICATION
+            lotus_preview_status(&packet.status)
+            if packet.status.fault != 0 {packet.error=String(cString:lotus_preview_fault())}
+            #endif
             #if LOTUS_HYBRID_PREVIEW
             packet.nativeCount=lotus_native_executions()
             packet.fetchedCount=lotus_native_fetched()
@@ -915,6 +933,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             a.shutdown();exit(ok ? 0:6)
         }
         if raceSmoke && status.frame>=(activeVideo == .ntsc ? 3600:3122) {
+            #if LOTUS_ARK_AUDIO_QUALIFICATION
+            // The final packet is complete; no new work has been dispatched.
+            // Finish on the owning worker, not the audio or AppKit thread.
+            guard worker.sync(execute:{lotus_preview_ark_audio_finish() != 0}) else{
+                print("ARK_AUDIO_DRAIN_FAIL");exit(5)
+            }
+            print("PASS: ARK Original audio bridge drained and detached in Fusion")
+            #endif
             print("RACE_GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) inputs=\(raceInputs) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) drops=\(packet.audioStatus.dropped_frames)\(cpuDiagnostic)")
             fflush(stdout)
             exit(status.valid_frames>1500 && draws>100 && renderErrors==0 && raceInputs==31 && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && nativeOK ? 0:7)
@@ -984,6 +1010,18 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     static func main() {
         let args=CommandLine.arguments
         do {
+            #if LOTUS_ARK_AUDIO_QUALIFICATION
+            // Only local self-tests and accelerated, muted race qualification.
+            // This binary must never become a second installed application.
+            let selfTests:Set<String>=["--update-test","--configuration-test","--backup-test","--quick-settings-test","--input-test","--metal-test","--audio-test","--hid-test"]
+            let testOnly=args.count==2 && selfTests.contains(args[1])
+            let raceOnly=args.contains("--race-smoke-test") &&
+                args.dropFirst().filter({!$0.hasPrefix("--")}).count==1 &&
+                !args.contains("--audio-smoke-test") && !args.contains("--realtime-race-test") &&
+                !args.contains("--realtime-display-test") && !args.contains("--fullscreen-smoke-test") &&
+                !args.contains("--display-smoke-test")
+            guard testOnly || raceOnly else{print("ARK qualification requires a self-test or private --race-smoke-test");exit(2)}
+            #endif
             if args.contains("--update-test"){
                 AmigaUpdateCheck.selfTest();PrivateGameData.selfTest()
                 #if LOTUS_SPARKLE

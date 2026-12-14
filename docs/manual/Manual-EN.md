@@ -2,7 +2,7 @@
 
 **Manual edition:** 0.27 | 14 December 2026
 
-**Platform:** macOS, Apple Silicon. Internal qualification build based on Display D9, Interface Engine IE07 and Save & Backup.
+**Platform:** macOS, Apple Silicon. Internal qualification build based on Display D9, Interface Engine IE08 and Save & Backup.
 
 Ultimate Lotus 2 is an experimental independent adaptation of Commodore Amiga's Lotus Turbo Challenge II and the reference game for integrating AmigaRecompKit. This is the manual for the modern application, not the original game booklet. The game and its copyrighted assets are not included.
 
@@ -40,6 +40,8 @@ The qualification package has an ad hoc signature and is not notarised. Use only
 F5/F9 for save and restore are planned, not available in 0.27. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
 
 ## 3. Ultimate Studio and Quick Settings
+
+The Dashboard also opens Display, Audio and Controller settings without leaving Studio. Each button is bound to its exact action and current game session; closing Studio for a backup or manual keeps gameplay paused.
 
 Engine Dashboard (Control-0) includes nine host capability areas. Use its buttons to create or restore settings backups, open the backup folder or open the offline user manual when its catalogue is valid. These actions leave gameplay paused; close the tool and press Esc to resume. Unsupported features remain unavailable. F1 uses a session-scoped draft and confirms settings only after the host applies them.
 
@@ -96,7 +98,9 @@ The active chipset is the research OCS model (Copper, Blitter, CIA, Paula). SAGA
 
 ## 6. Audio
 
-Use Audio or Quick Settings for Master volume and Mute. The current model outputs original Paula stereo PCM at 48 kHz through AVAudioEngine. Host volume does not modify the guest mix. Full Paula HD 0.8, advanced processing, spatial output, channel capture and route negotiation are pending, not enabled by this build. Offline audio tests do not establish audible quality on physical speakers or headphones.
+Paula HD 0.9 shared Original audio is a separate, restricted INT-04 qualification path. This packaged build retains its original Paula route. Controller Dev 8 analog and dynamic feedback code is present in the shared kit, not enabled in the Lotus guest.
+
+Use Audio or Quick Settings for Master volume and Mute. The current model outputs original Paula stereo PCM at 48 kHz through AVAudioEngine. Host volume does not modify the guest mix. Full Paula HD 0.9, advanced processing, spatial output, channel capture and route negotiation are pending, not enabled by this build. Offline audio tests do not establish audible quality on physical speakers or headphones.
 
 ## 7. Controllers
 
@@ -133,7 +137,7 @@ The shared Backup Engine belongs to AmigaRecompKit. Save & Backup uses a Lotus-s
 - SHA-256 detects corruption but does not authenticate the file's origin. Import only trusted files.
 
 ### History and recovery
-Show Backup Folder… opens `~/Library/Application Support/Ultimate Lotus 2 Recomp/Backups/Qualification-IE07`. Normal exit attempts a backup of changed settings. Recent valid duplicates are skipped. No automatic deletion; a crash may prevent the exit backup. For a second copy, manually copy backups to a private Google Drive folder and verify sync before deleting any local copy. Automatic cloud sync, conflict handling, retention and full personal-data export are pending.
+Show Backup Folder… opens `~/Library/Application Support/Ultimate Lotus 2 Recomp/Backups/Qualification-IE08`. Normal exit attempts a backup of changed settings. Recent valid duplicates are skipped. No automatic deletion; a crash may prevent the exit backup. For a second copy, manually copy backups to a private Google Drive folder and verify sync before deleting any local copy. Automatic cloud sync, conflict handling, retention and full personal-data export are pending.
 
 ### Save States — in development
 Race Save States is disabled. Neither settings backups nor Showcase captures restore a race. Planned: F5/F9, save slots with thumbnails, autosave, last-session resume and rewind. A full state requires consistent CPU, RAM, chipset, timing, audio and input, plus game/engine compatibility and trainer metadata. Replay-based checkpoints are being researched: they reconstruct the machine from boot and recorded inputs, validating a state fingerprint; not an instant snapshot and not available in this build. **Do not use F5/F9 to save progress in 0.27.**

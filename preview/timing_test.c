@@ -6,6 +6,9 @@
 #include "beam_clock.h"
 #include "paula_dma.h"
 #include "copper_model.h"
+#ifdef LOTUS_ARK_QUALIFICATION
+extern void lotus_native_state_report(void);
+#endif
 #ifdef LOTUS_HYBRID
 extern void lotus_native_set_enabled(int);
 extern uint64_t lotus_native_executions(void),lotus_native_fetched(void);
@@ -71,8 +74,15 @@ int main(int argc,char **argv){
 #ifdef LOTUS_HYBRID
  printf("NATIVE %llu/%llu\n",(unsigned long long)lotus_native_executions(),(unsigned long long)lotus_native_fetched());
 #endif
- assert(samples==a.frames&&nonzero==a.nonzero_frames&&!a.dropped_frames);
+ assert(samples==a.frames&&nonzero==a.nonzero_frames&&!a.dropped_frames&&!s.fault);
  assert(samples>=expected&&samples<=expected+1);
  for(unsigned i=0;i<4;i++)assert(!a.out_of_bounds[i]);
+#ifdef LOTUS_ARK_QUALIFICATION
+ lotus_native_state_report();
+#endif
+#ifdef LOTUS_ARK_PAULA
+ assert(lotus_preview_ark_audio_finish());
+ puts("PASS: ARK Original audio bridge drained and detached");
+#endif
  return s.game_prompt==UINT64_MAX||s.valid_frames<100||!nonzero?3:0;
 }

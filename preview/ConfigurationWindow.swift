@@ -257,8 +257,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         footerStatus.stringValue=restart ? "RESTART TO APPLY CPU / TIMING" : "LIVE SETTINGS • HOST UI"
         for (slider,label) in sliderReadouts{label.stringValue=String(format:"%.0f%%",slider.doubleValue*100)}
     }
-    @objc private func navigate(_ b:NSButton){
-        guard navigation.select(b.tag) else{return}
+    @objc private func navigate(_ b:NSButton){openHostPage(b.tag)}
+    func openHostPage(_ pageID:Int){
+        guard navigation.select(pageID) else{return}
         controlIndex=nil;render();window?.contentView?.layoutSubtreeIfNeeded()
         scroll.contentView.scroll(to:.zero);scroll.reflectScrolledClipView(scroll.contentView)
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion{
@@ -548,7 +549,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             }
         }
         if !featureSnapshot.isEmpty {
-            note("IE07 / HOST CAPABILITIES — ENTRY SNAPSHOT")
+            note("IE08 / HOST CAPABILITIES — ENTRY SNAPSHOT")
             for feature in featureSnapshot {
                 let heading=NSTextField(labelWithString:feature.feature.title+"  /  "+feature.status.access.rawValue)
                 heading.font=NSFont.systemFont(ofSize:13,weight:.semibold);heading.textColor=studioTheme.accent
@@ -848,7 +849,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(Set(featureControls.map(\.title)) == Set(LotusStudioAction.allCases.map(\.title)))
         let help=featureControls.first{$0.title==LotusStudioAction.userManual.title}!
         precondition(NSApp.sendAction(help.action!,to:help.target,from:help) && studioAction == .userManual)
-        print("PASS: native IE07 Dashboard nine capabilities, guarded backup/manual actions and entry measurement")
+        print("PASS: native IE08 Dashboard nine capabilities, exact engine and tool routes, entry measurement")
         let dashboardLinks=controls(panel.contents).compactMap{$0 as? NSButton}.filter{$0.action==#selector(navigate(_:))}
         precondition(dashboardLinks.map(\.tag)==[0,4,1,3,1,5])
         precondition(NSApp.sendAction(dashboardLinks[0].action!,to:dashboardLinks[0].target,from:dashboardLinks[0]) && panel.page==0 && updates==0)

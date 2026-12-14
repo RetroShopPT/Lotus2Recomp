@@ -77,6 +77,7 @@ public struct InterfaceSessionToken: Equatable, Hashable {
 /// serialize its own side effects and acknowledge only after actual completion.
 public struct InterfaceActionTicket: Equatable {
     public let feature: InterfaceFeature
+    public let actionID: String
     public let session: InterfaceSessionToken
     public let configurationRevision: UUID
 }
@@ -177,14 +178,28 @@ public struct InterfaceHostSession {
     /// Revalidate a rendered dashboard action just before dispatching it to the host.
     /// Ticket for a native dashboard action. It is not permission to perform an operation
     /// after a session or capability change; validate it on the owning host thread.
-    public func actionTicket(for feature: InterfaceFeature) -> InterfaceActionTicket? {
-        guard let session = token, let configurationRevision = revision,
+    public func actionTicket(for feature: InterfaceFeature, actionID: String? = nil) -> InterfaceActionTicket? {
+        let actionID = actionID ?? feature.rawValue
+        guard Self.validActionID(actionID), let session = token, let configurationRevision = revision,
               canOpen(feature, session: session, configurationRevision: configurationRevision) else { return nil }
-        return InterfaceActionTicket(feature: feature, session: session, configurationRevision: configurationRevision)
+        return InterfaceActionTicket(feature: feature, actionID: actionID, session: session,
+                                     configurationRevision: configurationRevision)
+    }
+
+    private static func validActionID(_ value: String) -> Bool {
+        (1...128).contains(value.utf8.count) &&
+            value.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) ||
+                                   (97...122).contains($0) || $0 == 45 || $0 == 46 || $0 == 95 }
+    }
+
+    /// The caller must pass the actual destination, not merely its broad feature group.
+    public func canOpen(_ ticket: InterfaceActionTicket, feature: InterfaceFeature, actionID: String) -> Bool {
+        ticket.feature == feature && ticket.actionID == actionID && canOpen(ticket)
     }
 
     public func canOpen(_ ticket: InterfaceActionTicket) -> Bool {
-        canOpen(ticket.feature, session: ticket.session, configurationRevision: ticket.configurationRevision)
+        Self.validActionID(ticket.actionID) &&
+            canOpen(ticket.feature, session: ticket.session, configurationRevision: ticket.configurationRevision)
     }
 
     public func canOpen(_ feature: InterfaceFeature, session: InterfaceSessionToken,

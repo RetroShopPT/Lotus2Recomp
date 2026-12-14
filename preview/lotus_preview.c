@@ -15,6 +15,9 @@
 #include "joystick_model.h"
 #include "ocs_raster.h"
 #include "paula_dma.h"
+#ifdef LOTUS_ARK_PAULA
+#include "ark_paula_bridge.h"
+#endif
 #ifdef LOTUS_NATIVE_RESEARCH
 #include "../native/native_research.h"
 #endif
@@ -128,6 +131,9 @@ static unsigned audio_enabled,audio_read,audio_count;
 static uint64_t audio_dropped;
 static int16_t audio_ring[AUDIO_RING_FRAMES*2];
 static uint64_t audio_write_cycle;
+#ifdef LOTUS_ARK_PAULA
+static ArkPaulaBridge *ark_audio;
+#endif
 static void audio_sink(void *ctx,int16_t l,int16_t r){
  (void)ctx;
  if(audio_count==AUDIO_RING_FRAMES){
@@ -136,6 +142,22 @@ static void audio_sink(void *ctx,int16_t l,int16_t r){
  unsigned i=(audio_read+audio_count)%AUDIO_RING_FRAMES;
  audio_ring[i*2]=l;audio_ring[i*2+1]=r;audio_count++;
 }
+
+#ifdef LOTUS_ARK_PAULA
+/* Original-only bridge for the qualification target. The original signed
+ * 16-bit values are exactly representable in normalized Float32. Reject
+ * a partial or out-of-range block before touching the existing ring. */
+static int ark_original_sink(void *ctx,const float *pcm,size_t n,unsigned channels){
+ (void)ctx;
+ if(!pcm||channels!=2||n>AUDIO_RING_FRAMES-audio_count)return 0;
+ for(size_t i=0;i<2*n;i++){
+  const float v=pcm[i]*32768.f;
+  if(!(v>=-32768.f&&v<=32767.f)||v!=(float)(int16_t)v)return 0;
+ }
+ for(size_t i=0;i<n;i++)audio_sink(NULL,(int16_t)(pcm[2*i]*32768.f),(int16_t)(pcm[2*i+1]*32768.f));
+ return 1;
+}
+#endif
 
 static LotusPreviewStatus status;
 static const char *fault_text="none";
@@ -283,6 +305,9 @@ int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames){
   if(cycles>0){beam_advance(&beam,(unsigned)cycles);advance_display();}
  }
  if(blit_failed)return fail("unsupported Blitter operation");
+#ifdef LOTUS_ARK_PAULA
+ if(ark_audio&&ark_paula_stats(ark_audio).failed)return fail("ARK audio consumer failed");
+#endif
 #ifdef LOTUS_NATIVE_STATE_CHECK
  native_checkpoint();
 #endif
@@ -304,10 +329,20 @@ const char *lotus_preview_fault(void){return fault_text;}
 
 int lotus_preview_audio_enable(void){
  if(!opened||status.steps||audio_enabled)return 0;
- paula_init_clock(&paula,audio_sink,NULL,beam_cpu_hz(video_ntsc));audio_enabled=1;return 1;
+#ifdef LOTUS_ARK_PAULA
+ if(!paula_init_clock(&paula,NULL,NULL,beam_cpu_hz(video_ntsc)))return 0;
+ ark_audio=ark_paula_create(&paula,2,128,ark_original_sink,NULL);
+ if(!ark_audio)return 0;
+#else
+ paula_init_clock(&paula,audio_sink,NULL,beam_cpu_hz(video_ntsc));
+#endif
+ audio_enabled=1;return 1;
 }
 size_t lotus_preview_audio_drain(int16_t *out,size_t cap){
  if(!audio_enabled||!out)return 0;
+#ifdef LOTUS_ARK_PAULA
+ if(!ark_paula_flush(ark_audio)){fail("ARK audio flush failed");return 0;}
+#endif
  size_t n=cap<audio_count?cap:audio_count;
  for(size_t i=0;i<n;i++){
   unsigned k=(audio_read+(unsigned)i)%AUDIO_RING_FRAMES;
@@ -325,3 +360,15 @@ void lotus_preview_audio_status(LotusAudioStatus *out){
   out->nonzero_bytes[i]=paula.ch[i].nonzero;out->out_of_bounds[i]=paula.ch[i].oob;
  }
 }
+
+#ifdef LOTUS_ARK_PAULA
+/* Qualification ends on the owning thread after draining the last frame.
+ * The existing preview is a process-lifetime singleton, not a session API. */
+int lotus_preview_ark_audio_finish(void){
+ if(!ark_audio||status.fault||audio_count||!ark_paula_flush(ark_audio)||audio_count)return 0;
+ ArkPaulaStats stats=ark_paula_stats(ark_audio);
+ if(stats.failed||stats.pending_frames||stats.emitted_frames!=paula.output_frames)return 0;
+ if(!ark_paula_destroy(ark_audio,0))return 0;
+ ark_audio=NULL;audio_enabled=0;return 1;
+}
+#endif

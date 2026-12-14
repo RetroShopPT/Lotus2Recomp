@@ -5,6 +5,30 @@ BUILD = build
 MUSASHI ?= ../musashi
 SRC = research
 HEADERS = $(wildcard $(SRC)/*.h)
+
+# Private ARK frontend qualification only. The wrapper validates source pins,
+# builds the CMake consumer, and passes its libraries/consistent header overlay.
+# Default build recipes and update channels remain unchanged.
+ARK_QUALIFICATION ?= 0
+ifeq ($(ARK_QUALIFICATION),1)
+ifneq ($(BUILD),build/ark-fusion)
+$(error ARK qualification must use BUILD=build/ark-fusion)
+endif
+ifeq ($(strip $(ARK_SOURCE)),)
+$(error ARK_SOURCE must point to the pinned shared kit)
+endif
+ifneq ($(filter preview-app preview-hybrid-app,$(MAKECMDGOALS)),)
+$(error ARK qualification is an internal executable, not an app package)
+endif
+ARK_OVERLAY = build/ark-consumer/shared-headers
+ARK_CMAKE_LIB = build/ark-consumer/ark-runtime
+ARK_LINK = $(ARK_CMAKE_LIB)/libark_paula_bridge.a $(ARK_CMAKE_LIB)/paula/libpaula_host.a $(ARK_CMAKE_LIB)/paula/libpaula_spatial.a $(ARK_CMAKE_LIB)/paula/libpaula_acoustic.a $(ARK_CMAKE_LIB)/paula/libpaula_dsp.a $(ARK_CMAKE_LIB)/paula/libpaula_capture.a
+ARK_CORE_FLAGS = -DLOTUS_ARK_PAULA -I "$(ARK_OVERLAY)" -I "$(ARK_SOURCE)/runtime" -I "$(ARK_SOURCE)/audio/paula_hd/include" -I "$(ARK_SOURCE)/hardware"
+ARK_CORE_DEPS = $(wildcard $(ARK_OVERLAY)/*.h) $(ARK_SOURCE)/runtime/ark_paula_bridge.h $(ARK_LINK)
+ARK_SWIFT_FLAGS = -D LOTUS_ARK_AUDIO_QUALIFICATION -Xcc -DLOTUS_ARK_PAULA
+ARK_SWIFT_LINK = $(ARK_LINK) -lc++
+endif
+
 OBJECTS = $(MUSASHI)/m68kcpu.o $(MUSASHI)/m68kops.o $(MUSASHI)/m68kdasm.o $(MUSASHI)/softfloat/softfloat.o
 UNIT_NAMES = beam_clock_test copper_model_test cia_input_test ocs_snapshot_test blitter_subset_test blitter_area_test joystick_model_test ocs_raster_test paula_dma_test
 PROBE_NAMES = probe_loader_baseline probe_beam probe_beam_test probe_copper probe_input probe_frames probe_blit_trace probe_blitter probe_blitter_area probe_drive probe_raster
@@ -30,8 +54,8 @@ $(BUILD)/ocs_metal_probe: $(SRC)/ocs_metal_probe.swift | $(BUILD)
 
 # Experimental interactive macOS frontend (Apple Silicon).
 .PHONY: preview preview-app preview-check
-$(BUILD)/lotus_preview.o: preview/lotus_preview.c preview/lotus_preview.h $(HEADERS) $(OBJECTS) | $(BUILD)
-	$(CC) $(CFLAGS) -Werror -I "$(SRC)" -I "$(MUSASHI)" -I preview -c $< -o $@
+$(BUILD)/lotus_preview.o: preview/lotus_preview.c preview/lotus_preview.h $(HEADERS) $(ARK_CORE_DEPS) $(OBJECTS) | $(BUILD)
+	$(CC) $(CFLAGS) -Werror $(ARK_CORE_FLAGS) -I "$(SRC)" -I "$(MUSASHI)" -I preview -c $< -o $@
 $(BUILD)/preview_core_test: preview/preview_core_test.c preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
 $(BUILD)/classic_hid.o: preview/classic_hid.c preview/classic_hid.h | $(BUILD)
@@ -116,8 +140,8 @@ SPARKLE_ENV = DYLD_FRAMEWORK_PATH="$(SPARKLE_DIR)"
 SPARKLE_FLAGS = -D LOTUS_SPARKLE -F "$(SPARKLE_DIR)" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 
 .PHONY: preview-hybrid-check preview-hybrid-app
-$(BUILD)/InteractivePreviewHybrid: preview/InteractivePreview.swift preview/GameConfiguration.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift save-studio/BackupEngine.swift preview/LotusSaveStudio.swift preview/LotusManualWindow.swift interface/InterfaceEngine.swift interface/InterfaceInteraction.swift interface/InterfaceQuickMenu.swift interface/InterfaceQuickOverlay.swift interface/InterfaceHostSession.swift preview/LotusInterfaceSession.swift preview/LotusQuickSettings.swift preview/LotusInterfaceProfile.swift preview/ConfigurationWindow.swift preview/GameArchive.swift preview/ArchiveReaderState.swift preview/ArchiveReaderWindow.swift preview/LotusShowcase.swift preview/LotusShowcaseView.swift preview/DisplayD7.swift preview/CRTDisplay.swift preview/DisplayEngine.swift preview/HostPCMOutput.swift saga/SagaOptions.swift saga/SagaOptionsView.swift saga/SagaPreferencesDialog.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h preview/display_compare.h $(BUILD)/display_compare.o $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS)
-	$(SWIFTC) -D LOTUS_HYBRID_PREVIEW $(SPARKLE_FLAGS) -D DISPLAY_NATIVE_COMPARE -swift-version 5 -O -import-objc-header preview/PreviewBridge.h -framework Cocoa -framework WebKit -framework PDFKit -framework ImageIO -framework UniformTypeIdentifiers -framework Metal -framework MetalKit -framework GameController -framework AVFoundation -framework IOKit $< preview/GameConfiguration.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift save-studio/BackupEngine.swift preview/LotusSaveStudio.swift preview/LotusManualWindow.swift interface/InterfaceEngine.swift interface/InterfaceInteraction.swift interface/InterfaceQuickMenu.swift interface/InterfaceQuickOverlay.swift interface/InterfaceHostSession.swift preview/LotusInterfaceSession.swift preview/LotusQuickSettings.swift preview/LotusInterfaceProfile.swift preview/ConfigurationWindow.swift preview/GameArchive.swift preview/ArchiveReaderState.swift preview/ArchiveReaderWindow.swift preview/LotusShowcase.swift preview/LotusShowcaseView.swift preview/DisplayD7.swift preview/CRTDisplay.swift preview/DisplayEngine.swift preview/HostPCMOutput.swift saga/SagaOptions.swift saga/SagaOptionsView.swift saga/SagaPreferencesDialog.swift $(BUILD)/display_compare.o $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS) -o $@
+$(BUILD)/InteractivePreviewHybrid: preview/InteractivePreview.swift preview/GameConfiguration.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift save-studio/BackupEngine.swift preview/LotusSaveStudio.swift preview/LotusManualWindow.swift interface/InterfaceEngine.swift interface/InterfaceInteraction.swift interface/InterfaceQuickMenu.swift interface/InterfaceQuickOverlay.swift interface/InterfaceHostSession.swift preview/LotusInterfaceSession.swift preview/LotusQuickSettings.swift preview/LotusInterfaceProfile.swift preview/ConfigurationWindow.swift preview/GameArchive.swift preview/ArchiveReaderState.swift preview/ArchiveReaderWindow.swift preview/LotusShowcase.swift preview/LotusShowcaseView.swift preview/DisplayD7.swift preview/CRTDisplay.swift preview/DisplayEngine.swift preview/HostPCMOutput.swift saga/SagaOptions.swift saga/SagaOptionsView.swift saga/SagaPreferencesDialog.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h preview/display_compare.h $(BUILD)/display_compare.o $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS) $(ARK_LINK)
+	$(SWIFTC) $(ARK_SWIFT_FLAGS) -D LOTUS_HYBRID_PREVIEW $(SPARKLE_FLAGS) -D DISPLAY_NATIVE_COMPARE -swift-version 5 -O -import-objc-header preview/PreviewBridge.h -framework Cocoa -framework WebKit -framework PDFKit -framework ImageIO -framework UniformTypeIdentifiers -framework Metal -framework MetalKit -framework GameController -framework AVFoundation -framework IOKit $< preview/GameConfiguration.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift save-studio/BackupEngine.swift preview/LotusSaveStudio.swift preview/LotusManualWindow.swift interface/InterfaceEngine.swift interface/InterfaceInteraction.swift interface/InterfaceQuickMenu.swift interface/InterfaceQuickOverlay.swift interface/InterfaceHostSession.swift preview/LotusInterfaceSession.swift preview/LotusQuickSettings.swift preview/LotusInterfaceProfile.swift preview/ConfigurationWindow.swift preview/GameArchive.swift preview/ArchiveReaderState.swift preview/ArchiveReaderWindow.swift preview/LotusShowcase.swift preview/LotusShowcaseView.swift preview/DisplayD7.swift preview/CRTDisplay.swift preview/DisplayEngine.swift preview/HostPCMOutput.swift saga/SagaOptions.swift saga/SagaOptionsView.swift saga/SagaPreferencesDialog.swift $(BUILD)/display_compare.o $(BUILD)/classic_hid.o $(BUILD)/lotus_preview.o $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS) $(ARK_SWIFT_LINK) -o $@
 preview-hybrid-check: $(BUILD)/InteractivePreviewHybrid
 	$(SPARKLE_ENV) $(BUILD)/InteractivePreviewHybrid --update-test
 	$(SPARKLE_ENV) $(BUILD)/InteractivePreviewHybrid --configuration-test

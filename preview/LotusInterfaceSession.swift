@@ -1,12 +1,36 @@
 import Foundation
 
-/// Main-thread adapter between the native Lotus host and the shared IE06 coordinator.
+/// Main-thread adapter between the native Lotus host and the shared IE08 coordinator.
 /// The actual preview remains responsible for pausing, applying settings and input safety.
-enum LotusStudioAction: CaseIterable {
+enum LotusStudioAction: String, CaseIterable {
+    case displaySettings, audioSettings, controllerSettings
     case createBackup, restoreBackup, backupFolder, userManual
-    var feature: InterfaceFeature { self == .userManual ? .help : .saveBackup }
+
+    var feature: InterfaceFeature {
+        switch self {
+        case .displaySettings: return .display
+        case .audioSettings: return .audio
+        case .controllerSettings: return .controllers
+        case .createBackup, .restoreBackup, .backupFolder: return .saveBackup
+        case .userManual: return .help
+        }
+    }
+
+    /// The existing Studio page IDs are stable; modal actions have no page.
+    var pageID: Int? {
+        switch self {
+        case .displaySettings: return 1
+        case .audioSettings: return 3
+        case .controllerSettings: return 4
+        default: return nil
+        }
+    }
+
     var title: String {
         switch self {
+        case .displaySettings: return "Open Display Settings"
+        case .audioSettings: return "Open Audio Settings"
+        case .controllerSettings: return "Open Controller Settings"
         case .createBackup: return "Create Settings Backup"
         case .restoreBackup: return "Restore Settings Backup…"
         case .backupFolder: return "Show Backup Folder…"
@@ -32,10 +56,15 @@ struct LotusInterfaceSession {
     private var backupAvailable = false
 
     static func configuration(_ settings: LotusQuickSettings, manualAvailable: Bool = false, backupAvailable: Bool = false) throws -> InterfaceHostConfiguration {
+        #if LOTUS_ARK_AUDIO_QUALIFICATION
+        let audioDetail = "Paula HD 0.9 shared Original PCM bridge in the restricted qualification executable. Enhanced modes and physical playback are not qualified."
+        #else
+        let audioDetail = "Original Paula PCM and master volume/mute. Shared Paula HD 0.9 is an optional qualification path, not enabled in this app."
+        #endif
         let features: [InterfaceFeature: InterfaceFeatureStatus] = [
             .display: .init(.available, detail: "Existing Metal D9 renderer and host picture settings; advanced D7–D9 options apply at next launch."),
-            .audio: .init(.available, detail: "Original Paula PCM and master volume/mute. Paula HD is not integrated in this build."),
-            .controllers: .init(.experimental, detail: "Existing USB HID/GameController mapping and opt-in OSD navigation. Dev 7 analog driving is not wired to this guest."),
+            .audio: .init(.available, detail: audioDetail),
+            .controllers: .init(.experimental, detail: "Existing USB HID/GameController mapping and opt-in OSD navigation. Dev 8 analog and dynamic feedback source is in the kit; neither is wired to this guest."),
             .saveBackup: .init(backupAvailable ? .available : .unavailable, detail: backupAvailable ? "Settings backups and validated restore; no race progress. Use the private qualification folder." : "Settings backup actions are unavailable in this session."),
             .saveStates: .init(.unavailable, detail: "Complete game state capture and restore are not implemented."),
             .trainers: .init(.unavailable, detail: "No qualified game-specific trainer patches."),
@@ -75,9 +104,9 @@ struct LotusInterfaceSession {
         return synchronize(LotusQuickSettings(configuration: configuration, activeVideo: video, pictureNames: pictureNames))
     }
 
-    func actionTicket(for action: LotusStudioAction) -> InterfaceActionTicket? { host.actionTicket(for: action.feature) }
+    func actionTicket(for action: LotusStudioAction) -> InterfaceActionTicket? { host.actionTicket(for: action.feature, actionID: action.rawValue) }
     func canOpen(_ action: LotusStudioAction, ticket: InterfaceActionTicket) -> Bool {
-        action.feature == ticket.feature && host.canOpen(ticket)
+        host.canOpen(ticket, feature: action.feature, actionID: action.rawValue)
     }
 
     mutating func begin(configuration: AmigaGameConfiguration, video: AmigaVideoStandard,
@@ -173,7 +202,14 @@ struct LotusInterfaceSession {
         precondition(host.synchronize(configuration:current,video:.pal,pictureNames:names,manualAvailable:true,backupAvailable:true))
         let backup=host.actionTicket(for:.createBackup)!
         let help=host.actionTicket(for:.userManual)!
-        precondition(host.canOpen(.restoreBackup,ticket:backup) && host.canOpen(.userManual,ticket:help))
+        precondition(host.canOpen(.createBackup,ticket:backup) && host.canOpen(.userManual,ticket:help))
+        precondition(!host.canOpen(.restoreBackup,ticket:backup) && !host.canOpen(.backupFolder,ticket:backup))
+        let restore=host.actionTicket(for:.restoreBackup)!
+        precondition(host.canOpen(.restoreBackup,ticket:restore) && !host.canOpen(.createBackup,ticket:restore))
+        for action in [LotusStudioAction.displaySettings, .audioSettings, .controllerSettings] {
+            let ticket=host.actionTicket(for:action)!
+            precondition(host.canOpen(action,ticket:ticket) && action.pageID != nil)
+        }
         precondition(!host.canOpen(.userManual,ticket:backup))
         precondition(host.synchronize(configuration:current,video:.pal,pictureNames:names,manualAvailable:false,backupAvailable:true))
         precondition(!host.canOpen(.userManual,ticket:help) && !host.canOpen(.createBackup,ticket:backup))
@@ -183,6 +219,6 @@ struct LotusInterfaceSession {
         host.close()
         host.start(configuration: current, video: .pal, pictureNames: names)
         precondition(host.prepare(stale, edited: stale.settings.menu, current: current) == nil)
-        print("PASS: real Lotus IE07 adapter — scoped F1 draft, stale callbacks, readback, preserved guest/input/D9 preferences and capability snapshot and guarded Studio actions")
+        print("PASS: real Lotus IE08 adapter — scoped F1 draft, stale callbacks, readback, preserved guest/input/D9 preferences and capability snapshot and exact Studio action routing")
     }
 }

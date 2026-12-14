@@ -1,3 +1,12 @@
+# Interface Engine IE08 — INT-04 source consolidation (0.8.0)
+
+The native dashboard and F1 overlay use the exact-action scoped IE08 host
+contract. Both the original Hybrid and restricted shared Original audio
+qualification build passed. See [IE08 qualification](../docs/INTERFACE-IE08.md).
+The ARK mode is not the installed or distributed application.
+
+---
+
 # Interface Engine IE07 — consolidated Lotus II candidate (0.7.0)
 
 The native F1 overlay and Engine Dashboard use IE07. Save Studio and offline

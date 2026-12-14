@@ -161,3 +161,7 @@ Apple M1 Pro qualification: English-only and six-language Python generation and 
 ## IE07 — native Studio consolidation (14 December 2026)
 
 See [IE07 integration and validation](INTERFACE-IE07.md). IE06, D9, Save Studio and the offline multilingual manual now share one qualification candidate. No release or INT-04 merge.
+
+## IE08 — ARK INT-04 and Studio consolidation (14 December 2026)
+
+See [IE08 integration and validation](INTERFACE-IE08.md). Exact action routes, Save Studio and the multilingual manual are preserved in both native qualification paths. PAL/NTSC accelerated race counters matched; the shared Original bridge drained and detached. No enhanced audio, Dev 8 guest binding or release.
