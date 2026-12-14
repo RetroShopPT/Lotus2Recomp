@@ -2,6 +2,7 @@ import Cocoa
 import Metal
 import MetalKit
 import GameController
+import QuartzCore
 
 private let w=320, h=200, rgbaBytes=320*200*4
 enum Controls {
@@ -49,9 +50,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int01.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.display.d7.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.26 Hybrid — Studio INT-01"
+    static let version="0.26 Hybrid — Display D7 Experimental"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -130,6 +131,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let help=NSTextField(labelWithString:"Setas / WASD • Espaço / Enter = Fire • Esc = Pausa • ⌘, = Configuração • Gamepad: D-pad / stick + A")
         help.font=NSFont.systemFont(ofSize:12);help.textColor = .secondaryLabelColor
         game=GameView(frame:.zero,device:presenter.device)
+        let d7env=ProcessInfo.processInfo.environment
+        presenter.d7Settings=DisplayD7Settings(edrRequested:d7env["LOTUS_D7_EDR"]=="1",bloom:Float(d7env["LOTUS_D7_BLOOM"] ?? "") ?? 0,pacing:d7env["LOTUS_D7_PACING"]=="1",motion:d7env["LOTUS_D7_MOTION"]=="1",radius:Int(d7env["LOTUS_D7_RADIUS"] ?? "") ?? 2)
         game.colorPixelFormat = .bgra8Unorm;game.clearColor=MTLClearColorMake(0,0,0,1)
         game.isPaused=true;game.enableSetNeedsDisplay=true;game.delegate=self
         game.pauseAction={[weak self] in self?.pauseButton()}
@@ -698,7 +701,23 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         // a full timer period after each completed emulation field.
         if audio != nil && !smoke{tick()}
     }
+    private func configureD7Output(_ view:MTKView) {
+        guard presenter.d7Settings.edrRequested,let layer=view.layer as? CAMetalLayer else{return}
+        let available=Double(view.window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1)
+        presenter.d7Headroom=DisplayD7Settings.headroom(requested:true,available:available)
+        let potential=Double(view.window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1)
+        let useEDR=potential.isFinite && potential>1
+        let format:MTLPixelFormat=useEDR ? .rgba16Float:.bgra8Unorm
+        // Never change a drawable format while previously submitted buffers are active.
+        if view.colorPixelFormat != format && presenter.d7Idle{
+            view.colorPixelFormat=format
+            layer.colorspace=CGColorSpace(name:useEDR ? CGColorSpace.extendedLinearSRGB:CGColorSpace.sRGB)
+            layer.wantsExtendedDynamicRangeContent=useEDR
+        }
+        if view.colorPixelFormat != .rgba16Float{presenter.d7Headroom=1}
+    }
     func draw(in view:MTKView) {
+        configureD7Output(view)
         guard presenter.canSubmit else{presenter.noteBackpressure();return}
         guard let pass=view.currentRenderPassDescriptor,let drawable=view.currentDrawable else{return}
         do{
