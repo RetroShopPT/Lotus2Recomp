@@ -5,19 +5,19 @@
 	<key>CFBundleExecutable</key>
 	<string>InteractivePreview</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.retroshoppt.ultimatelotus2.studio.int02</string>
+	<string>com.retroshoppt.ultimatelotus2.studio.int03</string>
 	<key>CFBundleName</key>
-	<string>Ultimate Lotus 2 Interface Studio INT-02</string>
+	<string>Ultimate Lotus 2 0.27 Qualification</string>
 	<key>CFBundleDisplayName</key>
-	<string>Ultimate Lotus 2 — Interface Studio INT-02</string>
+	<string>Ultimate Lotus 2 — 0.27 Qualification</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.26</string>
+	<string>0.27</string>
 	<key>CFBundleVersion</key>
-	<string>26</string>
+	<string>27</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>LSMinimumSystemVersion</key>

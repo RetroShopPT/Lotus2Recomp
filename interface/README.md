@@ -1,3 +1,32 @@
+# AmigaRecompKit Interface Engine 0.4.0 — Lotus II IE-04 / Quick Settings
+
+14 December 2026. Experimental candidate derived from published IE-03 R2 `aed3123d5e26ebe66cee4492dc230cc6ac159307`. Compatibility and Hybrid executables built on Apple Silicon. Preserve stable main, IE-02/IE-03 branches, private media and update feeds. No new CPU, chipset, renderer, audio processing or HID protocol changes.
+
+## Quick Settings OSD
+
+Open in windowed or game-only fullscreen mode with F1 or Control-Command-O (View > Quick Settings). The host pauses the existing game, overlays a themed AppKit view without modifying the guest raster, and restores the original pause state on close. A scrollable list exposes ten host settings: picture preset, CRT intensity, shadow mask, 4:3 aspect, Soft Picture, experimental Smooth Motion, presentation target, FPS counter, master volume and mute. The value choices reuse the current game configuration. CPU selection, guest PAL/NTSC timing, ProMotion policy, controllers and update channels remain in Studio. No timing or firmware command is issued by the OSD.
+
+- Use up/down (also W/S or Tab/Shift-Tab) to select, left/right (A/D) to adjust, Enter/Space to activate a toggle/choice or selected footer action. Mouse arrow and footer buttons use the same draft. Apply & Return commits once; Cancel, Esc, F1 or the shortcut discards. Percentage steps are five percentage points; untouched settings, including optional defaults and exact initial percentages, are preserved. No live preview or writes during editing. An outdated draft cannot overwrite newer configuration.
+- If Controller navigation is enabled in the full Studio, D-pad/stick up/down and left/right, A/USB button 1 and B/USB button 2 also operate the overlay. It samples only the selected backend's first available device at 30 Hz while the overlay is active and focused. A fresh neutral sample is required on focus/reconnect; only directional keys repeat. The OSD must first be opened by the keyboard/menu; controller-only invocation is not yet implemented. No physical device testing is implied.
+- Apply/Cancel releases the local keyboard monitor and timer, clears held input and arms the existing release gate before returning to gameplay. A game already paused stays paused. Closing the window or a guest/texture fault does not resume a paused game. The overlay closes on fullscreen transitions. Game keyboard auto-repeat cannot reintroduce a held key after focus/overlay change.
+- `interface/InterfaceQuickMenu.swift` is game-independent Foundation code. `interface/InterfaceQuickOverlay.swift` is the reusable AppKit view; `preview/LotusQuickSettings.swift` restricts commits to the explicitly supported host settings. IE-04 has its own app identifier and preferences suite; update channels remain disabled.
+
+## Validation
+
+`./interface/validation/check_portable.sh .` passed on Linux: 58,044 new Quick Settings assertions and all inherited tests, plus 20 Swift syntax parses. On macOS 27.3 / Apple M1 Pro, both compatibility and Hybrid executable builds passed, and the complete `make preview-hybrid-check` passed with the existing private native-profile table (byte-identical to the previous worktree). The native Quick Settings test checks two synthetic window sizes, the draft, Apply/Cancel and idempotent close callbacks. See `interface/validation/VALIDATION-IE04.txt`. The original game data are not required for these tests. Real gameplay in fullscreen, manual visual review and physical controllers remain to be tested. No claim is made of a new game release or a merged version of other ongoing engines.
+
+```sh
+./interface/validation/check_portable.sh .
+make preview-hybrid-check NATIVE_PROFILE=/path/to/local/native-profile.log
+make preview-hybrid-app NATIVE_PROFILE=/path/to/local/native-profile.log PRIVATE_ADF=
+```
+
+The native profile and supported user-supplied game data remain private. A packaged experimental app must not replace the stable installation. The existing macOS 27.0 AVAudioEngine API deprecation warnings are unchanged.
+
+---
+
+# IE-03 and earlier — historical checkpoints
+
 # AmigaRecompKit Interface Engine 0.3.0 — Lotus II IE-03
 
 Experimental source candidate, not a compiled macOS application. Extends the published IE-02 branch at `cf85755575a9226c7babc9c79c976d5707aaf18f`. The source candidate retains IE-02 features and isolates its app identity and preferences. The stable main and release feeds are unchanged.
