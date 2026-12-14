@@ -1,7 +1,7 @@
-<!-- manual-version: 0.1.2 -->
+<!-- manual-version: 0.1.3 -->
 <!-- locale: en -->
 # Ultimate Lotus Trilogy
-User and developer manual · Edition 0.1.2 · MG-03A · 14 December 2026
+User and developer manual · Edition 0.1.3 · MG-03A / IE13 · 14 December 2026
 
 ## 1. About this edition
 Ultimate Lotus Trilogy is an independent research project for running the three classic Amiga Lotus games in one Apple Silicon macOS application, using AmigaRecompKit. It is not an official release of the original games.
@@ -25,11 +25,15 @@ python3 trilogy/worker_test.py build/lotus2-worker /path/to/lotus2.adf
 The diagnostic rejects invalid resources and commands, launches two independent sessions and compares their video, audio and execution results. It neither writes the ADF nor saves images or audio. A successful test is not a playable race.
 
 ## 3. Application and embedded help
+
+IE13 adds Browse Games (Game Library), an adaptive three-title catalog. Set the shared interface language independently of the manual. Use arrows, Tab/Shift-Tab, Return/Space, Escape or the mouse in the focused catalog. A card selects a title for inspection only; it never starts a guest. Unqualified game adapters remain unavailable.
 Open Help > User Manual in the development app. Use the language selector to read the complete bundled edition in English, Portuguese (Portugal), Spanish, French, German, Italian or Japanese. The manual works offline; the chosen language is saved independently of game settings. If a translation is missing or invalid, English is the fallback. No online manual, account or game resource is needed to read the help.
 
 Choose a title in the collection. For Lotus II, select your lawful reference ADF, then choose Start Reference Session. The app checks size and SHA-256 before stopping any active guest, and uses a private temporary read-only copy. Advance 8 Fields runs one bounded request; Run Boot Probe runs up to 160 scripted batches from a fresh session and shows the latest valid image and PCM counters. PCM is drained but not played. Stop Session terminates the worker; Collection > Show Collection returns to the catalog. Only one guest is allowed at a time; a failed shutdown blocks replacement. Unsupported titles remain disabled. Fullscreen play, live keyboard/controllers, audio playback and one-/two-player racing remain pending.
 
 ## 4. Game settings and personal data
+
+Visual profiles are stored independently for Lotus I, II and III. Stop the reference session before opening Visual profiles. Export creates a new .arkvisual file, and Import requires confirmation before replacing only the selected title’s library. The archive must match the game ID; corrupt, oversized, stale or incompatible data are rejected. For Lotus II, an IE12 schema 2 .lotusbackup can be imported: only its validated visual library is extracted, never other settings. The diagnostic renderer does not apply the stored masks, favorites or profiles. These archives contain no game data or race progress. They are not encrypted or authenticated.
 The following are planned Trilogy integrations, not available in the current reference-diagnostic application.
 
 • Display: original PAL by default; optional Enhanced presentation, CRT filters and shadow masks, HDR/EDR, 60/120 Hz and experimental NTSC when qualified. Presentation refresh must remain separate from guest simulation timing.

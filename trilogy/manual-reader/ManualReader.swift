@@ -3,7 +3,7 @@ import AppKit
 // Reusable offline help component. Localized content is supplied by the bundle,
 // not committed to the English-only source repository.
 struct ManualEdition {
-    static let version = "0.1.2"
+    static let version = "0.1.3"
     static let locales = ["en", "pt-PT", "es", "fr", "de", "it", "ja"]
     let locale: String
     let body: String

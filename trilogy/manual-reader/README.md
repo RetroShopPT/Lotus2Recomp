@@ -1,6 +1,6 @@
 # Collection host and embedded user manual
 
-Edition 0.1.2 — MG-03A development application.
+Edition 0.1.3 — MG-03A development application.
 
 ## Documentation policy
 
@@ -24,9 +24,9 @@ prebuilt Musashi at revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd:
 
 ```sh
 python3 trilogy/manual-reader/package.py \
-  --localizations /path/to/private/manuals/0.1.2 \
+  --localizations /path/to/private/manuals/0.1.3 \
   --musashi /path/to/musashi \
-  --output 'build/Ultimate Lotus Trilogy - Development 0.1.2.app'
+  --output 'build/Ultimate Lotus Trilogy - Development 0.1.3.app'
 ```
 
 The private directory supplies pt-PT.md, es.md, fr.md, de.md, it.md and ja.md.
@@ -88,3 +88,7 @@ checkpoint, so no new game execution or real inter-title switch is claimed.
 No independent native-speaker review or manual visual audit of all
 languages was performed. See [validation](../VALIDATION.md) and
 [reference research](../collection/REFERENCE-RESEARCH.md).
+
+### IE13 collection tools
+
+The package includes the pinned shared IE13 interface source, adaptive three-title catalog, seven shared UI languages and independently scoped visual libraries. The visual-only .arkvisual archive can be imported/exported while the reference session is stopped; Lotus II accepts the validated visual field from an IE12 schema-2 .lotusbackup. The diagnostic worker does not render these settings. See [integration and validation](../collection/INTERFACE-IE13.md).

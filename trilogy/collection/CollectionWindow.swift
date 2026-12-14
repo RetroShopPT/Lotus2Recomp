@@ -1,10 +1,20 @@
 import AppKit
+import SwiftUI
 
 final class CollectionWindow: NSWindowController {
     private let workerQueue = DispatchQueue(label: "com.retroshoppt.trilogy.reference-worker")
     private let runtime: CollectionSupervisor
     private let manual: ManualWindowController
     private let selection = NSPopUpButton()
+    private let visualDefaults:UserDefaults
+    private let visualStore:InterfaceGameVisualStore
+    private let languageSelector=NSPopUpButton()
+    private let browse=NSButton(title:"Browse Games",target:nil,action:nil)
+    private let visualLibrary=NSButton(title:"Visual Library…",target:nil,action:nil)
+    private var catalogSheet:NSWindow?
+    private var collectionLanguage:InterfaceLanguage {
+        InterfaceLanguage.resolve([visualDefaults.string(forKey:"InterfaceEngine.Language.v1") ?? "en"])
+    }
     private let information = NSTextField(wrappingLabelWithString: "")
     private let status = NSTextField(wrappingLabelWithString: "")
     private let sourceLabel = NSTextField(labelWithString: "No local reference selected")
@@ -28,9 +38,10 @@ final class CollectionWindow: NSWindowController {
         cancellation.lock(); defer { cancellation.unlock() }; return quitting
     }
 
-    init(library: ManualLibrary, worker: URL) {
+    init(library: ManualLibrary, worker: URL, defaults:UserDefaults = .standard) {
+        self.visualDefaults=defaults;self.visualStore=InterfaceGameVisualStore(defaults:defaults)
         runtime = CollectionSupervisor { try PipeGuestWorker(executable: worker, resource: $0) }
-        manual = ManualWindowController(library: library)
+        manual = ManualWindowController(library: library,defaults:defaults)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 760),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
@@ -43,7 +54,7 @@ final class CollectionWindow: NSWindowController {
         let headline = NSTextField(labelWithString: "ULTIMATE LOTUS TRILOGY")
         headline.font = .systemFont(ofSize: 29, weight: .heavy)
         headline.textColor = .systemTeal
-        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   COLLECTION LAB   /   MG-03A")
+        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   COLLECTION LAB   /   IE13")
         tagline.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         tagline.textColor = .secondaryLabelColor
         for g in CatalogGame.entries { selection.addItem(withTitle: "\(g.year) — \(g.title)") }
@@ -51,6 +62,15 @@ final class CollectionWindow: NSWindowController {
         selection.action = #selector(selectTitle)
         selection.selectItem(at: 1)
         selection.setAccessibilityLabel("Select game")
+        languageSelector.addItems(withTitles:InterfaceLanguage.allCases.map(\.nativeName))
+        languageSelector.selectItem(at:InterfaceLanguage.allCases.firstIndex(of:collectionLanguage) ?? 0)
+        languageSelector.target=self;languageSelector.action=#selector(changeLanguage)
+        languageSelector.setAccessibilityLabel("Shared interface language")
+        browse.target=self;browse.action=#selector(openCatalog)
+        visualLibrary.target=self;visualLibrary.action=#selector(openVisualLibrary)
+        let tools=NSStackView(views:[languageSelector,browse,visualLibrary])
+        tools.orientation = .horizontal;tools.spacing=8
+
         information.font = .systemFont(ofSize: 14, weight: .medium)
         sourceLabel.lineBreakMode = .byTruncatingMiddle
         sourceLabel.textColor = .secondaryLabelColor
@@ -77,7 +97,7 @@ final class CollectionWindow: NSWindowController {
         let warning = NSTextField(wrappingLabelWithString: "REFERENCE DIAGNOSTIC ONLY — No playable collection, live audio or physical controllers yet.")
         warning.font = .systemFont(ofSize: 12, weight: .medium)
         warning.textColor = .secondaryLabelColor
-        let stack = NSStackView(views: [headline, tagline, selection, information, sourceLabel,
+        let stack = NSStackView(views: [headline, tagline, selection, tools, information, sourceLabel,
                                         first, screen, second, status, warning])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -109,11 +129,17 @@ final class CollectionWindow: NSWindowController {
 
     private func refresh() {
         if isQuitting() {
-            [choose, start, advance, probe, stopButton].forEach { $0.isEnabled = false }
-            selection.isEnabled = false
+            [choose, start, advance, probe, stopButton,browse,visualLibrary].forEach { $0.isEnabled = false }
+            selection.isEnabled = false;languageSelector.isEnabled=false
             return
         }
         let eligible = selectedGame.spec != nil
+        let toolsAllowed = !busy && !active && !blocked && catalogSheet==nil
+        browse.isEnabled=toolsAllowed;visualLibrary.isEnabled=toolsAllowed
+        languageSelector.isEnabled=toolsAllowed
+        browse.title=InterfaceText.gameLibrary.text(collectionLanguage)
+        visualLibrary.title=InterfaceText.profiles.text(collectionLanguage)+"…"
+
         selection.isEnabled = !busy
         choose.isEnabled = eligible && !busy
         start.isEnabled = eligible && reference != nil && !busy && !blocked
@@ -127,6 +153,77 @@ final class CollectionWindow: NSWindowController {
         sourceLabel.stringValue = reference.map { "Selected Lotus II resource: " + $0.lastPathComponent }
             ?? "No local reference selected"
         refresh()
+    }
+
+    @objc private func changeLanguage(){
+        guard !busy,!active,!blocked,catalogSheet==nil,
+              InterfaceLanguage.allCases.indices.contains(languageSelector.indexOfSelectedItem) else{return}
+        visualDefaults.set(InterfaceLanguage.allCases[languageSelector.indexOfSelectedItem].rawValue,forKey:"InterfaceEngine.Language.v1")
+        refresh()
+    }
+
+    @MainActor @objc private func openCatalog(){
+        guard #available(macOS 12.0,*),!busy,!active,!blocked,!isQuitting(),let parent=window,parent.attachedSheet==nil,
+              catalogSheet==nil,let model=CollectionMenuModel(selected:selectedGame.id,language:collectionLanguage,read:{[weak self] in
+                guard let self=self,!self.busy,!self.active,!self.blocked,!self.isQuitting() else{return nil}
+                return self.selectedGame.id
+              }) else{return}
+        let sheet=CollectionMenuWindow(contentRect:NSRect(x:0,y:0,width:780,height:500),styleMask:[.titled,.resizable],backing:.buffered,defer:false)
+        sheet.title=InterfaceText.gameLibrary.text(collectionLanguage)
+        sheet.isReleasedWhenClosed=false;sheet.contentMinSize=NSSize(width:600,height:400)
+        let complete:()->Void={[weak parent,weak sheet] in
+            guard let parent=parent,let sheet=sheet,parent.attachedSheet===sheet else{return}
+            parent.endSheet(sheet,returnCode:.OK)
+        }
+        sheet.route={model.command($0,complete:complete)}
+        sheet.contentViewController=NSHostingController(rootView:CollectionMenuSheet(model:model,complete:complete))
+        catalogSheet=sheet;refresh()
+        parent.beginSheet(sheet){[weak self,weak sheet] _ in
+            let id=model.finish()
+            sheet?.route=nil;sheet?.orderOut(nil)
+            guard let self=self else{return}
+            self.catalogSheet=nil
+            if !self.busy,!self.active,!self.blocked,!self.isQuitting(),let id=id,
+               let index=CatalogGame.entries.firstIndex(where:{$0.id==id}) {
+                self.selection.selectItem(at:index);self.selectTitle()
+            }else{self.refresh()}
+        }
+    }
+
+    @objc private func openVisualLibrary(){
+        guard !busy,!active,!blocked,!isQuitting(),window?.attachedSheet==nil,
+              let id=CollectionVisualTools.gameID(selectedGame) else{return}
+        do {
+            let snapshot=try visualStore.load(gameID:id)
+            let dialog=NSAlert();dialog.messageText=selectedGame.title+" — "+InterfaceText.profiles.text(collectionLanguage)
+            dialog.informativeText=CollectionVisualTools.describe(snapshot.archive)
+            dialog.addButton(withTitle:"Close")
+            dialog.addButton(withTitle:"Export…")
+            dialog.addButton(withTitle:"Import…")
+            let choice=dialog.runModal()
+            guard !busy,!active,!blocked,!isQuitting(),CollectionVisualTools.gameID(selectedGame)==id else{return}
+            if choice == .alertSecondButtonReturn {
+                let panel=NSSavePanel();panel.title="Export visual library";panel.nameFieldStringValue=id+".arkvisual"
+                guard panel.runModal() == .OK,let url=panel.url else{return}
+                try CollectionVisualTools.export(snapshot.archive,to:url)
+                status.stringValue="Visual library exported for "+selectedGame.title+"."
+            }else if choice == .alertThirdButtonReturn {
+                let panel=NSOpenPanel();panel.title="Import .arkvisual or Lotus II v2 .lotusbackup";panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
+                guard panel.runModal() == .OK,let url=panel.url else{return}
+                let archive=try CollectionVisualTools.readArchive(url,gameID:id)
+                let confirm=NSAlert();confirm.messageText="Replace this title’s visual library?"
+                confirm.informativeText=CollectionVisualTools.describe(archive)+"\n\nThis replaces stored favorites and profiles for this title only. Export the old library first if you need a copy. A Lotus II settings backup imports only its visual library."
+                confirm.addButton(withTitle:"Cancel");confirm.addButton(withTitle:"Import")
+                guard confirm.runModal() == .alertSecondButtonReturn,!busy,!active,!blocked,!isQuitting(),
+                      CollectionVisualTools.gameID(selectedGame)==id else{return}
+                _=try visualStore.replace(archive,expected:snapshot)
+                status.stringValue="Visual library imported for "+selectedGame.title+". Not applied to the reference renderer."
+            }
+        }catch{
+            let alert=NSAlert();alert.messageText="Visual library operation rejected"
+            alert.informativeText="Verify the file belongs to this title and that the stored library is valid. Existing preferences have not been intentionally replaced. "+String(describing:error)
+            alert.runModal()
+        }
     }
 
     @objc private func chooseReference() {
@@ -265,7 +362,7 @@ final class CollectionWindow: NSWindowController {
 
     func testInitialState() -> Bool {
         selection.numberOfItems == 3 && selectedGame.id == "lotus2" &&
-            choose.isEnabled && !start.isEnabled && !advance.isEnabled && !stopButton.isEnabled
+            choose.isEnabled && !start.isEnabled && !advance.isEnabled && !stopButton.isEnabled && browse.isEnabled && visualLibrary.isEnabled
     }
 }
 

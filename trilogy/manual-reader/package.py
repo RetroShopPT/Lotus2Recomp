@@ -10,12 +10,13 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
 SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
+INTERFACE = ROOT / "trilogy" / "interface"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
 
 
@@ -95,11 +96,11 @@ def main():
         metadata = {
             "CFBundleName": "Ultimate Lotus Trilogy",
             "CFBundleDisplayName": "Ultimate Lotus Trilogy - Development",
-            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.development",
+            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ie13.qualification",
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "2",
+            "CFBundleVersion": "3",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
@@ -109,6 +110,7 @@ def main():
         run("swiftc", "-swift-version", "5", "-O", "-framework", "AppKit",
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionTests.swift",
+            COLLECTION / "CollectionVisualTools.swift", *sorted(INTERFACE.glob("*.swift")),
             SOURCES / "main.swift", "-o", executable)
         run("codesign", "--force", "--sign", "-", stage)
         run("codesign", "--verify", "--deep", "--strict", stage)
