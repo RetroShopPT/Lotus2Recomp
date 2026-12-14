@@ -661,7 +661,13 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("CPU engine",p)
             let info=text(engineMessage());engineInfo=info;contents.addArrangedSubview(info);info.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
             row("Diagnostics",toggle(config.showDiagnostics,#selector(diagnosticsChanged(_:))))
-            note(hybridAvailable ? "Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet." : "Select NEO68K Classic RC1 (Experimental) to test the explicit 68000 engine on next launch. Musashi remains the compatibility option; Hybrid/AOT is not linked. RC1 is not cycle-exact, and faults require a restart.")
+            if AmigaCPUEngine.rc1Linked {
+                note("NEO68K Classic 1.0 RC1 — DEFAULT | EXPERIMENTAL")
+                note("The native ARM64 implementation of the Motorola 68000, with explicit bus execution and the Lotus OCS adapter. Qualified scripted PAL and NTSC gameplay; timing and audio can differ from Musashi.")
+                note("Musashi — COMPATIBILITY: select this engine if you encounter a problem. CPU changes take effect after quitting and reopening. No automatic mid-instruction fallback. Hybrid/AOT is a separate, unavailable backend in this distributed build.")
+            }else{
+                note(hybridAvailable ? "Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet." : "Musashi is the available compatibility engine in this build. CPU selection applies at the next launch.")
+            }
         case 1:
             row("Video standard",pop(AmigaVideoStandard.allCases.map{$0.title},AmigaVideoStandard.allCases.firstIndex(of:config.video) ?? 0,#selector(videoChanged(_:))))
             let timing=text(videoMessage());videoInfo=timing;contents.addArrangedSubview(timing);timing.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
@@ -765,6 +771,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                     note("The adaptive menu and Visual Studio use the shared language. Game-specific descriptions and legacy controls remain English; manual language is independent.")
                 }
             }
+            row("Setup Wizard",NSButton(title:"Optimize & Configure…",target:self,action:#selector(openSetupWizard)))
+            note("Choose Optimal Performance, Balanced, Authentic CRT or Enhanced CRT. Review and apply a complete host picture profile without changing the game timing.")
             row("Active CPU",NSTextField(labelWithString:activeEngine.title))
             row("Active timing",NSTextField(labelWithString:activeVideo.title))
             row("Picture preset",NSTextField(labelWithString:displayNames.indices.contains(config.displayMode) ? displayNames[config.displayMode]:"Default"))
@@ -783,7 +791,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("SAGA Enhanced R4",saga)
             note(sagaStatus())
             note("For the research route, individual settings and named profiles are saved on Apply. No experimental feature is enabled by default; the live Display and CRT controls above remain independent.")
-            note("These are optional host-side presentation effects. Interpolated frames and display refresh are not new game simulation frames. CPU timing remains under the NEO68K and Display sections.")
+            note("These are optional host-side presentation effects. Interpolated frames and display refresh are not new game simulation frames. CPU timing remains under the CPU Engine and Display sections.")
         case 7:
             row("Installed build",NSTextField(labelWithString:buildVersion))
             let b=NSButton(title:"Check for Updates…",target:self,action:#selector(openUpdates));b.isEnabled=checkUpdates != nil
@@ -928,9 +936,25 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             self.feedbackSheet=nil;self.studioInput.reset()
         }
     }
-    @objc private func resetDefaults(){config=AmigaGameConfiguration();if !hybridAvailable{config.engine = .musashi};update();render()}
+    @objc private func openSetupWizard(){
+        guard !closingStudio,let w=window,w.attachedSheet==nil else{return}
+        let original=config
+        let view=LotusSetupWizardView(frame:NSRect(x:0,y:0,width:440,height:230))
+        let alert=NSAlert();alert.messageText="Ultimate Setup Wizard"
+        alert.informativeText="Choose a profile. Review the changes before applying."
+        alert.accessoryView=view;alert.addButton(withTitle:"Apply Profile");alert.addButton(withTitle:"Cancel")
+        studioInput.reset()
+        alert.beginSheetModal(for:w){[weak self] response in
+            guard let self=self,!self.closingStudio,response == .alertFirstButtonReturn,self.config==original else{return}
+            self.config=view.selection.applying(to:original)
+            self.update();self.render()
+        }
+    }
+    @objc private func resetDefaults(){config=AmigaGameConfiguration();config.engine=config.engine.effective(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked);update();render()}
     @objc private func done(){window?.close()}
     static func selfTest(){
+        LotusSetupPreset.selfTest()
+        _=NSApplication.shared;LotusSetupWizardView.selfTest()
         if #available(macOS 12.0, *) {
             LotusMenuModel.selfTest(profile:LotusInterfaceProfile.make(hybridAvailable:true))
             do{try LotusVisualSheetModel.selfTest()}catch{preconditionFailure("Visual sheet test failed: "+String(describing:error))}
@@ -946,7 +970,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let features=testHost.dashboard(configuration:state,video:.pal,pictureNames:names,
             metrics:[.init(.performance,"Render errors",0,unit:"count")],now:1)
         var studioAction:LotusStudioAction?
-        let panel=AmigaConfigurationWindow(title:"Test",configuration:state,activeEngine:.hybrid,
+        let panel=AmigaConfigurationWindow(title:"Test",configuration:state,activeEngine:state.engine,
             hybridAvailable:true,displayNames:names,
             changed:{state=$0;updates+=1},fullscreen:{full+=1},buildVersion:"Test",themeDefaults:testDefaults,
             featureSnapshot:features,featureTicket:{testHost.actionTicket(for:$0)},
@@ -1011,7 +1035,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.sagaStatus().contains("Effective: OCS Classic / Original renderer"))
         precondition(updates==0 && state==AmigaGameConfiguration())
         precondition(updates==0 && state==AmigaGameConfiguration())
-        tab(0);choose(#selector(engineChanged(_:)),1);toggle(#selector(diagnosticsChanged(_:)),false)
+        tab(0)
+        precondition(panel.interfaceProfile.pages.first(where:{$0.id==0})?.title=="CPU Engine")
+        let cpuPicker=controls(panel.contents).compactMap{$0 as? NSPopUpButton}.first{$0.action==#selector(engineChanged(_:))}!
+        precondition(cpuPicker.indexOfSelectedItem==AmigaCPUEngine.allCases.firstIndex(of:state.engine)!)
+        if AmigaCPUEngine.rc1Linked{precondition(cpuPicker.item(at:2)?.isEnabled==true)}
+        choose(#selector(engineChanged(_:)),1);toggle(#selector(diagnosticsChanged(_:)),false)
         precondition(state.engine == .musashi && !state.showDiagnostics)
         precondition(panel.engineMessage().contains("Next launch: Musashi"))
         tab(1);choose(#selector(videoChanged(_:)),1);choose(#selector(fpsChanged(_:)),3);toggle(#selector(fpsCounterChanged(_:)),true)

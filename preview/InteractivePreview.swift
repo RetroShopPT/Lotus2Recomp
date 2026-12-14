@@ -58,10 +58,10 @@ private enum PreviewBuild {
     static let updatesAllowed=true
     static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.28 Hybrid — Qualification"
+    static let version="0.29 Hybrid — Qualification"
     static let hybridAvailable=true
     #else
-    static let version="0.28 — Test"
+    static let version="0.29 — Test"
     static let hybridAvailable=false
     #endif
 }
@@ -1586,7 +1586,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
             let defaults=UserDefaults(suiteName:PreviewBuild.preferencesSuite)!
             let automated=smoke||audioSmoke
-            var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.load(defaults)
+            var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.loadForProgressiveLaunch(defaults,rc1Available:lotus_preview_rc1_available() != 0)
             let timingFlags=["--pal","--ntsc-force","--ntsc-enhanced"].filter{args.contains($0)}
             if timingFlags.count>1{throw ConfigurationError.conflictingTiming}
             if args.contains("--ntsc-force"){config.selectVideo(.ntsc)}
