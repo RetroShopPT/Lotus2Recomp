@@ -569,6 +569,18 @@ struct DisplayD10Governor {
         return "QoS \(tier) | request \(requestedFPS)/effective \(effectiveFPS) Hz | guest \(fields) fields/s | windows \(windows) down \(down) up \(up)"
     }
 }
+// Qualification observes completed real drawable submissions. A reduced tier
+// cannot satisfy a motion-flow requirement it intentionally disables; it
+// must instead demonstrate the actual reduced rendering policy.
+enum DisplayD10SmokeGate {
+    static func motionQualified(compensatedPairs:Int,tier:DisplayD10Tier?,downgrades:Int,
+                                reducedDraws:Int,policyViolations:Int)->Bool{
+        guard policyViolations==0 else{return false}
+        if compensatedPairs>20{return true}
+        guard let tier=tier,tier != .requested,downgrades>0 else{return false}
+        return reducedDraws>20
+    }
+}
 // Diagnostic only: bounded recent samples, never a feedback path into the
 // emulated clock. Main-thread draw and worker handoff durations measured
 // independently. Missing/invalid values do not become zero samples.

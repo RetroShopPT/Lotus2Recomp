@@ -52,7 +52,7 @@ enum LotusVisualAdapter {
         var original=AmigaGameConfiguration()
         original.volume=0.73;original.classicHID=true;original.swapPorts=true
         original.selectVideo(.ntsc);original.presentationFPS=120;original.promotionEnhanced=true
-        var options=original.displayOptions;options.d9AdaptiveBloom=true;original.displayEngine=options
+        var options=original.displayOptions;options.d9AdaptiveBloom=true;options.d10RealtimeProtection=true;original.displayEngine=options
         let catalogs=try catalogs(original)
         precondition(catalogs.map{$0.options.count} == [14,4,6])
         let changes:[InterfaceVisualChoice]=[.init(kind:.shadowMask,optionID:"fine-slot"),.init(kind:.displayPreset,optionID:"monitor"),.init(kind:.scaleFilter,optionID:"lanczos2")]

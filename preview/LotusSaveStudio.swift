@@ -56,6 +56,7 @@ struct LotusSettingsBackup: Codable, Equatable {
         d.set("unrelated",forKey:"UnrelatedSecret");d.set(false,forKey:"CheckSourceUpdates")
         InterfaceTheme.classic.save(d);d.set(true,forKey:"InterfaceEngine.ControllerNavigation.v1")
         var c=AmigaGameConfiguration();c.volume=0.73;c.swapPorts=true;c.selectVideo(.enhanced)
+        var advanced=c.displayOptions;advanced.d10RealtimeProtection=true;c.displayEngine=advanced
         var p=AmigaControllerProfiles();p.models["Test device"]=AmigaControllerProfile()
         var library=InterfaceVisualLibrary()
         let catalogs=try LotusVisualAdapter.catalogs(c)

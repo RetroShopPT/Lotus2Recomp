@@ -2,7 +2,7 @@
 
 **Manual edition:** 0.27 | 14 December 2026
 
-**Platform:** macOS, Apple Silicon. Internal qualification build based on Fusion INT-05, Display D9, Save & Backup and IE12 Visual Studio.
+**Platform:** macOS, Apple Silicon. Internal qualification build based on Fusion INT-06, Display D10, Save & Backup and IE12 Visual Studio.
 
 Ultimate Lotus 2 is an experimental independent adaptation of Commodore Amiga's Lotus Turbo Challenge II and the reference game for integrating AmigaRecompKit. This is the manual for the modern application, not the original game booklet. The game and its copyrighted assets are not included.
 
@@ -65,7 +65,7 @@ Enable Controller navigation (opt-in) under Play to navigate the Studio with a c
 
 IE06 validates the whole F1 draft against the current session and configuration revision, then acknowledges the actual applied settings. Cancel or Escape discards the draft. The Dashboard includes nine host capability areas; availability describes the adapter, not physical hardware qualification.
 
-## 4. Picture and Display Engine D9
+## 4. Picture and Display Engine D10
 
 IE12 Visual Studio: open CRT Studio > Open Visual Studio… while paused. Browse the fourteen masks, four picture presets and six scaling filters; search and mark favorites. Compare A/B uses static magnified Display Engine mask swatches, not the live framebuffer; picture and scaling options do not yet have preview images. Apply sends the choice to the host and reads back the actual configuration. Cancel discards the draft, and Back closes the sheet. Apply or cancel before switching catalogs.
 
@@ -82,7 +82,7 @@ Pixel Perfect favours sharp pixels. NeoGeo Scanlines, CRT Monitor (Classic) and 
 
 Adaptive spatial quality, Separable spatial shader, Metal texture pool and NEON exact compare are experimental; start with defaults and change one option at a time. NEON exact compare requires Exact texture reuse. Phosphor glow (SDR) simulates phosphor light spread.
 
-### D7 / D8 / D9 output — restart to apply
+### D7 / D8 / D9 / D10 output — restart to apply
 - HDR / EDR (experimental): requests extended range, with SDR fallback.
 - CRT Bloom (experimental): glow intensity.
 - Bloom radius: 1 to 4 pixels.
@@ -93,6 +93,8 @@ Adaptive spatial quality, Separable spatial shader, Metal texture pool and NEON 
 Compatible external masks can be supplied via `LOTUS_D8_MASK` at launch. No file picker is available yet; invalid files fall back to the procedural mask. Reset Display Enhancements resets advanced settings; D7/D8 output changes apply after restart. Disable Smooth Motion for original motion. Synthetic D8 presentation tests passed; physical HDR and sustained 120 Hz gameplay remain unqualified.
 
 Adaptive Bloom (GPU budget): D9 can temporarily reduce full bloom to half resolution or off, then recover within the selected quality ceiling. It uses measured GPU completion durations, not physical scanout latency. This is optional and applies at next launch; use nonzero CRT Bloom. No sustained 120 Hz gameplay guarantee.
+
+Realtime Protection (guest cadence): D10 is an optional host-only setting, off by default, applied after restart. Enable it under Display > D7 / D8 / D9 / D10 OUTPUT, or set LOTUS_D10_REALTIME_PROTECTION=1 before launch. It monitors delivered guest fields, not display refresh alone. Two consecutive windows below 90% of the nominal guest field rate reduce one tier; twelve healthy windows between 97% and 110% recover one tier. Requested uses your saved settings; Efficient caps host presentation at 60 Hz and advanced filters at bicubic, uses frame blending and half-resolution bloom; Protect uses at most 60 Hz, bilinear or lighter filters, the latest field, no bloom and SDR. Quality never exceeds the saved request. The independent spatial and bloom governors yield to D10 while it is enabled. The queue policy stays separate. Pausing reanchors measurement without changing the saved preferences. Guest timing and audio format are unchanged. The Dashboard reports the effective tier and recent draw, worker and handoff p90 times; these are not physical input latency. Sustained 120 Hz, physical HDR and live degradation under stress are not guaranteed.
 
 ## 5. NEO68K and chipset
 

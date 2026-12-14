@@ -41,6 +41,17 @@ import Foundation
             precondition(g.observe(time:2,fields:60))
             precondition(g.effectiveFPS==min(fps,60))
         }
+        // Original flow gate stays strict. Reduced tiers require actual
+        // completed reduced work and zero effective-policy violations.
+        precondition(DisplayD10SmokeGate.motionQualified(compensatedPairs:21,tier:nil,downgrades:0,reducedDraws:0,policyViolations:0))
+        precondition(!DisplayD10SmokeGate.motionQualified(compensatedPairs:20,tier:nil,downgrades:0,reducedDraws:0,policyViolations:0))
+        precondition(DisplayD10SmokeGate.motionQualified(compensatedPairs:0,tier:.efficient,downgrades:1,reducedDraws:21,policyViolations:0))
+        precondition(DisplayD10SmokeGate.motionQualified(compensatedPairs:0,tier:.protect,downgrades:2,reducedDraws:21,policyViolations:0))
+        precondition(!DisplayD10SmokeGate.motionQualified(compensatedPairs:0,tier:.requested,downgrades:2,reducedDraws:200,policyViolations:0))
+        precondition(!DisplayD10SmokeGate.motionQualified(compensatedPairs:0,tier:.efficient,downgrades:0,reducedDraws:200,policyViolations:0))
+        precondition(!DisplayD10SmokeGate.motionQualified(compensatedPairs:0,tier:.efficient,downgrades:1,reducedDraws:20,policyViolations:0))
+        precondition(!DisplayD10SmokeGate.motionQualified(compensatedPairs:200,tier:.efficient,downgrades:1,reducedDraws:200,policyViolations:1))
+        print("PASS: strict flow or observed reduced-tier rendering gate; no acceptance on tier label alone")
         var timing=DisplayD10Timing()
         precondition(timing.p90==nil)
         for x in [Double.nan,.infinity,-1,11]{timing.record(x)}

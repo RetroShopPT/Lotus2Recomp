@@ -948,7 +948,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 print("REALTIME_DISPLAY timing=\(activeVideo.rawValue) target=\(target) render=\(rates.0) fields=\(rates.1) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden) motionPairs=\(presenter.compensatedPairs)")
                 let rateOK=abs(rates.1-1/activeVideo.interval)<3 && rates.0>5 && rates.0<=target+5
                 guard rateOK,fpsSamples>0,!fpsLabel.isHidden else{exit(8)}
-                if activeVideo == .enhanced && configuration.motionEnabled(for:activeVideo){guard presenter.compensatedPairs>20 else{exit(8)}}
+                if activeVideo == .enhanced && configuration.motionEnabled(for:activeVideo){
+                    let motionOK=DisplayD10SmokeGate.motionQualified(compensatedPairs:presenter.compensatedPairs,tier:presenter.d10Tier,downgrades:d10Governor.down,reducedDraws:presenter.d10ReducedDraws,policyViolations:presenter.d10PolicyViolations)
+                    print("D10_MOTION_GATE flowPairs=\(presenter.compensatedPairs) reducedDraws=\(presenter.d10ReducedDraws) violations=\(presenter.d10PolicyViolations) pass=\(motionOK)")
+                    fflush(stdout)
+                    guard motionOK else{exit(8)}
+                }
             }
             a.shutdown();exit(ok ? 0:6)
         }

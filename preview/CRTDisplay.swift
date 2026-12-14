@@ -378,6 +378,7 @@ final class Presenter {
     private var history=[Field]()
     private var flowCache:(older:UInt64,newer:UInt64,forward:MTLTexture,backward:MTLTexture)?
     private(set) var compensatedPairs=0
+    private(set) var d10ReducedDraws=0,d10PolicyViolations=0
     private(set) var neoCounters=NEOFrameCounters()
     private var neoSequence:UInt64?,neoEpoch:UInt64=0
     private var previousLease:DisplayResourceLease<MTLTexture>?
@@ -611,6 +612,17 @@ final class Presenter {
             let sequence=presentedSequence,generation=neoEpoch
             // Intermediate blend/motion submissions, not proven novel pixels.
             let synthetic=blendAllowed && phase>0 && phase<1
+            // Validate the effective encoder choices, not merely the requested tier.
+            let reduced=hostTier == .efficient || hostTier == .protect
+            let policyOK:Bool
+            switch hostTier {
+            case .efficient:
+                policyOK = !motion && filter.rawValue<=DisplayScaleFilter.bicubic.rawValue && (d7.bloom==0 || d7.halfBloom)
+            case .protect:
+                policyOK = !motion && !blendAllowed && renderPhase==1 && currentLease.resource === priorLease.resource && !wantsEDR && d7.bloom==0 && !filter.isAdvanced
+            default: policyOK=true
+            }
+
             inFlight+=1
             if d7.pacing{
                 let generation=d7Pacing.generation
@@ -636,6 +648,10 @@ final class Presenter {
                         self.quality.completed(gpuSeconds:gpu,ok:ok,generation:qualityToken)
                         self.d9Bloom.completed(gpuSeconds:gpu,ok:ok,token:bloomToken)
                         if self.d9Session.permits(sessionToken){
+                            if ok && reduced{
+                                self.d10ReducedDraws+=1
+                                if !policyOK{self.d10PolicyViolations+=1}
+                            }
                             if !ok{self.flowCache=nil}else if self.neoEpoch==generation{self.neoCounters.presented(sequence:sequence,interpolated:synthetic)}
                         }
                     }
