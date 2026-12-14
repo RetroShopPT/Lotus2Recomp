@@ -53,9 +53,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int03.display-d8.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int03.display-d9.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.27 Hybrid — D8 Qualification"
+    static let version="0.27 Hybrid — D9 Qualification"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -145,7 +145,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         func flag(_ key:String,_ fallback:Bool)->Bool {
             switch d7env[key] {case "1":return true;case "0":return false;default:return fallback}
         }
-        presenter.d7Settings=DisplayD7Settings(edrRequested:flag("LOTUS_D7_EDR",d7.d7EDR),bloom:Float(d7env["LOTUS_D7_BLOOM"] ?? "") ?? Float(d7.d7Bloom),pacing:flag("LOTUS_D7_PACING",d7.d7Pacing),motion:flag("LOTUS_D7_MOTION",d7.d7Motion),radius:Int(d7env["LOTUS_D7_RADIUS"] ?? "") ?? d7.d7Radius,halfBloom:flag("LOTUS_D8_HALF_BLOOM",d7.d8HalfBloom),reuseScratch:flag("LOTUS_D8_REUSE_SCRATCH",d7.d8ReuseScratch)).normalized
+        presenter.d7Settings=DisplayD7Settings(edrRequested:flag("LOTUS_D7_EDR",d7.d7EDR),bloom:Float(d7env["LOTUS_D7_BLOOM"] ?? "") ?? Float(d7.d7Bloom),pacing:flag("LOTUS_D7_PACING",d7.d7Pacing),motion:flag("LOTUS_D7_MOTION",d7.d7Motion),radius:Int(d7env["LOTUS_D7_RADIUS"] ?? "") ?? d7.d7Radius,halfBloom:flag("LOTUS_D8_HALF_BLOOM",d7.d8HalfBloom),reuseScratch:flag("LOTUS_D8_REUSE_SCRATCH",d7.d8ReuseScratch),adaptiveBloom:flag("LOTUS_D9_ADAPTIVE_BLOOM",d7.d9AdaptiveBloom)).normalized
         if let path=d7env["LOTUS_D8_MASK"],!path.isEmpty{
             do{presenter.d8Mask=try DisplayD8MaskFile.load(url:URL(fileURLWithPath:path))}
             catch{print("D8_MASK_FALLBACK: invalid/unreadable file; procedural mask retained")}
@@ -374,7 +374,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             "display":[.rate("Render draws/s",sample?.0,unit:"FPS",sampledAt:stamp,now:now),
                        .rate("Guest fields/s",sample?.1,unit:"Hz",sampledAt:stamp,now:now),
                        .init("Host render request",game.map { String($0.preferredFramesPerSecond)+" FPS" },.snapshot),
-                       .init("Render errors",String(renderErrors),.snapshot)],
+                       .init("Render errors",String(renderErrors),.snapshot),
+                       .init("Drawable pacing (recent window)",presenter.d7Settings.pacing ? presenter.d7PacingSummary:nil,.snapshot),
+                       .init("Adaptive bloom",presenter.d7Settings.adaptiveBloom ? presenter.d9BloomSummary:nil,.snapshot)],
             "controller":[.init("Active host backend",classicMode ? (hidAvailable ? "Classic USB HID":"Classic USB HID unavailable") : "GameController",.snapshot)],
             "audio":[.init("Host audio output",hostAudio,.snapshot),
                      .init("Queued PCM frames",audio.map{String($0.budget.pending)},.snapshot)],
@@ -772,6 +774,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 guard recentFPS.count>=3 else{exit(8)}
                 let rates=(recentFPS.map{$0.0}.reduce(0,+)/Double(recentFPS.count),recentFPS.map{$0.1}.reduce(0,+)/Double(recentFPS.count))
                 let target=Double(game.preferredFramesPerSecond)
+                print("D9_RUNTIME \(presenter.d7PacingSummary) | \(presenter.d9BloomSummary) | \(presenter.d8ScratchSummary)")
                 print("REALTIME_DISPLAY timing=\(activeVideo.rawValue) target=\(target) render=\(rates.0) fields=\(rates.1) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden) motionPairs=\(presenter.compensatedPairs)")
                 let rateOK=abs(rates.1-1/activeVideo.interval)<3 && rates.0>5 && rates.0<=target+5
                 guard rateOK,fpsSamples>0,!fpsLabel.isHidden else{exit(8)}
@@ -900,12 +903,19 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if args.contains("--show-fps")||args.contains("--fps-trace")||displaySmoke{config.showFPS=true}
             // Explicit optional display qualification flags. Automated
             // smoke tests use isolated settings, not the user preferences.
-            if args.contains("--display-integer") || args.contains("--display-reuse") || args.contains("--display-low-latency") || args.contains("--display-telemetry") || args.contains("--display-adaptive") {
+            let displayFilter=args.first(where:{$0.hasPrefix("--display-filter=")})
+            if args.contains("--display-integer") || args.contains("--display-reuse") || args.contains("--display-low-latency") || args.contains("--display-telemetry") || args.contains("--display-adaptive") || args.contains("--display-adaptive-quality") || displayFilter != nil {
                 var options=config.displayOptions
                 if args.contains("--display-integer"){options.integerScaling=true}
                 if args.contains("--display-reuse"){options.exactTextureReuse=true}
                 if args.contains("--display-low-latency"){options.queueDepth=1;options.adaptiveQueue=false}
                 if args.contains("--display-adaptive"){options.adaptiveQueue=true}
+                if args.contains("--display-adaptive-quality"){options.adaptiveQuality=true}
+                if let filter=displayFilter{
+                    let value=String(filter.dropFirst("--display-filter=".count))
+                    if let choice=["legacy":DisplayScaleFilter.legacy,"nearest":.nearest,"bilinear":.bilinear,"bicubic":.bicubic,"lanczos2":.lanczos2,"lanczos3":.lanczos3][value]{options.scaleFilter=choice}
+                    else{throw ConfigurationError.invalidFPS}
+                }
                 if args.contains("--display-telemetry"){options.telemetry=true;config.showFPS=true}
                 config.displayEngine=options
             }

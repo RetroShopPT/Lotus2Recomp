@@ -94,3 +94,50 @@ the same integration line, independently pinned and qualified. User-owned
 MiSTer mask path remains explicit (no persistent file picker or bundled
 assets); iPadOS, sustained adaptive quality/pacing, real 1P/2P, physical
 HID/audio and final single-app release gates remain pending.
+
+## INT-03 + Display D9 — adaptive bloom and session boundary (14 December 2026)
+
+Based on INT-03 + D8 ff95c4ec7484f10896489046c70503e5941667ba,
+Lotus D9 95a0d2beb2c9f725218c9c89b25588cec4c100f6, reusable kit D9
+0bea664eb3898fa202258866ec438ffe6585de91. Independent qualification
+branch; no changes to the ongoing INT-04, main, distributed release or
+Sparkle feed. Studio adds a persistent launch-only adaptive bloom
+toggle, off by default, preserving D7/D8 preferences and CRT profiles.
+See DISPLAY-ENGINE-D9.md for generation-safe session contract and
+GPU-budget policy. The host must still wire the contract into the
+Trilogy adapter coordinator; no actual multigame transition tested.
+
+Native M1 Pro: display-engine-check, display-d9-check and the full
+preview-hybrid-check passed, including 51 final reset callbacks,
+native IE04 overlay, OCS black reset/new generation, input, audio,
+HID, NEON and previous Metal regressions. Reusable kit D7/D8/D9
+and RTG suite passed. Final diagnostic-only wording change distinguishes
+zero presentation timestamps from confirmed dropped frames; D7/D9
+tests rerun on the standalone source. No physics or guest timing change.
+
+Realtime tests on private reference ADF, existing Hybrid/AOT and
+muted host audio. Heavy profile: enhanced timing, requested 120 Hz,
+Lanczos3, EDR, full bloom 0.45, adaptive bloom and spatial/queue policies,
+smooth motion and reuse. Reached frame 3122, valid 2002, input flags 31,
+6614 completed draws, render/core PCM errors 0, rejected 0. D9 governor
+recorded 53 windows, two downgrades to off, no recovery/scratch failure;
+last GPU p90 4.71 ms, scratch 6603 hits/12 allocations/0 refused.
+Final recent render rate 69.86/s, guest fields 34.54/s; 2388 zero
+presentation timestamps, zero valid intervals; no physical p95 available.
+Exit 8: realtime field-rate criterion NOT met.
+
+Light diagnostic (different duration and settings, not controlled A/B):
+enhanced, 120 Hz requested, nearest, no motion/EDR/bloom/adaptive.
+Reached frame 1120, 2428 completed draws, errors/core drops/rejected 0;
+recent render 106.27/s, fields 49.36/s. Presentation p50 8.33 ms,
+p95 16.67 ms, 89 late gaps / 684 measured intervals, zero missing
+timestamps. Exit 0: existing realtime display/audio test passed,
+but sustained 120 Hz scanout is NOT qualified. GPU budget control alone
+is insufficient to guarantee guest scheduling. Do not equate the zero
+timestamps in the heavy run with measured dropped frames.
+
+Next: instrument main-thread draw/submission and guest/audio scheduling,
+repeat controlled same-length workload pairs, coordinate the separate
+spatial and bloom governors and consider explicit low-cost motion/fallback
+policy; preserve guest timing and input/audio. Then qualify actual 1P/2P,
+physical EDR and multigame lifecycle. No new release.
