@@ -141,3 +141,43 @@ repeat controlled same-length workload pairs, coordinate the separate
 spatial and bloom governors and consider explicit low-cost motion/fallback
 policy; preserve guest timing and input/audio. Then qualify actual 1P/2P,
 physical EDR and multigame lifecycle. No new release.
+
+## INT-03 + Display D10 — coordinated realtime protection (14 December 2026)
+
+Based on INT-03 + D9 fd64142682edcf09a051c51e9cd3107541ca7931,
+Lotus D10 d0c6bd57ad75f257b27bfb1d34318d8d0534f341 and reusable kit D10
+9e5f5df8eb0f6fa5339c3ec78ce016c94d83df07. This isolated reference
+branch is intentionally not INT-05 or the newer Interface qualification
+branches. Reconciled host settings and capture hook, preserving IE04,
+D7/D8/D9 controls and profiles. New launch-only Realtime Protection
+option defaults off; its governor coordinates host presentation effects
+and requested refresh without changing guest timing. See
+DISPLAY-ENGINE-D10.md for tier policies. No installed version or feed change.
+
+M1 Pro native: D10 policy suite, display-engine-check (including 49,248
+NEON cases and preference migration/isolation), preview-hybrid-check
+(Studio with 52 final reset callbacks, Quick Settings, update policy,
+Metal, audio offline and HID) and reusable kit D7/D8/D9/D10 plus RTG
+Metal regressions PASS. Offscreen tests retain original quality.
+Existing Musashi/AOT profile and Sparkle 2.10.1 used.
+
+Private realtime race, same requested settings and sequence as previous
+D9 heavy test: enhanced, Lanczos3, EDR, full bloom 0.45, motion, adaptive
+queue/spatial/bloom flags, reuse, requested 120 Hz and D10 protection.
+Exit 0. Frame 3122, valid 2002, input flags 31, 7109 completed draws,
+render/core PCM errors/rejections 0, PCM 2992307, native 48279153 /
+fetched 48279917. Recent draw rate 114.26/s, fields 48.71/s; governor
+last field sample 49.72/s, 62 windows, zero tier changes, requested
+and effective 120 Hz throughout. Main draw p90 5.16 ms, worker p90
+3.14 ms, handoff p90 0.04 ms (120 recent samples each). Recent valid
+presentation p50/p95 8.33/8.33 ms, 35 late gaps, 937 zero timestamps,
+1670 measured intervals. Zero timestamps are unavailable evidence,
+not measured drops. Scratch 7109 hits, 2 allocations, 0 refused.
+Motion pairs 488. Prior D9 heavy run had 69.86 draws/s and 34.54
+fields/s with exit 8. Different runs, not a simultaneous controlled
+benchmark; do not attribute the entire improvement to D10.
+The governor did not need to exercise live degradation in this race;
+degradation/recovery is covered by policy tests, not yet live stress
+qualification. Physical sustained 120 Hz, HDR, manual 1P/2P, Trilogy
+transition, iPadOS and integration into the latest INT-05 remain open.
+Do not promote this isolated candidate to a separate release.

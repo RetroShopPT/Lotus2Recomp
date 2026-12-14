@@ -513,3 +513,77 @@ struct DisplayD9SessionGate {
     }
     func permits(_ token:UInt64)->Bool{accepting && token==generation}
 }
+
+// D10 host-only realtime protection. Use observed guest field delivery,
+// never change guest clocks or schedule CPU/audio from a display callback.
+enum DisplayD10Tier:Int,Equatable {case requested=0,efficient=1,protect=2
+    func hostFPS(_ requested:Int)->Int{self == .requested ? requested:min(requested,60)}
+    var allowCompensation:Bool{self == .requested}
+    var allowBlend:Bool{self != .protect}
+    var allowEDR:Bool{self != .protect}
+}
+struct DisplayD10Governor {
+    private(set) var tier:DisplayD10Tier = .requested
+    private(set) var enabled=false,requestedFPS=60
+    private(set) var nominalFields=50.0
+    private(set) var down=0,up=0,windows=0
+    private(set) var lastFields:Double?
+    private var anchor:(time:Double,fields:UInt64)?
+    private var hot=0,quiet=0
+    mutating func configure(enabled:Bool,requestedFPS:Int,nominalFields:Double){
+        let fps=(1...1000).contains(requestedFPS) ? requestedFPS:60
+        let nominal=nominalFields.isFinite && nominalFields>0 && nominalFields<=1000 ? nominalFields:50
+        guard self.enabled != enabled || self.requestedFPS != fps || self.nominalFields != nominal else{return}
+        self.enabled=enabled;self.requestedFPS=fps;self.nominalFields=nominal
+        tier = .requested;down=0;up=0;windows=0;lastFields=nil;reanchor()
+    }
+    mutating func reanchor(){anchor=nil;hot=0;quiet=0;lastFields=nil}
+    var effectiveFPS:Int{tier.hostFPS(requestedFPS)}
+    @discardableResult mutating func observe(time:Double,fields:UInt64)->Bool{
+        guard enabled,time.isFinite,time>=0 else{return false}
+        guard let a=anchor else{anchor=(time,fields);return false}
+        guard time>=a.time,fields>=a.fields,time-a.time<=5 else{reanchor();anchor=(time,fields);return false}
+        let elapsed=time-a.time
+        guard elapsed>=1 else{return false}
+        anchor=(time,fields)
+        let rate=Double(fields-a.fields)/elapsed
+        lastFields=rate;windows+=1
+        // Two slow one-second windows; recover only after twelve healthy
+        // windows. No adaptation based on render FPS or missing timestamps.
+        if rate<nominalFields*0.90{
+            hot=min(2,hot+1);quiet=0
+            if hot==2,let next=DisplayD10Tier(rawValue:tier.rawValue+1){
+                tier=next;down+=1;hot=0;quiet=0;return true
+            }
+        }else if rate>=nominalFields*0.97 && rate<=nominalFields*1.10{
+            quiet=min(12,quiet+1);hot=0
+            if quiet==12,let next=DisplayD10Tier(rawValue:tier.rawValue-1){
+                tier=next;up+=1;hot=0;quiet=0;return true
+            }
+        }else{hot=0;quiet=0}
+        return false
+    }
+    var summary:String{
+        guard enabled else{return "Realtime protection inactive"}
+        let fields=lastFields.map{String(format:"%.2f",$0)} ?? "--"
+        return "QoS \(tier) | request \(requestedFPS)/effective \(effectiveFPS) Hz | guest \(fields) fields/s | windows \(windows) down \(down) up \(up)"
+    }
+}
+// Diagnostic only: bounded recent samples, never a feedback path into the
+// emulated clock. Main-thread draw and worker handoff durations measured
+// independently. Missing/invalid values do not become zero samples.
+struct DisplayD10Timing {
+    private var values=[Double]()
+    mutating func record(_ seconds:Double){
+        guard seconds.isFinite,seconds>=0,seconds<=10 else{return}
+        values.append(seconds)
+        if values.count>120{values.removeFirst()}
+    }
+    mutating func reset(){values.removeAll(keepingCapacity:true)}
+    var count:Int{values.count}
+    var p90:Double?{
+        guard !values.isEmpty else{return nil}
+        let a=values.sorted();return a[(a.count*9+9)/10-1]*1000
+    }
+    var summary:String{p90.map{String(format:"%.2f ms (n=%d)",$0,count)} ?? "--"}
+}
