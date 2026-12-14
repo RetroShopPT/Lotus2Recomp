@@ -21,3 +21,7 @@ Trace SHA-256: a00d9e8ea4ac8c9ec322cf243cb64c10b328630bc1cb506e93730b4b5a817926 
 ## Remaining
 
 Wire an application host to the worker or a future reentrant backend; qualify complete session teardown and stale-event gating at actual GPU/audio and input boundaries. Compare one-field outputs and independent reference checkpoints, including 1P/2P. Keep the existing app stable. Create Lotus I reference adapter next. See [manual](MANUAL-PT-PT.md).
+
+## Embedded manual — edition 0.1.1
+
+The documentation policy is English-only on GitHub. All six complete translations are private build inputs; no localized text or bundles are committed. Swift/AppKit reader and packaging self-tests passed on Apple M1 Pro (arm64): seven bundled editions, eight chapters each, rendering, search, persisted manual language, missing/invalid/unsupported locale fallback, unchanged technical examples, and strict deep ad-hoc signature verification. The local development app is a manual-only shell, not a playable release. The diagnostic worker and its previous results are unchanged. Independent linguistic review and manual visual checks are pending. See [embedded manual build and integration](manual-reader/README.md).

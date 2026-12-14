@@ -1,0 +1,5 @@
+
+# Private manual resources (never commit translations or application packages)
+localizations/
+Manuals/
+manual-reader/localizations/
