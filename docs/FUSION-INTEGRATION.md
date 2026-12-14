@@ -171,3 +171,11 @@ See [IE08 integration and validation](INTERFACE-IE08.md). Exact action routes, S
 See [PAULA-HD-RC2.md](PAULA-HD-RC2.md) for the opt-in Fusion INT-05
 integration, pinned reusable kit graph, PAL/NTSC live muted tests and
 remaining physical listening and release gates.
+
+## Paula HD 1.0 RC3 — IE08 Audio Studio candidate
+
+See [PAULA-HD-RC3.md](PAULA-HD-RC3.md) for the reconciled INT-04/IE08
+private build, native EQ, actual PCM spectrum, bounded private capture,
+verified native FLAC export and muted PAL/NTSC Digital HD and HRTF
+regression results. The separate production build and update policy
+remain unchanged.

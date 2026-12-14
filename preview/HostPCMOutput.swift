@@ -33,12 +33,14 @@ final class HostPCMOutput {
     private let format:AVAudioFormat
     #if PAULA_HD_RC2
     private var spatialGraph:PaulaLiveSpatialGraph?
+    private var studioEQ:AVAudioUnitEQ?
     private var routeObserver:NSObjectProtocol?
     private var routeInvalidated=false
     #endif
     var rendererName:String {
         #if PAULA_HD_RC2
         if let g=spatialGraph{return g.rendererName}
+        if studioEQ != nil{return "Digital HD / EQ"}
         #endif
         return "Original stereo"
     }
@@ -49,11 +51,18 @@ final class HostPCMOutput {
         return false
         #endif
     }
+    var digitalActive:Bool {
+        #if PAULA_HD_RC2
+        return studioEQ != nil
+        #else
+        return false
+        #endif
+    }
     private(set) var budget=PCMQueueBudget()
     private(set) var paused=false,started=false
     var running:Bool {
         #if PAULA_HD_RC2
-        if spatialActive && routeInvalidated{return false}
+        if (spatialActive || digitalActive) && routeInvalidated{return false}
         #endif
         return engine.isRunning
     }
@@ -65,7 +74,7 @@ final class HostPCMOutput {
         #endif
         player.volume=gain
     }
-    init(muted:Bool=false,ntsc:Bool=false,spatial:Bool=false) throws {
+    init(muted:Bool=false,ntsc:Bool=false,spatial:Bool=false,eqGains:[Float]?=nil) throws {
         // NTSC submits shorter (~800 sample) buffers. Keep additional
         // host-side scheduling headroom without changing emulated audio.
         prefillFrames=ntsc ? 2880:Self.prefill
@@ -73,22 +82,30 @@ final class HostPCMOutput {
         guard let f=AVAudioFormat(standardFormatWithSampleRate:Self.sampleRate,channels:2) else {throw PCMOutputError.format}
         format=f
         #if PAULA_HD_RC2
+        guard !(spatial && eqGains != nil) else{throw PCMOutputError.format}
         if spatial {
             spatialGraph=try PaulaLiveSpatialGraph(engine:engine)
             engine.mainMixerNode.outputVolume=muted ? 0:0.35
         } else {
-            engine.attach(player);engine.connect(player,to:engine.mainMixerNode,format:f)
+            engine.attach(player)
+            if let gains=eqGains {
+                guard gains.count==3 else{throw PCMOutputError.format}
+                let unit=AVAudioUnitEQ(numberOfBands:3)
+                try PaulaStudioEQ(bass:gains[0],middle:gains[1],treble:gains[2]).apply(to:unit)
+                engine.attach(unit);engine.connect(player,to:unit,format:f)
+                engine.connect(unit,to:engine.mainMixerNode,format:f);studioEQ=unit
+            } else {engine.connect(player,to:engine.mainMixerNode,format:f)}
             player.volume=muted ? 0:0.35
         }
         #else
-        guard !spatial else{throw PCMOutputError.format}
+        guard !spatial,eqGains==nil else{throw PCMOutputError.format}
         engine.attach(player);engine.connect(player,to:engine.mainMixerNode,format:f)
         player.volume=muted ? 0:0.35
         #endif
         engine.prepare()
         try engine.start()
         #if PAULA_HD_RC2
-        if spatialActive {
+        if spatialActive || digitalActive {
             routeObserver=NotificationCenter.default.addObserver(forName:.AVAudioEngineConfigurationChange,object:engine,queue:.main){[weak self] _ in
                 self?.routeInvalidated=true
             }
