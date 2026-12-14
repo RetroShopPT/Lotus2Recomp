@@ -175,3 +175,9 @@ Native M1 Pro qualification: preview-hybrid-check passed before and after the fi
 Four accelerated private race smokes of the actual linked Hybrid executable compared both Original backends with qualification/ark-consumer/check-preview.py. In PAL: 3128 fields, 2008 valid, 391 presentations, 2998058 stereo PCM frames, 2283572 nonzero frames, zero errors/drops, 48369142 native dispatches / 48369906 fetched; both paths PCM FNV-1a 64-bit hash 1d55728b099dbb93. In NTSC Force: 3600 fields, 2266 valid, 450 presentations, 2877389 PCM frames, 2228220 nonzero frames, zero errors/drops, 46248738 native / 46249614 fetched; both paths hash 9de910c35001987b. Shared drain and detach verified in both runs. These are hash/counter matches for the tested sequences, not exhaustive bitwise state proof, a measured speedup, stable 120 Hz, physical sound quality or manual 1P/2P qualification. Final dashboard-only revision rebuilt and passed native and packaged reader checks; the parity runs preceded that label/metric change.
 
 Next: qualify the current kit CPU and Controller Dev 7, advanced Paula HD 0.9 route and processing in this same application, consolidate Demoscene UI, save-state/trainer adapters and single updater identity. Low disk headroom (approximately 1.8 GiB at packaging) limits additional concurrent builds. Preserve private recovery copies and do not touch other active worktrees.
+
+## Paula HD 1.0 RC2 — live spatial candidate
+
+See [PAULA-HD-RC2.md](PAULA-HD-RC2.md) for the opt-in Fusion INT-05
+integration, pinned reusable kit graph, PAL/NTSC live muted tests and
+remaining physical listening and release gates.
