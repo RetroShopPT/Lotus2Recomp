@@ -3,14 +3,26 @@ import Foundation
 // Original, game-independent preference model. Adapters apply runtime-safe
 // settings immediately and choose the CPU engine before opening the game.
 enum AmigaCPUEngine: String, Codable, CaseIterable {
-    case hybrid, musashi
+    case hybrid, musashi, rc1
     var title: String {
         switch self {
         case .hybrid: return "AmigaRecompKit (Hybrid)"
         case .musashi: return "Musashi (Compatibility)"
+        case .rc1: return "NEO68K Classic 1.0 RC1 (Experimental)"
         }
     }
-    static func resolve(_ arguments: [String], preferred: Self, hybridAvailable: Bool, automated: Bool) throws -> Self {
+    static var rc1Linked:Bool {
+        #if LOTUS_NEO68K_RC1_UI
+        return true
+        #else
+        return false
+        #endif
+    }
+    func available(hybrid:Bool,rc1:Bool)->Bool {
+        switch self{case .hybrid:return hybrid;case .musashi:return true;case .rc1:return rc1}
+    }
+    func effective(hybrid:Bool,rc1:Bool)->Self{available(hybrid:hybrid,rc1:rc1) ? self:.musashi}
+    static func resolve(_ arguments: [String], preferred: Self, hybridAvailable: Bool, automated: Bool,rc1Available:Bool=false) throws -> Self {
         let options=arguments.filter { $0.hasPrefix("--cpu-") }
         guard options.count<=1 else {throw ConfigurationError.conflictingEngines}
         let result:Self
@@ -18,7 +30,7 @@ enum AmigaCPUEngine: String, Codable, CaseIterable {
             guard let e=Self(rawValue:String(arg.dropFirst(6))) else {throw ConfigurationError.unknownEngine}
             result=e
         } else {result=automated ? (hybridAvailable ? .hybrid:.musashi):preferred}
-        if result == .hybrid && !hybridAvailable {
+        if !result.available(hybrid:hybridAvailable,rc1:rc1Available) {
             if !options.isEmpty {throw ConfigurationError.unavailableEngine}
             return .musashi
         }
@@ -152,7 +164,10 @@ struct AmigaGameConfiguration: Codable, Equatable {
         let explicit=try AmigaCPUEngine.resolve(["--cpu-musashi"],preferred:.hybrid,hybridAvailable:true,automated:true)
         let legacy=try AmigaCPUEngine.resolve([],preferred:.hybrid,hybridAvailable:false,automated:false)
         precondition(preferred == .musashi && testDefault == .hybrid && explicit == .musashi && legacy == .musashi)
-        for args in [["--cpu-hybrid","--cpu-musashi"],["--cpu-native"],["--cpu-hybrid"]] {
+        let rc=try AmigaCPUEngine.resolve(["--cpu-rc1"],preferred:.musashi,hybridAvailable:false,automated:true,rc1Available:true)
+        let saved=try AmigaCPUEngine.resolve([],preferred:.rc1,hybridAvailable:false,automated:false,rc1Available:true)
+        precondition(rc == .rc1 && saved == .rc1 && AmigaCPUEngine.rc1.effective(hybrid:false,rc1:false) == .musashi)
+        for args in [["--cpu-hybrid","--cpu-musashi"],["--cpu-native"],["--cpu-hybrid"],["--cpu-rc1"]] {
             do {
                 _=try AmigaCPUEngine.resolve(args,preferred:.hybrid,hybridAvailable:false,automated:false)
                 preconditionFailure("invalid engine accepted")

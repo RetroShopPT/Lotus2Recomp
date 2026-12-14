@@ -272,7 +272,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         updateReadouts()
     }
     private func updateReadouts(){
-        let restart=(hybridAvailable ? config.engine:.musashi) != activeEngine || config.video != activeVideo
+        let restart=(config.engine.effective(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked)) != activeEngine || config.video != activeVideo
         footerStatus.stringValue=restart ? "RESTART TO APPLY CPU / TIMING" : "LIVE SETTINGS • HOST UI"
         for (slider,label) in sliderReadouts{label.stringValue=String(format:"%.0f%%",slider.doubleValue*100)}
     }
@@ -572,7 +572,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     private func update(){config.normalize();changed(config);engineInfo?.stringValue=engineMessage();videoInfo?.stringValue=videoMessage();updateReadouts()}
     private func engineMessage()->String {
-        let next=hybridAvailable ? config.engine:.musashi
+        let next=config.engine.effective(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked)
         return "Active: "+activeEngine.title+(next == activeEngine ? "\nCPU selection is applied at launch.":"\nNext launch: "+next.title+". Quit and reopen the game to apply.")
     }
     private func videoMessage()->String {
@@ -586,7 +586,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         var readings=dashboardSnapshot
         func append(_ id:String,_ reading:InterfaceReading){readings[id,default:[]].append(reading)}
         append("cpu",.init("Active backend",activeEngine.title,.snapshot))
-        append("cpu",.init("Next launch",(hybridAvailable ? config.engine:.musashi).title,.setting))
+        append("cpu",.init("Next launch",(config.engine.effective(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked)).title,.setting))
         append("display",.init("Picture preset",displayNames.indices.contains(config.displayMode) ? displayNames[config.displayMode]:nil,.setting))
         append("display",.init("ProMotion Enhanced",config.promotionEnabled ? "On":"Off",.setting))
         append("audio",.init("Master volume",config.muted ? "Muted":String(format:"%.0f%%",config.volume*100),.setting))
@@ -653,12 +653,15 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         for v in contents.arrangedSubviews {contents.removeArrangedSubview(v);v.removeFromSuperview()}
         switch page {
         case 0:
-            let p=pop(AmigaCPUEngine.allCases.map{$0.title},config.engine == .hybrid && hybridAvailable ? 0:1,#selector(engineChanged(_:)))
-            p.item(at:0)?.isEnabled=hybridAvailable;p.autoenablesItems=false
+            let engines=AmigaCPUEngine.allCases
+            let selected=config.engine.effective(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked)
+            let p=pop(engines.map{$0.title},engines.firstIndex(of:selected) ?? 1,#selector(engineChanged(_:)))
+            p.autoenablesItems=false
+            for (i,e) in engines.enumerated(){p.item(at:i)?.isEnabled=e.available(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked)}
             row("CPU engine",p)
             let info=text(engineMessage());engineInfo=info;contents.addArrangedSubview(info);info.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
             row("Diagnostics",toggle(config.showDiagnostics,#selector(diagnosticsChanged(_:))))
-            note("Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet. Settings are saved for this title.")
+            note(hybridAvailable ? "Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet." : "Select NEO68K Classic RC1 (Experimental) to test the explicit 68000 engine on next launch. Musashi remains the compatibility option; Hybrid/AOT is not linked. RC1 is not cycle-exact, and faults require a restart.")
         case 1:
             row("Video standard",pop(AmigaVideoStandard.allCases.map{$0.title},AmigaVideoStandard.allCases.firstIndex(of:config.video) ?? 0,#selector(videoChanged(_:))))
             let timing=text(videoMessage());videoInfo=timing;contents.addArrangedSubview(timing);timing.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
@@ -795,7 +798,13 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         }
         refreshChrome();refreshStudioFocus();window?.recalculateKeyViewLoop()
     }
-    @objc private func engineChanged(_ s:NSPopUpButton){config.engine=s.indexOfSelectedItem==0 ? .hybrid:.musashi;update()}
+    @objc private func engineChanged(_ s:NSPopUpButton){
+        let engines=AmigaCPUEngine.allCases
+        guard engines.indices.contains(s.indexOfSelectedItem) else{return}
+        let engine=engines[s.indexOfSelectedItem]
+        guard engine.available(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked) else{return}
+        config.engine=engine;update()
+    }
     @objc private func diagnosticsChanged(_ s:NSButton){config.showDiagnostics=s.state == .on;update()}
     @objc private func videoChanged(_ s:NSPopUpButton){config.selectVideo(AmigaVideoStandard.allCases[s.indexOfSelectedItem]);update();render()}
     @objc private func fpsChanged(_ s:NSPopUpButton){config.presentationFPS=AmigaGameConfiguration.frameRates[s.indexOfSelectedItem];update()}

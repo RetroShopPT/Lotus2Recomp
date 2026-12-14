@@ -40,7 +40,7 @@ struct LotusManualCatalogue {
     static func load(root:URL)throws->Self{
         let manifest=try JSONDecoder().decode(Manifest.self,from:bounded(root.appendingPathComponent("manifest.json"),limit:32_768))
         let codes=manifest.languages.map(\.code)
-        guard manifest.schema==1,manifest.edition=="0.27",
+        guard manifest.schema==1,manifest.edition=="0.28",
               codes==["en"] || codes==supported,
               manifest.languages.first?.sourceSHA256==manifest.englishSHA256 else{throw LotusManualError.invalid}
         for e in manifest.languages {

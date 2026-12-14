@@ -23,7 +23,7 @@ enum LotusInterfaceProfile {
         let audioDetail = "Original Paula PCM and host audio output. Paula HD 0.9 shared bridge remains a separate qualification path."
         #endif
         let modules: [InterfaceModule] = [
-            .init("cpu", "NEO68K", hybridAvailable ? "68K → ARM64 hybrid with Musashi fallback. Turbo and 68010 research are not integrated in this candidate." : "Musashi compatibility backend. Native hybrid is unavailable in this build.", hybridAvailable ? .experimental : .compatibility),
+            .init("cpu", "NEO68K", hybridAvailable ? "68K → ARM64 hybrid with Musashi fallback. Turbo and 68010 research are not integrated in this candidate." : "Musashi compatibility; NEO68K Classic 1.0 RC1 is an experimental explicit-bus backend when linked. Private Hybrid/AOT is separate.", hybridAvailable ? .experimental : .compatibility),
             .init("controller", "Controller Engine", "GameController, USB HID, assign, AutoFire and explicit paused GamerPro diagnostics. Rumble requires physical validation.", .experimental),
             .init("display", "Display Engine", "Metal, Display Engine D12, optional EDR, coordinated realtime protection, adaptive bloom and spatial quality, bounded scratch reuse and session boundaries, CRT profiles, 14 mask modes, optional texture pool/NEON comparison, ProMotion presentation and Smooth Motion. No claim of additional game simulation FPS.", .candidate),
             .init("audio", "Audio Engine", audioDetail, .candidate),

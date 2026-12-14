@@ -58,10 +58,10 @@ private enum PreviewBuild {
     static let updatesAllowed=true
     static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.27 Hybrid — Qualification"
+    static let version="0.28 Hybrid — Qualification"
     static let hybridAvailable=true
     #else
-    static let version="0.27 — Test"
+    static let version="0.28 — Test"
     static let hybridAvailable=false
     #endif
 }
@@ -79,6 +79,7 @@ struct FramePacket {
     var epoch:UInt64=0
     var inputFlags:UInt32=0
     var nativeCount:UInt64=0
+    var rc1Retired:UInt64=0
     var fetchedCount:UInt64=0
     var error:String?
 }
@@ -100,6 +101,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var studioVisualScope:UUID?
     private var manualViewer:LotusManualWindow?
     private var quickOverlay:InterfaceQuickOverlay?
+    private let pauseOverlay=InterfacePauseOverlay(frame:.zero)
+    private var pauseState=InterfacePauseState()
+    // One guest per process in the current compatibility host.
+    private let pauseGeneration:UInt64=1
     private var quickSession:InterfaceOverlaySession?
     private var interfaceHost=LotusInterfaceSession()
     private var quickHostOverlay:LotusInterfaceSession.Overlay?
@@ -245,6 +250,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         root.addSubview(fps,positioned:.above,relativeTo:game)
         NSLayoutConstraint.activate([fps.topAnchor.constraint(equalTo:game.topAnchor,constant:12),fps.trailingAnchor.constraint(equalTo:game.trailingAnchor,constant:-12)])
         fpsLabel=fps
+        pauseOverlay.translatesAutoresizingMaskIntoConstraints=false
+        root.addSubview(pauseOverlay,positioned:.above,relativeTo:fps)
+        NSLayoutConstraint.activate([
+            pauseOverlay.leadingAnchor.constraint(equalTo:game.leadingAnchor),
+            pauseOverlay.trailingAnchor.constraint(equalTo:game.trailingAnchor),
+            pauseOverlay.topAnchor.constraint(equalTo:game.topAnchor),
+            pauseOverlay.bottomAnchor.constraint(equalTo:game.bottomAnchor)])
         installMenu()
         window.contentView=root
         if !smoke && !audioSmoke && PreviewBuild.updatesAllowed{
@@ -912,7 +924,16 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if resume && paused{togglePause()}
         if !closing{window.makeFirstResponder(game)}
     }
-    @objc private func pauseButton(){if ready && manualViewer==nil && configurationPanel==nil && quickOverlay==nil {togglePause()}}
+    private func refreshPauseOverlay(){
+        pauseOverlay.update(pauseState,language:LotusInterfacePreferences.language(defaults),gameTitle:"Ultimate Lotus 2")
+    }
+    @objc private func pauseButton(){
+        guard ready,!closing,status.fault==0,manualViewer==nil,configurationPanel==nil,
+              quickOverlay==nil,mappingPanel==nil,window.attachedSheet==nil else{return}
+        if paused && !pauseState.mayResume(generation:pauseGeneration,inFlight:busy){return}
+        togglePause()
+        window.makeFirstResponder(game)
+    }
     @objc private func toggleFullScreen(){
         guard manualViewer==nil else{return}
         closeQuickSettings();configurationPanel?.close()
@@ -981,6 +1002,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             precondition(lotus_preview_set_ntsc(video == .ntsc ? 1:0) != 0)
             precondition(Double(lotus_preview_cpu_hz())==video.cpuHz && Double(lotus_preview_frame_cycles())==video.frameCycles)
             if legacyAudio{precondition(lotus_preview_audio_select_legacy() != 0)}
+            if engine == .rc1{precondition(lotus_preview_select_rc1() != 0)}
+
             let code=path.withCString{lotus_preview_open($0)}
             let pcmEnabled=code==0 ? lotus_preview_audio_enable() != 0:false
             let backend=lotus_preview_audio_backend()==1 ? "ARK Original":"Original"
@@ -1100,7 +1123,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         mappingPanel=panel;panel.window?.center();panel.showWindow(nil);panel.window?.makeKeyAndOrderFront(nil)
     }
     private func togglePause() {
-        paused.toggle();epoch &+= 1;game.pressed.removeAll();resetControllerRuntime()
+        // Escape while settling is consumed, not queued for a later resume.
+        if paused && (busy || status.fault != 0){return}
+        paused.toggle();epoch &+= 1;game.pressed.removeAll();resetControllerRuntime();studioReturnGate.begin()
+        if paused{pauseState.request(generation:pauseGeneration,inFlight:busy)}
+        else{pauseState.clear()}
+        refreshPauseOverlay()
         presenter.resetMotion();fpsMeter.reset();neoMeter.reset();neoRasterSample=nil;recentFPS.removeAll()
         d10Governor.reanchor();d10DrawTiming.reset();d10WorkerTiming.reset();d10HandoffTiming.reset()
         if paused{fpsLabel?.stringValue="  PAUSED  "}
@@ -1234,6 +1262,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             lotus_preview_status(&packet.status)
             if packet.status.fault != 0{packet.error=String(cString:lotus_preview_fault())}
             if accelerated{packet.pcmHash=self?.diagnosticPCMHash ?? 0}
+            packet.rc1Retired=lotus_preview_rc1_retired()
             #if LOTUS_HYBRID_PREVIEW
             packet.nativeCount=lotus_native_executions()
             packet.fetchedCount=lotus_native_fetched()
@@ -1252,6 +1281,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         busy=false
         guard !closing else{return}
         status=packet.status
+        if paused{pauseState.settle(generation:pauseGeneration);refreshPauseOverlay()}
         #if LOTUS_HYBRID_PREVIEW
         if packet.error == nil && packet.fetchedCount>0 && packet.nativeCount<=packet.fetchedCount {
             dashboardNativeCounts=(packet.nativeCount,packet.fetchedCount)
@@ -1262,7 +1292,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             #if PAULA_HD_RC2
             studioCapture.invalidate();syncStudioCapture();studioModel.reading=nil
             #endif
-            closeQuickSettings(allowResume:false);attractCapture.stop();paused=true;game.isPaused=true;presenter.resetMotion();audio?.suspend();statusLabel.stringValue="Motor interrompido: \(err)"
+            closeQuickSettings(allowResume:false);attractCapture.stop();paused=true;pauseState.clear();refreshPauseOverlay();game.isPaused=true;presenter.resetMotion();audio?.suspend();statusLabel.stringValue="Motor interrompido: \(err)"
             if smoke || audioSmoke {print("GUI fault: \(err)");exit(3)}
             return
         }
@@ -1272,7 +1302,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 #if PAULA_HD_RC2
                 studioCapture.invalidate();syncStudioCapture();studioModel.reading=nil
                 #endif
-                closeQuickSettings(allowResume:false);attractCapture.stop();renderErrors+=1;paused=true;game.isPaused=true;audio?.suspend()
+                closeQuickSettings(allowResume:false);attractCapture.stop();renderErrors+=1;paused=true;pauseState.clear();refreshPauseOverlay();game.isPaused=true;audio?.suspend()
                 statusLabel.stringValue="Metal texture allocation failed"
                 if smoke || audioSmoke{exit(3)}
                 return
@@ -1337,17 +1367,25 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let cpuDiagnostic=" engine=\(activeEngine.rawValue) native=\(packet.nativeCount) fetched=\(packet.fetchedCount)"
         let nativeOK=packet.fetchedCount>0 && (activeEngine == .hybrid ? packet.nativeCount>0 && packet.nativeCount<=packet.fetchedCount:packet.nativeCount==0)
         #else
-        let cpuStatus="Musashi"
-        let cpuDiagnostic=""
-        let nativeOK=true
+        let cpuStatus=activeEngine == .rc1 ? "NEO68K RC1" : "Musashi"
+        let cpuDiagnostic=" engine=\(activeEngine.rawValue) rc1Retired=\(packet.rc1Retired)"
+        let nativeOK=activeEngine != .rc1 || packet.rc1Retired>0
         #endif
         statusLabel.stringValue="\(cpuStatus)  •  \(activeVideo.shortName)  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
         if !configuration.showDiagnostics {statusLabel.stringValue="\(activeEngine.title) • \(activeVideo.shortName) • \(presenter.mode.name)"}
         if attractCapture.recording{statusLabel.stringValue += " • CAPTURE \(attractCapture.frames.count)/\(LotusAttractCapture.maxFrames)"}
         if audioSmoke && status.frame>=800 && !smokePaused {
             smokePaused=true;togglePause()
-            precondition(audio?.budget.pending==0)
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.12){[weak self] in self?.togglePause()}
+            precondition(audio?.budget.pending==0 && !pauseOverlay.isHidden && pauseState.phase == .paused)
+            let frozen=status.frame
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.12){[weak self] in
+                guard let self=self else{return}
+                precondition(self.status.frame==frozen && self.paused && !self.busy && !self.pauseOverlay.isHidden)
+                self.togglePause()
+                precondition(!self.paused && self.pauseOverlay.isHidden && self.game.pressed.isEmpty)
+                print("PASS: actual game pause overlay, frozen field, audio queue flush and resume")
+                fflush(stdout)
+            }
             return
         }
         if audioSmoke && status.frame>=(raceSmoke ? (activeVideo == .ntsc ? 3600:3122):(activeVideo == .ntsc ? 1300:1120)) {
@@ -1490,7 +1528,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let modes=["--spatial-audio-smoke-test","--studio-audio-smoke-test","--paula-studio-private"]
             let chosen=modes.filter{args.contains($0)}
             let bufferFlags=PaulaBufferProfile.allCases.map{"--buffer="+$0.rawValue}
-            let allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--windowed"]+bufferFlags)
+            let allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--cpu-rc1","--windowed"]+bufferFlags)
             let audioOnly=chosen.count==1 && args.dropFirst().filter({!$0.hasPrefix("--")}).count==1 &&
                 args.dropFirst().filter({$0.hasPrefix("--")}).allSatisfy{allowed.contains($0)} &&
                 args.filter({$0.hasPrefix("--buffer=")}).count<=1
@@ -1595,7 +1633,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if args.contains("--soft-picture"){config.softPicture=true}
             if args.contains("--smooth-motion"){config.smoothMotion=true}
             if args.contains("--no-smooth-motion"){config.smoothMotion=false}
-            let engine=try AmigaCPUEngine.resolve(Array(args.dropFirst()),preferred:config.engine,hybridAvailable:PreviewBuild.hybridAvailable,automated:automated)
+            let engine=try AmigaCPUEngine.resolve(Array(args.dropFirst()),preferred:config.engine,hybridAvailable:PreviewBuild.hybridAvailable,automated:automated,rc1Available:lotus_preview_rc1_available() != 0)
+            // Preserve a user's explicit CPU preference; show the actual engine.
+            config.engine=engine
             let explicitPath=args.dropFirst().first{!$0.hasPrefix("--")}
             let sibling=Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("reference.adf")
             let supplied=Bundle.main.url(forResource:"reference",withExtension:"adf") ?? (PrivateGameData.valid(sibling) ? sibling:nil)

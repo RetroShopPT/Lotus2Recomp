@@ -1,8 +1,8 @@
 # Ultimate Lotus 2 — User manual
 
-**Manual edition:** 0.27 | 14 December 2026
+**Manual edition:** 0.28 | 14 December 2026
 
-Private test package 0.27: Display D12, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application using Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.28: Display D12, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application with Musashi compatibility and optional Classic RC1; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 ## 1. Getting started
 
@@ -33,7 +33,9 @@ The qualification package has an ad hoc signature and is not notarised. Use only
 | Help > User Manual… | Built-in manual |
 | Command-Q | Quit |
 
-F5/F9 for save and restore are planned, not available in 0.27. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
+F5/F9 for save and restore are planned, not available in 0.28. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
+
+The new Demoscene pause overlay is shown over the frozen game image when Escape pauses the guest. PAUSING means the current worker request is still settling; wait for PAUSED before pressing Escape again. The overlay follows the shared UI language, consumes no input itself, and does not change guest timing. Audio is suspended, queued host PCM is flushed, and held controls are neutralized. Fresh Escape resumes only after the worker boundary. F1 and Studio retain their own input ownership.
 
 ## 3. Ultimate Studio and Quick Settings
 
@@ -96,7 +98,7 @@ Direct EDR (no bloom) is a new D12 launch-only option, default off. It uses a di
 
 ## 5. NEO68K and chipset
 
-This tester uses Musashi compatibility on ARM64. The private Hybrid/AOT and newer NEO68K research paths are not part of this package. The active chipset remains the OCS model (Copper, Blitter, CIA, Paula); SAGA R4 is experimental and not a guest RTG driver.
+NEO68K Classic 1.0 RC1 (Experimental) is available alongside Musashi (Compatibility) in the CPU engine selector. Select it in Interface Studio, quit and reopen. The status shows the active engine, not merely the requested setting. RC1 uses a native ARM64 explicit-bus 68000 engine with the restricted Lotus OCS model and a guarded, game-specific loader-service adapter. It is not the previous Hybrid/AOT dispatcher, and does not implement a full NeoChipset or claim cycle-exact silicon equivalence. If a fault occurs, quit and restart with Musashi; no silent mid-instruction fallback is attempted. Musashi remains the recommended compatibility default. Timing, rendering and audio can differ. The ADF and all original game data stay outside update archives.
 
 ## 6. Audio
 
@@ -144,7 +146,7 @@ The shared Backup Engine belongs to AmigaRecompKit. Save & Backup uses a Lotus-s
 Show Backup Folder… opens `~/Library/Application Support/Ultimate Lotus 2 Recomp/Backups/Qualification-027`. Normal exit attempts a backup of changed settings. Recent valid duplicates are skipped. No automatic deletion; a crash may prevent the exit backup. For a second copy, manually copy backups to a private Google Drive folder and verify sync before deleting any local copy. Automatic cloud sync, conflict handling, retention and full personal-data export are pending.
 
 ### Save States — in development
-Race Save States is disabled. Neither settings backups nor Showcase captures restore a race. Planned: F5/F9, save slots with thumbnails, autosave, last-session resume and rewind. A full state requires consistent CPU, RAM, chipset, timing, audio and input, plus game/engine compatibility and trainer metadata. Replay-based checkpoints are being researched: they reconstruct the machine from boot and recorded inputs, validating a state fingerprint; not an instant snapshot and not available in this build. **Do not use F5/F9 to save progress in 0.27.**
+Race Save States is disabled. Neither settings backups nor Showcase captures restore a race. Planned: F5/F9, save slots with thumbnails, autosave, last-session resume and rewind. A full state requires consistent CPU, RAM, chipset, timing, audio and input, plus game/engine compatibility and trainer metadata. Replay-based checkpoints are being researched: they reconstruct the machine from boot and recorded inputs, validating a state fingerprint; not an instant snapshot and not available in this build. **Do not use F5/F9 to save progress in 0.28.**
 
 ## 10. Trainer Engine — in development
 
