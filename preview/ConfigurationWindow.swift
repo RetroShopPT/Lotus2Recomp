@@ -32,6 +32,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let changed:(AmigaGameConfiguration)->Void
     private let readVisual:(()->AmigaGameConfiguration?)?
     private let applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?
+    private var feedbackSheet:NSWindow?
     private var visualSheet:NSWindow?
     private var menuSheet:NSWindow?
     private var menuCommand:((InterfaceMenuCommand)->Void)?
@@ -733,6 +734,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Swap controller ports",toggle(config.swapPorts,#selector(swapChanged(_:))))
             row("Default HID Fire",pop(["Any","1","2","3","4"],config.fireButton,#selector(fireChanged(_:))))
             if configureControllers != nil {row("Controller mapping",NSButton(title:"Define Joystick Buttons…",target:self,action:#selector(openMapping)))}
+            let feedbackLabels=LotusInterfacePreferences.language(themeDefaults) == .portuguese ? AmigaFeedbackSettingsPanel.Labels.portuguese:.english
+            row(feedbackLabels.title,NSButton(title:feedbackLabels.review+"…",target:self,action:#selector(openFeedbackSettings)))
             note("GamerPro Advanced / Bliss-Box: choose Classic USB HID and open Controller Mapping. Adapter status, pressure snapshot and finite rumble test are explicit paused diagnostics; support depends on firmware and controller. A USB acknowledgement is not proof of motor response.")
             note("Move: arrows / WASD or D-pad / stick\nFire: Space / Return or gamepad A\nPause: Esc • Interface Studio: Command-,")
         case 5:
@@ -867,6 +870,41 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func fireChanged(_ s:NSPopUpButton){config.fireButton=s.indexOfSelectedItem;update()}
     @objc private func toggleFullscreen(){fullscreen()}
     @objc private func openMapping(){configureControllers?()}
+    /// Current Lotus guest interface exposes digital port flags only. The new
+    /// panel is a capability preview, with no physical feedback or saved state.
+    private func makeFeedbackPanel(generation:UUID,revision:UUID,
+                                   reviewed:@escaping(AmigaFeedbackReviewRequest)->Void,cancelled:@escaping()->Void)->AmigaFeedbackSettingsPanel{
+        let pt=LotusInterfacePreferences.language(themeDefaults) == .portuguese
+        let unconfirmed=pt ? "Não confirmado":"Unconfirmed"
+        return AmigaFeedbackSettingsPanel(generation:generation,revision:revision,
+            contract:.digitalOnly,capabilities:[nil,nil],names:[unconfirmed,unconfirmed],draft:.init(),
+            labels:pt ? .portuguese:.english,reviewed:reviewed,cancelled:cancelled)
+    }
+    @objc private func openFeedbackSettings(){
+        guard !closingStudio,let parent=window,parent.attachedSheet==nil,feedbackSheet==nil else{return}
+        let generation=UUID(),revision=UUID()
+        let sheet=NSWindow(contentRect:NSRect(x:0,y:0,width:600,height:540),styleMask:[.titled],backing:.buffered,defer:false)
+        sheet.title=LotusInterfacePreferences.language(themeDefaults) == .portuguese ? "Feedback dos comandos":"Controller feedback"
+        sheet.isReleasedWhenClosed=false
+        let finish:(NSApplication.ModalResponse)->Void={[weak self,weak parent,weak sheet] response in
+            guard let self=self,!self.closingStudio,let parent=parent,let sheet=sheet,
+                  self.feedbackSheet===sheet,parent.attachedSheet===sheet else{return}
+            parent.endSheet(sheet,returnCode:response)
+        }
+        let controller=makeFeedbackPanel(generation:generation,revision:revision,reviewed:{request in
+            // Explicit readback: only Original/off is supported. Never authorize hardware here.
+            guard request.generation==generation,request.revision==revision,
+                  request.draft.profiles==[.off,.off] else{return}
+            finish(.OK)
+        },cancelled:{finish(.cancel)})
+        feedbackSheet=sheet;studioInput.reset()
+        sheet.contentViewController=controller
+        parent.beginSheet(sheet){[weak self,weak sheet] _ in
+            sheet?.orderOut(nil)
+            guard let self=self,self.feedbackSheet===sheet else{return}
+            self.feedbackSheet=nil;self.studioInput.reset()
+        }
+    }
     @objc private func resetDefaults(){config=AmigaGameConfiguration();if !hybridAvailable{config.engine = .musashi};update();render()}
     @objc private func done(){window?.close()}
     static func selfTest(){
@@ -976,6 +1014,14 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(abs(state.volume-0.42)<0.001 && state.muted)
         tab(4);choose(#selector(backendChanged(_:)),1);toggle(#selector(swapChanged(_:)),true);choose(#selector(fireChanged(_:)),4)
         precondition(state.classicHID && state.swapPorts && state.fireButton==4)
+        let feedbackButton=controls(panel.contents).compactMap{$0 as? NSButton}.first{$0.action==#selector(openFeedbackSettings)}
+        precondition(feedbackButton != nil)
+        let feedbackSnapshot=state,feedbackUpdates=updates
+        let feedback=panel.makeFeedbackPanel(generation:UUID(),revision:UUID(),reviewed:{_ in preconditionFailure("Unexpected review")},cancelled:{})
+        _=feedback.view
+        precondition(state==feedbackSnapshot && updates==feedbackUpdates)
+        AmigaFeedbackSettingsPanel.selfTest()
+        print("PASS: Lotus Controls page exposes Dev10 capability preview; no game settings or physical output changed")
         // D1 controls must not change unrelated game configuration.
         let prior=state;let updatesBeforeDisplay=updates
         tab(1);toggle(#selector(integerScaleChanged(_:)),true);choose(#selector(queueDepthChanged(_:)),0)
@@ -1034,5 +1080,5 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     func windowDidResignKey(_ notification:Notification){studioInput.reset()}
     func windowDidBecomeKey(_ notification:Notification){studioInput.reset()}
-    func windowWillClose(_ notification:Notification){closingStudio=true;invalidateMenu?();invalidateMenu=nil;menuCommand=nil;if let sheet=menuSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};menuSheet=nil;invalidateVisualSheet?();invalidateVisualSheet=nil;if let sheet=visualSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};visualSheet=nil;inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
+    func windowWillClose(_ notification:Notification){closingStudio=true;if let sheet=feedbackSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};feedbackSheet=nil;invalidateMenu?();invalidateMenu=nil;menuCommand=nil;if let sheet=menuSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};menuSheet=nil;invalidateVisualSheet?();invalidateVisualSheet=nil;if let sheet=visualSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};visualSheet=nil;inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
 }
