@@ -12,8 +12,8 @@ enum LotusArchiveItem: Int, CaseIterable {
     var source: URL {
         switch self {
         case .manual:return URL(string:"https://openretro.org/amiga/lotus-turbo-challenge-2/docs")!
-        case .front:return URL(string:"https://www.mobygames.com/game/11715/lotus-turbo-challenge-2/cover/group-23068/cover-58911/")!
-        case .back:return URL(string:"https://www.mobygames.com/game/11715/lotus-turbo-challenge-2/cover/group-23068/cover-58912/")!
+        case .front:return URL(string:"https://www.gamesdatabase.org/media/commodore-amiga/artwork-box/lotus-turbo-challenge-2")!
+        case .back:return URL(string:"https://www.gamesdatabase.org/media/commodore-amiga/artwork-box-back/lotus-turbo-challenge-2")!
         }
     }
     var extensions:[String] { self == .manual ? ["pdf"]:["png","jpg"] }

@@ -49,9 +49,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int01.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int02.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.26 Hybrid — Studio INT-01"
+    static let version="0.26 Hybrid — Studio INT-02"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -84,6 +84,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var gameOnly=false,fullscreenTestFinishing=false
     private var configuration:AmigaGameConfiguration
     private var configurationPanel:AmigaConfigurationWindow?
+    private var attractCapture=LotusAttractCapture()
+    private var studioReturnGate=InterfaceReturnGate()
     private var mappingPanel:AmigaControllerMappingWindow?
     private var controllerProfiles=AmigaControllerProfiles()
     private var inputRuntime=[AmigaControllerRuntime(),AmigaControllerRuntime()]
@@ -97,6 +99,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var motionRendering=false
     private var busy=false,paused=false,ready=false,closing=false
     private var status=LotusPreviewStatus()
+    private var dashboardNativeCounts:(native:UInt64,fetched:UInt64)?
     private var draws=0,renderErrors=0
     #if LOTUS_SPARKLE
     private lazy var sparkle=UltimateSparkleUpdates(settings:defaults)
@@ -335,9 +338,32 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
         }
     }
+    private func interfaceDashboardSnapshot()->[String:[InterfaceReading]] {
+        // Capture existing host-side data before togglePause clears the rate meter.
+        // No additional guest calls, device feature reports or polling are introduced.
+        let now=ProcessInfo.processInfo.systemUptime
+        let sample = !paused && configuration.fpsVisible ? recentFPS.last : nil
+        let stamp = sample != nil ? neoRasterSample?.time : nil
+        let hostAudio = audio.map { paused ? "Paused" : ($0.running ? "Available" : "Stopped") }
+        let nativeShare=dashboardNativeCounts.map{String(format:"%.1f%%",Double($0.native)*100/Double($0.fetched))}
+        return [
+            "cpu":[.init("Guest cycle count",String(status.cycles),.snapshot),
+                   .init("Native dispatch share (not speedup)",nativeShare,.snapshot)],
+            "display":[.rate("Render draws/s",sample?.0,unit:"FPS",sampledAt:stamp,now:now),
+                       .rate("Guest fields/s",sample?.1,unit:"Hz",sampledAt:stamp,now:now),
+                       .init("Host render request",game.map { String($0.preferredFramesPerSecond)+" FPS" },.snapshot),
+                       .init("Render errors",String(renderErrors),.snapshot)],
+            "controller":[.init("Active host backend",classicMode ? (hidAvailable ? "Classic USB HID":"Classic USB HID unavailable") : "GameController",.snapshot)],
+            "audio":[.init("Host audio output",hostAudio,.snapshot),
+                     .init("Queued PCM frames",audio.map{String($0.budget.pending)},.snapshot)],
+            "chipset":[.init("Guest fields",String(status.frame),.snapshot),.init("Blitter operations",String(status.blits),.snapshot)]
+        ]
+    }
     @objc private func showConfiguration(){
         guard ready,!closing,!gameOnly else{return}
         if let panel=configurationPanel {panel.window?.makeKeyAndOrderFront(nil);return}
+        let dashboardSnapshot=interfaceDashboardSnapshot()
+        attractCapture.stop()
         resumeAfterConfiguration = !paused
         if resumeAfterConfiguration {togglePause()}
         let panel=AmigaConfigurationWindow(title:"Ultimate Lotus 2",configuration:configuration,activeEngine:activeEngine,
@@ -348,9 +374,16 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             buildVersion:PreviewBuild.version,
             checkUpdates:PreviewBuild.hybridAvailable && PreviewBuild.updatesAllowed ? {[weak self] in self?.checkForUpdates()} : nil,
             showAbout:{[weak self] in self?.showAbout()},themeDefaults:defaults,
+            dashboardSnapshot:dashboardSnapshot,
+            studioSampler:{[weak self] in self?.controllerSamples() ?? []},
+            captureFrames:attractCapture.frames,recordCapture:{[weak self] in
+                guard let self=self,self.ready,self.paused,!self.closing,!self.smoke,!self.audioSmoke else{return false}
+                guard self.attractCapture.start(now:ProcessInfo.processInfo.systemUptime) else{return false}
+                self.resumeAfterConfiguration=true;return true
+            },eraseCapture:{[weak self] in self?.attractCapture.clear()},
             closed:{[weak self] in
                 guard let self=self else{return}
-                self.mappingPanel?.close();self.configurationPanel=nil
+                self.mappingPanel?.close();self.configurationPanel=nil;self.studioReturnGate.begin()
                 if !self.closing && self.resumeAfterConfiguration && self.paused {self.togglePause()}
                 if !self.closing {self.window.makeKeyAndOrderFront(nil);self.window.makeFirstResponder(self.game)}
             })
@@ -513,10 +546,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         presenter.resetMotion();fpsMeter.reset();neoMeter.reset();neoRasterSample=nil;recentFPS.removeAll()
         if paused{fpsLabel?.stringValue="  PAUSED  "}
         game.isPaused = !motionRendering || paused
-        if paused {audio?.suspend();statusLabel.stringValue="PAUSA — Esc para continuar"}
+        if paused {attractCapture.stop();audio?.suspend();statusLabel.stringValue="PAUSA — Esc para continuar"}
         else {audio?.resume();lastStepTime=0}
     }
     private func tick() {
+        attractCapture.expire(now:ProcessInfo.processInfo.systemUptime)
         guard ready,!closing,!paused,!busy else{return}
         if let a=audio,!a.running {
             a.shutdown();audio=nil;audioError="Dispositivo de áudio interrompido"
@@ -539,8 +573,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         var primary:UInt32=0,secondary:UInt32=0
         if window.isKeyWindow {
             let samples=controllerSamples()
+            let allow=studioReturnGate.allowsGameplay(allNeutral:samples.allSatisfy{$0.buttons==0 && $0.directions==0})
+            if !allow{resetControllerRuntime()}
             for i in 0..<2 {
-                let sample=samples.indices.contains(i) ? samples[i]:nil
+                let sample=allow && samples.indices.contains(i) ? samples[i]:nil
                 let profile=sample.map{controllerProfiles.models[$0.model] ?? .defaults(for:$0,hidFire:Int(fireUsage))}
                 let flags=inputRuntime[i].output(sample,profile:profile,frame:status.frame,frameRate:activeVideo.nominalHz)
                 if i==0{primary=flags}else{secondary=flags}
@@ -611,16 +647,21 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         busy=false
         guard !closing else{return}
         status=packet.status
+        #if LOTUS_HYBRID_PREVIEW
+        if packet.error == nil && packet.fetchedCount>0 && packet.nativeCount<=packet.fetchedCount {
+            dashboardNativeCounts=(packet.nativeCount,packet.fetchedCount)
+        }else{dashboardNativeCounts=nil}
+        #endif
         raceInputs |= packet.inputFlags
         if let err=packet.error {
-            paused=true;game.isPaused=true;presenter.resetMotion();audio?.suspend();statusLabel.stringValue="Motor interrompido: \(err)"
+            attractCapture.stop();paused=true;game.isPaused=true;presenter.resetMotion();audio?.suspend();statusLabel.stringValue="Motor interrompido: \(err)"
             if smoke || audioSmoke {print("GUI fault: \(err)");exit(3)}
             return
         }
         if packet.status.valid_image==0 || packet.epoch != epoch {presenter.resetMotion()}
         if let rgba=packet.rgba {
             guard presenter.upload(rgba,sequence:packet.status.valid_image != 0 && packet.epoch==epoch ? packet.status.frame:nil) else{
-                renderErrors+=1;paused=true;game.isPaused=true;audio?.suspend()
+                attractCapture.stop();renderErrors+=1;paused=true;game.isPaused=true;audio?.suspend()
                 statusLabel.stringValue="Metal texture allocation failed"
                 if smoke || audioSmoke{exit(3)}
                 return
@@ -628,6 +669,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if !motionRendering || paused{game.draw()}
         }
         if paused || packet.epoch != epoch {return}
+        if attractCapture.recording,let rgba=packet.rgba{
+            attractCapture.offer(rgba,now:ProcessInfo.processInfo.systemUptime,sequence:packet.status.frame,valid:packet.status.valid_image != 0)
+        }
         updateFPS()
         if let a=audio {
             do {try a.enqueue(packet.pcm)}
@@ -647,6 +691,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         #endif
         statusLabel.stringValue="\(cpuStatus)  •  \(activeVideo.shortName)  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
         if !configuration.showDiagnostics {statusLabel.stringValue="\(activeEngine.title) • \(activeVideo.shortName) • \(presenter.mode.name)"}
+        if attractCapture.recording{statusLabel.stringValue += " • CAPTURE \(attractCapture.frames.count)/\(LotusAttractCapture.maxFrames)"}
         if audioSmoke && status.frame>=800 && !smokePaused {
             smokePaused=true;togglePause()
             precondition(audio?.budget.pending==0)
@@ -728,6 +773,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
             #if LOTUS_SPARKLE
             if args.contains("--sparkle-probe") || args.contains("--sparkle-install-test"){
+                guard PreviewBuild.updatesAllowed else{print("Update channels disabled in Studio candidate");exit(9)}
                 guard let folder=args.dropFirst().first(where:{!$0.hasPrefix("--")}) else{exit(9)}
                 let install=args.contains("--sparkle-install-test")
                 let app=NSApplication.shared;app.setActivationPolicy(.accessory)
@@ -738,7 +784,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 exit(0)
             }
             #endif
-            if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();try LotusGameArchive.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
+            if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();try LotusGameArchive.selfTest();LotusArchiveReaderWindow.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
             if args.contains("--input-test"){Controls.selfTest();AmigaControllerRuntime.selfTest();AmigaControllerMappingWindow.selfTest();exit(0)}
             if args.contains("--audio-test"){try HostPCMOutput.selfTest();exit(0)}
             if args.contains("--hid-test"){exit(classic_hid_self_test() != 0 ? 0:1)}
