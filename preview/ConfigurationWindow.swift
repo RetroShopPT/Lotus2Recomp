@@ -253,6 +253,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         footerStatus.stringValue=restart ? "RESTART TO APPLY CPU / TIMING" : "LIVE SETTINGS • HOST UI"
         for (slider,label) in sliderReadouts{label.stringValue=String(format:"%.0f%%",slider.doubleValue*100)}
     }
+    func showDashboard(){if let b=navButtons.first(where:{$0.tag==8}){navigate(b)}}
     @objc private func navigate(_ b:NSButton){
         guard navigation.select(b.tag) else{return}
         controlIndex=nil;render();window?.contentView?.layoutSubtreeIfNeeded()
@@ -774,7 +775,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         defer{testDefaults.removePersistentDomain(forName:suite)}
         let panel=AmigaConfigurationWindow(title:"Test",configuration:state,activeEngine:.hybrid,
             hybridAvailable:true,displayNames:["Pixel Perfect","NeoGeo Scanlines","Classic Monitor","NeoGeo CRT"],
-            changed:{state=$0;updates+=1},fullscreen:{full+=1},buildVersion:"Test",themeDefaults:testDefaults,closed:{closes+=1})
+            changed:{state=$0;updates+=1},fullscreen:{full+=1},buildVersion:"Test",themeDefaults:testDefaults,
+            dashboardSnapshot:["display":(0..<10).map{.init("Pitlane reading \($0)","Fixture",.snapshot)}],closed:{closes+=1})
         func controls(_ root:NSView)->[NSControl]{
             (root as? NSControl).map{[$0]} ?? root.subviews.flatMap{controls($0)}
         }
@@ -799,7 +801,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.studioTitle.stringValue.contains("INTERFACE ENGINE"))
         precondition(panel.window?.title.contains("Interface Studio") == true)
         for item in panel.interfaceProfile.pages{tab(item.id);precondition(panel.navButtons.filter{$0.state == .on}.count==1)}
-        tab(8)
+        panel.showDashboard();precondition(panel.page==8)
+        precondition(controls(panel.contents).compactMap{$0 as? NSTextField}.contains{$0.stringValue.contains("Pitlane reading 9: Fixture")})
         let dashboardLinks=controls(panel.contents).compactMap{$0 as? NSButton}.filter{$0.action==#selector(navigate(_:))}
         precondition(dashboardLinks.map(\.tag)==[0,4,1,3,1,5])
         precondition(NSApp.sendAction(dashboardLinks[0].action!,to:dashboardLinks[0].target,from:dashboardLinks[0]) && panel.page==0 && updates==0)

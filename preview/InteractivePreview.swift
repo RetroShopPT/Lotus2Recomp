@@ -97,6 +97,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var inputRuntime=[AmigaControllerRuntime(),AmigaControllerRuntime()]
     private var resumeAfterConfiguration=false
     private var pictureLabel:NSTextField?
+    private var pitlane:LotusPitlaneChrome?
+    private var pitlaneStatusTime:Double = -.infinity
+    private var dashboardRasterRate:Double?
+    private var dashboardInterpolation:Double?
+    private var dashboardRepeated:Double?
     private var classicMode=false,hidAvailable=false,swapPorts=false,fireUsage:UInt32=0
     private var raceInputs:UInt32=0
     private var audio:HostPCMOutput?,audioError:String?
@@ -123,21 +128,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     func applicationDidFinishLaunching(_ notification:Notification) {
         let root=NSView()
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:960,height:680),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
-        window.title="Ultimate Lotus 2 for Mac — \(PreviewBuild.version)"
+        window.title="Ultimate Lotus II — \(PreviewBuild.version.split(separator:" ").first ?? "0.27")"
         AmigaDemosceneTheme.apply(window)
         window.minSize=NSSize(width:840,height:440);window.center();window.delegate=self
         window.collectionBehavior.insert(.fullScreenPrimary)
-        let header=NSTextField(labelWithString:"ULTIMATE LOTUS 2  //  MAC")
-        AmigaDemosceneTheme.heading(header,size:26)
-        let stripe=AmigaDemosceneTheme.rule()
-        let buildLabel=NSTextField(labelWithString:"AMIGA RECOMP KIT   /   \(PreviewBuild.version.uppercased())   /   ARM64 • METAL")
-        AmigaDemosceneTheme.eyebrow(buildLabel)
-        statusLabel=NSTextField(labelWithString:"A carregar o motor de investigação…")
-        statusLabel.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
-        statusLabel.lineBreakMode = .byTruncatingTail
-        statusLabel.textColor=AmigaDemosceneTheme.cyan
-        let help=NSTextField(labelWithString:"Setas / WASD • Espaço / Enter = Fire • Esc = Pausa • F1 = Quick Settings • ⌘, = Studio")
-        help.font=NSFont.systemFont(ofSize:12);help.textColor = .secondaryLabelColor
         game=GameView(frame:.zero,device:presenter.device)
         let d7env=ProcessInfo.processInfo.environment, d7=configuration.displayOptions
         // Read saved settings once; changing the Studio settings is deferred to
@@ -155,39 +149,32 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.isPaused=true;game.enableSetNeedsDisplay=true;game.delegate=self
         game.pauseAction={[weak self] in self?.pauseButton()}
         game.quickSettingsAction={[weak self] in self?.toggleQuickSettings()}
-        let settingsButton=NSButton(title:"Interface Studio…",target:self,action:#selector(showConfiguration))
-        settingsButton.image=NSImage(systemSymbolName:"gearshape",accessibilityDescription:"Configuration")
-        settingsButton.imagePosition = .imageLeading
-        let fullScreen=NSButton(title:"Full Screen",target:self,action:#selector(toggleFullScreen))
-        let pause=NSButton(title:"Pause / Resume",target:self,action:#selector(pauseButton))
-        let engine=NSTextField(labelWithString:activeEngine.title);engine.font=NSFont.systemFont(ofSize:12,weight:.medium)
-        let picture=NSTextField(labelWithString:presenter.mode.name);picture.font=NSFont.systemFont(ofSize:12)
-        picture.textColor = .secondaryLabelColor;pictureLabel=picture
-        let toolbar=NSStackView(views:[settingsButton,fullScreen,pause,engine,picture])
-        toolbar.orientation = .horizontal;toolbar.alignment = .centerY;toolbar.spacing=8
-        toolbar.distribution = .fill
-        chromeViews=[header,buildLabel,stripe,toolbar,statusLabel!,help]
+        let studio=LotusPitlaneChrome.button("Interface Studio",symbol:"slider.horizontal.3",target:self,action:#selector(showConfiguration))
+        studio.toolTip="Interface Studio (Command-,)"
+        let quick=LotusPitlaneChrome.button("Quick Settings",symbol:"gearshape",target:self,action:#selector(toggleQuickSettings))
+        quick.toolTip="Quick Settings (F1)"
+        let dashboard=LotusPitlaneChrome.button("Dashboard",symbol:"gauge.with.dots.needle.67percent",target:self,action:#selector(showEngineDashboard))
+        dashboard.toolTip="Engine Dashboard (Control-Command-D)"
+        let pause=LotusPitlaneChrome.button("Pause",symbol:"pause.fill",target:self,action:#selector(pauseButton))
+        let full=LotusPitlaneChrome.button("Full Screen",symbol:"arrow.up.left.and.arrow.down.right",target:self,action:#selector(toggleFullScreen))
+        let theme=InterfaceTheme.load(defaults,fallback:LotusInterfaceProfile.make(hybridAvailable:PreviewBuild.hybridAvailable).initialTheme)
+        let backend=(activeEngine == .hybrid ? "NEO68K / HYBRID":"MUSASHI")+"  ·  "+activeVideo.shortName
+        let chrome=LotusPitlaneChrome(root:root,theme:theme,build:PreviewBuild.version+"  ·  ARM64 / METAL",backendTitle:backend,buttons:[studio,quick,dashboard,pause,full],pause:pause)
+        pitlane=chrome;statusLabel=chrome.status;pictureLabel=chrome.picture
+        chromeViews=[chrome.header,chrome.toolbar,chrome.footer]
         for v in chromeViews+[game!] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
-        windowedConstraints=[
-            header.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:20),header.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-20),header.topAnchor.constraint(equalTo:root.topAnchor,constant:16),
-            toolbar.leadingAnchor.constraint(equalTo:header.leadingAnchor),toolbar.trailingAnchor.constraint(lessThanOrEqualTo:header.trailingAnchor),buildLabel.leadingAnchor.constraint(equalTo:header.leadingAnchor),buildLabel.trailingAnchor.constraint(equalTo:header.trailingAnchor),buildLabel.topAnchor.constraint(equalTo:header.bottomAnchor,constant:4),
-            stripe.leadingAnchor.constraint(equalTo:header.leadingAnchor),stripe.trailingAnchor.constraint(equalTo:header.trailingAnchor),stripe.topAnchor.constraint(equalTo:buildLabel.bottomAnchor,constant:9),
-            toolbar.topAnchor.constraint(equalTo:stripe.bottomAnchor,constant:10),
-            game.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:16),game.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-16),game.topAnchor.constraint(equalTo:toolbar.bottomAnchor,constant:10),
-            statusLabel.leadingAnchor.constraint(equalTo:header.leadingAnchor),statusLabel.trailingAnchor.constraint(equalTo:header.trailingAnchor),statusLabel.topAnchor.constraint(equalTo:game.bottomAnchor,constant:12),
-            help.leadingAnchor.constraint(equalTo:header.leadingAnchor),help.trailingAnchor.constraint(equalTo:header.trailingAnchor),help.topAnchor.constraint(equalTo:statusLabel.bottomAnchor,constant:8),help.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-14)
-        ]
+        windowedConstraints=LotusPitlaneChrome.constraints(root:root,game:game,chrome:chrome)
         fullscreenConstraints=[
             game.leadingAnchor.constraint(equalTo:root.leadingAnchor),game.trailingAnchor.constraint(equalTo:root.trailingAnchor),
             game.topAnchor.constraint(equalTo:root.topAnchor),game.bottomAnchor.constraint(equalTo:root.bottomAnchor)
         ]
         NSLayoutConstraint.activate(windowedConstraints)
-        let fps=NSTextField(labelWithString:"  Render — FPS  ")
-        fps.font=NSFont.monospacedDigitSystemFont(ofSize:13,weight:.medium)
-        fps.textColor=AmigaDemosceneTheme.cyan;fps.drawsBackground=true;fps.backgroundColor=NSColor.black.withAlphaComponent(0.75)
+        let fps=NSTextField(labelWithString:"  RENDER —   GUEST —  ")
+        chrome.styleHUD(fps)
+        fps.setAccessibilityLabel("Render frames per second and guest field rate")
         fps.translatesAutoresizingMaskIntoConstraints=false;fps.isHidden=true
         root.addSubview(fps,positioned:.above,relativeTo:game)
-        NSLayoutConstraint.activate([fps.topAnchor.constraint(equalTo:game.topAnchor,constant:12),fps.trailingAnchor.constraint(equalTo:game.trailingAnchor,constant:-12)])
+        NSLayoutConstraint.activate([fps.topAnchor.constraint(equalTo:game.topAnchor,constant:9),fps.trailingAnchor.constraint(equalTo:game.trailingAnchor,constant:-9),fps.leadingAnchor.constraint(greaterThanOrEqualTo:game.leadingAnchor,constant:9),fps.widthAnchor.constraint(lessThanOrEqualToConstant:230),fps.heightAnchor.constraint(equalToConstant:22)])
         fpsLabel=fps
         installMenu()
         window.contentView=root
@@ -246,6 +233,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         full.keyEquivalentModifierMask=[.command,.control];full.target=self;view.addItem(full)
         let quick=NSMenuItem(title:"Quick Settings…",action:#selector(toggleQuickSettings),keyEquivalent:"o")
         quick.keyEquivalentModifierMask=[.command,.control];quick.target=self;view.addItem(quick)
+        let dashboard=NSMenuItem(title:"Engine Dashboard…",action:#selector(showEngineDashboard),keyEquivalent:"d")
+        dashboard.keyEquivalentModifierMask=[.command,.control];dashboard.target=self;view.addItem(dashboard)
         let fps=NSMenuItem(title:"Show FPS Counter",action:#selector(toggleFPSCounter),keyEquivalent:"")
         fps.target=self;fps.state=configuration.fpsVisible ? .on:.off;view.addItem(fps);fpsMenu=fps
         NSApp.mainMenu=main
@@ -349,11 +338,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let stamp=ProcessInfo.processInfo.systemUptime
             let details=neoMeter.sample(now:stamp,counters:presenter.neoCounters)
             let old=neoRasterSample;neoRasterSample=(stamp,status.changed_rasters)
-            let rasterRate=old.map{stamp>$0.time && status.changed_rasters >= $0.count ? Double(status.changed_rasters-$0.count)/(stamp-$0.time):0} ?? 0
-            if let d=details {
-                fpsLabel.stringValue=String(format:"  Render %.1f | %@ %.1f | Δ Raster %.1f | Interp %.1f | Repeat %.1f  ",rates.0,activeVideo.shortName,rates.1,rasterRate,d.interpolated,d.repeated)
-            }else{fpsLabel.stringValue=String(format:"  Render %.1f FPS  |  %@ %.1f Hz  ",rates.0,activeVideo.shortName,rates.1)}
-            if configuration.displayOptions.telemetry {fpsLabel.stringValue += " | " + presenter.displayCounters.summary + " | " + presenter.pacingSummary}
+            dashboardRasterRate=old.flatMap{stamp>$0.time && status.changed_rasters >= $0.count ? Double(status.changed_rasters-$0.count)/(stamp-$0.time):nil}
+            dashboardInterpolation=details?.interpolated;dashboardRepeated=details?.repeated
+            fpsLabel.stringValue=LotusPitlaneChrome.rateText(rates.0,rates.1)
+            fpsLabel.toolTip="R = completed host renders/s. G = guest fields/s. Open Engine Dashboard for full diagnostics."
             if ProcessInfo.processInfo.arguments.contains("--fps-trace") {
                 let c=presenter.neoCounters
                 print("NEO_FPS time=\(stamp) field=\(status.frame) raster=\(status.changed_rasters) cycles=\(status.cycles) rendered=\(c.rendered) interpolated=\(c.interpolated) repeated=\(c.repeated) target=\(game.preferredFramesPerSecond)")
@@ -368,6 +356,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let stamp = sample != nil ? neoRasterSample?.time : nil
         let hostAudio = audio.map { paused ? "Paused" : ($0.running ? "Available" : "Stopped") }
         let nativeShare=dashboardNativeCounts.map{String(format:"%.1f%%",Double($0.native)*100/Double($0.fetched))}
+        let motion=LotusPitlaneChrome.motionReading(interpolated:sample == nil ? nil:dashboardInterpolation,repeated:sample == nil ? nil:dashboardRepeated,stamp:stamp,now:now)
         return [
             "cpu":[.init("Guest cycle count",String(status.cycles),.snapshot),
                    .init("Native dispatch share (not speedup)",nativeShare,.snapshot)],
@@ -375,6 +364,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                        .rate("Guest fields/s",sample?.1,unit:"Hz",sampledAt:stamp,now:now),
                        .init("Host render request",game.map { String($0.preferredFramesPerSecond)+" FPS" },.snapshot),
                        .init("Render errors",String(renderErrors),.snapshot),
+                       .rate("Changed rasters/s",sample == nil ? nil:dashboardRasterRate,unit:"/s",sampledAt:stamp,now:now),
+                       motion,
+                       .init("Display counters",configuration.displayOptions.telemetry ? presenter.displayCounters.summary:nil,.snapshot),
+                       .init("GPU pacing / resources",configuration.displayOptions.telemetry ? presenter.pacingSummary:nil,.snapshot),
                        .init("Drawable pacing (recent window)",presenter.d7Settings.pacing ? presenter.d7PacingSummary:nil,.snapshot),
                        .init("Adaptive bloom",presenter.d7Settings.adaptiveBloom ? presenter.d9BloomSummary:nil,.snapshot)],
             "controller":[.init("Active host backend",classicMode ? (hidAvailable ? "Classic USB HID":"Classic USB HID unavailable") : "GameController",.snapshot)],
@@ -382,6 +375,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                      .init("Queued PCM frames",audio.map{String($0.budget.pending)},.snapshot)],
             "chipset":[.init("Guest fields",String(status.frame),.snapshot),.init("Blitter operations",String(status.blits),.snapshot)]
         ]
+    }
+    @objc private func showEngineDashboard(){
+        guard ready,!closing,!gameOnly,quickOverlay==nil else{return}
+        showConfiguration();configurationPanel?.showDashboard()
     }
     @objc private func showConfiguration(){
         guard ready,!closing,!gameOnly,quickOverlay==nil else{return}
@@ -408,6 +405,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             closed:{[weak self] in
                 guard let self=self else{return}
                 self.mappingPanel?.close();self.configurationPanel=nil;self.studioReturnGate.begin()
+                let theme=InterfaceTheme.load(self.defaults,fallback:LotusInterfaceProfile.make(hybridAvailable:PreviewBuild.hybridAvailable).initialTheme)
+                self.pitlane?.apply(theme);if let hud=self.fpsLabel{self.pitlane?.styleHUD(hud)}
                 if !self.closing && self.resumeAfterConfiguration && self.paused {self.togglePause()}
                 if !self.closing {self.window.makeKeyAndOrderFront(nil);self.window.makeFirstResponder(self.game)}
             })
@@ -606,10 +605,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private func togglePause() {
         paused.toggle();epoch &+= 1;game.pressed.removeAll();resetControllerRuntime()
         presenter.resetMotion();fpsMeter.reset();neoMeter.reset();neoRasterSample=nil;recentFPS.removeAll()
-        if paused{fpsLabel?.stringValue="  PAUSED  "}
+        pitlane?.setPaused(paused);pitlaneStatusTime = -.infinity
+        fpsLabel?.stringValue=paused ? "  PAUSED  ":"  RENDER —   GUEST —  "
         game.isPaused = !motionRendering || paused
-        if paused {attractCapture.stop();audio?.suspend();statusLabel.stringValue="PAUSA — Esc para continuar"}
-        else {audio?.resume();lastStepTime=0}
+        if paused {attractCapture.stop();audio?.suspend();statusLabel.stringValue="Paused · Esc to resume"}
+        else {audio?.resume();lastStepTime=0;statusLabel.stringValue="Running"}
     }
     private func tick() {
         attractCapture.expire(now:ProcessInfo.processInfo.systemUptime)
@@ -739,21 +739,25 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             do {try a.enqueue(packet.pcm)}
             catch {a.shutdown();audio=nil;audioError=String(describing:error);if audioSmoke {exit(5)}}
         }
-        let sound=audio.map{"Paula 48 kHz • fila \($0.budget.pending)"} ?? (audioError==nil ? "sem áudio":"áudio indisponível")
-        let controllerStatus=classicMode ? (hidAvailable ? "HID \(classic_hid_count())" : "HID indisponível") : "GC \(GCController.controllers().count)"
         #if LOTUS_HYBRID_PREVIEW
-        let ratio=packet.fetchedCount>0 ? Double(packet.nativeCount)*100/Double(packet.fetchedCount):0
-        let cpuStatus=activeEngine == .hybrid ? String(format:"ARM64 %.1f%%",ratio):"Musashi Compatibility"
         let cpuDiagnostic=" engine=\(activeEngine.rawValue) native=\(packet.nativeCount) fetched=\(packet.fetchedCount)"
         let nativeOK=packet.fetchedCount>0 && (activeEngine == .hybrid ? packet.nativeCount>0 && packet.nativeCount<=packet.fetchedCount:packet.nativeCount==0)
         #else
-        let cpuStatus="Musashi"
         let cpuDiagnostic=""
         let nativeOK=true
         #endif
-        statusLabel.stringValue="\(cpuStatus)  •  \(activeVideo.shortName)  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
-        if !configuration.showDiagnostics {statusLabel.stringValue="\(activeEngine.title) • \(activeVideo.shortName) • \(presenter.mode.name)"}
-        if attractCapture.recording{statusLabel.stringValue += " • CAPTURE \(attractCapture.frames.count)/\(LotusAttractCapture.maxFrames)"}
+        // A quiet status bar, refreshed at most four times per second. The
+        // complete diagnostics remain available in the entry-snapshot dashboard.
+        let uiNow=ProcessInfo.processInfo.systemUptime
+        if uiNow-pitlaneStatusTime>=0.25 {
+            pitlaneStatusTime=uiNow
+            let players=classicMode ? (hidAvailable ? Int(classic_hid_count()):0):GCController.controllers().count
+            let sound=audio != nil ? (configuration.muted ? "Muted":"Audio on"):(audioError == nil ? "No audio":"Audio unavailable")
+            let state=status.valid_image != 0 ? "Running":"Loading / transition"
+            let capture=attractCapture.recording ? "  ·  REC \(attractCapture.frames.count)/\(LotusAttractCapture.maxFrames)":""
+            let devices="\(players) "+(players==1 ? "controller":"controllers")
+            statusLabel.stringValue=state+(configuration.showDiagnostics ? "  ·  "+devices+"  ·  "+sound:"")+capture
+        }
         if audioSmoke && status.frame>=800 && !smokePaused {
             smokePaused=true;togglePause()
             precondition(audio?.budget.pending==0)
@@ -872,6 +876,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 exit(0)
             }
             #endif
+            if args.contains("--pitlane-ui-test"){LotusPitlaneChrome.selfTest();exit(0)}
             if args.contains("--quick-settings-test"){InterfaceQuickOverlay.selfTest();exit(0)}
             if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();try LotusGameArchive.selfTest();LotusArchiveReaderWindow.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
             if args.contains("--input-test"){Controls.selfTest();AmigaControllerRuntime.selfTest();AmigaControllerMappingWindow.selfTest();exit(0)}
