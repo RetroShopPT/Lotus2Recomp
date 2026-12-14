@@ -2,11 +2,7 @@
 
 **Manual edition:** 0.27 | 14 December 2026
 
-**Platform:** macOS, Apple Silicon. Internal qualification build based on Fusion INT-06, Display D10, Save & Backup and IE12 Visual Studio.
-
-Ultimate Lotus 2 is an experimental independent adaptation of Commodore Amiga's Lotus Turbo Challenge II and the reference game for integrating AmigaRecompKit. This is the manual for the modern application, not the original game booklet. The game and its copyrighted assets are not included.
-
-> Important: 0.27 has been built and tested on an Apple M1 Pro. It is not a Sparkle release. Features still under development are identified explicitly.
+Private test package 0.27: Display D12, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application using Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 ## 1. Getting started
 
@@ -16,7 +12,7 @@ Open **Help > User Manual…** for the built-in offline reader. Select a languag
 - An Apple Silicon Mac running a macOS version supported by the build (see its Info.plist). Older systems and all models are not guaranteed compatible.
 - Your own legitimate 901,120-byte CPY reference ADF. The app verifies the exact SHA-256 and rejects unsupported revisions. It does not write to the original ADF.
 - A keyboard or compatible GameController/USB HID controller. Classic Amiga joysticks require an appropriate USB adapter.
-1. Extract the private recovery package if necessary and open Ultimate Lotus 2 — 0.27 Qualification.app.
+1. Extract the private recovery package if necessary and open Ultimate Lotus 2.app.
 2. Select the supported ADF when prompted. The app also checks for a validated `reference.adf` in `~/Library/Application Support/Ultimate Lotus 2 Recomp/`.
 3. Wait for the original menu; press Fire (Space or Return) to proceed.
 4. Open Interface Studio with Command-comma to customise the game.
@@ -65,7 +61,7 @@ Enable Controller navigation (opt-in) under Play to navigate the Studio with a c
 
 IE06 validates the whole F1 draft against the current session and configuration revision, then acknowledges the actual applied settings. Cancel or Escape discards the draft. The Dashboard includes nine host capability areas; availability describes the adapter, not physical hardware qualification.
 
-## 4. Picture and Display Engine D10
+## 4. Picture and Display Engine D12
 
 IE12 Visual Studio: open CRT Studio > Open Visual Studio… while paused. Browse the fourteen masks, four picture presets and six scaling filters; search and mark favorites. Compare A/B uses static magnified Display Engine mask swatches, not the live framebuffer; picture and scaling options do not yet have preview images. Apply sends the choice to the host and reads back the actual configuration. Cancel discards the draft, and Back closes the sheet. Apply or cancel before switching catalogs.
 
@@ -96,17 +92,15 @@ Adaptive Bloom (GPU budget): D9 can temporarily reduce full bloom to half resolu
 
 Realtime Protection (guest cadence): D10 is an optional host-only setting, off by default, applied after restart. Enable it under Display > D7 / D8 / D9 / D10 OUTPUT, or set LOTUS_D10_REALTIME_PROTECTION=1 before launch. It monitors delivered guest fields, not display refresh alone. Two consecutive windows below 90% of the nominal guest field rate reduce one tier; twelve healthy windows between 97% and 110% recover one tier. Requested uses your saved settings; Efficient caps host presentation at 60 Hz and advanced filters at bicubic, uses frame blending and half-resolution bloom; Protect uses at most 60 Hz, bilinear or lighter filters, the latest field, no bloom and SDR. Quality never exceeds the saved request. The independent spatial and bloom governors yield to D10 while it is enabled. The queue policy stays separate. Pausing reanchors measurement without changing the saved preferences. Guest timing and audio format are unchanged. The Dashboard reports the effective tier and recent draw, worker and handoff p90 times; these are not physical input latency. Sustained 120 Hz, physical HDR and live degradation under stress are not guaranteed.
 
+Direct EDR (no bloom) is a new D12 launch-only option, default off. It uses a direct render path only when EDR is effective and bloom is zero; otherwise the reference path remains. D11 adds guarded quality recovery and presentation timestamp coverage. Missing timestamps are unavailable evidence, not measured drops. D12 heavy and realtime diagnostics are not a guarantee of sustained 120 Hz.
+
 ## 5. NEO68K and chipset
 
-Hybrid uses ARM64 dispatch for qualified instructions and Musashi for compatibility. Musashi is the alternate research backend. Engine changes take effect at launch, not mid-race. Engine Dashboard distinguishes selected settings, build capabilities and observed readings; native dispatch share is neither speedup nor proof of full recompilation.
-
-The active chipset is the research OCS model (Copper, Blitter, CIA, Paula). SAGA R4 is research, not a guest RTG driver for Lotus. NEO68K R9, Turbo and complete 68010 support remain in integration or research.
+This tester uses Musashi compatibility on ARM64. The private Hybrid/AOT and newer NEO68K research paths are not part of this package. The active chipset remains the OCS model (Copper, Blitter, CIA, Paula); SAGA R4 is experimental and not a guest RTG driver.
 
 ## 6. Audio
 
-Use Audio or Quick Settings for Master volume and Mute. The current model outputs original Paula stereo PCM at 48 kHz through AVAudioEngine. Host volume does not modify the guest mix. Full Paula HD 0.8, advanced processing, spatial output, channel capture and route negotiation are pending, not enabled by this build. Offline audio tests do not establish audible quality on physical speakers or headphones.
-
-In the private Fusion build, ARK Original is the default shared AmigaRecompKit audio bridge. The compatibility sink remains available for diagnostics by setting LOTUS_LEGACY_PAULA=1 before launch. The actual Hybrid executable passed matching drained PCM hashes and guest counters for both backends in PAL (3,128 fields; 2,998,058 stereo frames) and NTSC Force (3,600 fields; 2,877,389 stereo frames), with zero core drops. This qualifies Original mode only. Enhanced Paula HD profiles, HRTF, multichannel output, recording and physical audio routes are still pending.
+Use Master volume and Mute in Audio or Quick Settings. ARK Original stereo PCM at 48 kHz is the default. Audio > Paula HD Engine — Studio… offers optional Digital HD EQ, Spatial 3D for headphones, output device selection and RC6 buffer profiles. Pause the game and stop capture before applying EQ, output or buffer changes; resume with Esc. Original/fixed is recommended. Adaptive, Low Latency and experimental Ultra Low Latency adjust host scheduling, not the guest clock. Device and buffer settings are session-local; failures attempt Original on the system default. Capture can record up to 30 seconds; export completed private stereo FLAC or four RAW4 chip-voice stems while paused, not music-only stems. Do not redistribute captured game audio. Physical route changes, listening and latency need further tests.
 
 ## 7. Controllers
 
@@ -118,6 +112,8 @@ In the private Fusion build, ARK Original is the default shared AmigaRecompKit a
 The editor supports primary/alternate bindings, pressure modes, Hold, Toggle and Classic AutoFire as supported by the profile. Devices sharing a model identity can share a profile. Advanced per-device routing from Controller Engine Dev 5 is not yet integrated.
 
 Use Classic USB HID for Gamer-PRO Advanced and Bliss-Box. Status, pressure and finite rumble tests are explicit paused diagnostics; availability depends on firmware and controller. A USB acknowledgement does not prove motor movement. Firmware updates are not required to play.
+
+Controller Dev 10 Feedback Review is available in Controls, with independent P1/P2 and clear unsupported reasons. Only Original/off may be reviewed; no live wheel torque, dynamic rumble or analog driving is enabled by this panel.
 
 ## 8. Game Archive and Showcase
 
@@ -145,7 +141,7 @@ The shared Backup Engine belongs to AmigaRecompKit. Save & Backup uses a Lotus-s
 - SHA-256 detects corruption but does not authenticate the file's origin. Import only trusted files.
 
 ### History and recovery
-Show Backup Folder… opens `~/Library/Application Support/Ultimate Lotus 2 Recomp/Backups/Qualification-IE12-Visual`. Normal exit attempts a backup of changed settings. Recent valid duplicates are skipped. No automatic deletion; a crash may prevent the exit backup. For a second copy, manually copy backups to a private Google Drive folder and verify sync before deleting any local copy. Automatic cloud sync, conflict handling, retention and full personal-data export are pending.
+Show Backup Folder… opens `~/Library/Application Support/Ultimate Lotus 2 Recomp/Backups/Qualification-027`. Normal exit attempts a backup of changed settings. Recent valid duplicates are skipped. No automatic deletion; a crash may prevent the exit backup. For a second copy, manually copy backups to a private Google Drive folder and verify sync before deleting any local copy. Automatic cloud sync, conflict handling, retention and full personal-data export are pending.
 
 ### Save States — in development
 Race Save States is disabled. Neither settings backups nor Showcase captures restore a race. Planned: F5/F9, save slots with thumbnails, autosave, last-session resume and rewind. A full state requires consistent CPU, RAM, chipset, timing, audio and input, plus game/engine compatibility and trainer metadata. Replay-based checkpoints are being researched: they reconstruct the machine from boot and recorded inputs, validating a state fingerprint; not an instant snapshot and not available in this build. **Do not use F5/F9 to save progress in 0.27.**
@@ -156,7 +152,7 @@ The reusable Trainer Engine lives in AmigaRecompKit. Each game needs verified pr
 
 ## 11. Updates
 
-One progressive application, from 0.27 onward to 1.0; internal integration checkpoints are not separate distributed editions. Sparkle 2.10.1 is linked but disabled in this qualification build. The planned single feed uses private Updates, a signed appcast/archive and installation on quit. Identity, preference migration, signature verification, download and actual installation still require qualification. Keep a previous private recovery copy; do not install untrusted or incompatible packages.
+Sparkle 2.10.1 is enabled for one progressive version sequence. In Google Drive for desktop, make the shared private Updates-Progressive folder available offline. In Ultimate Lotus 2, choose Ultimate Lotus 2 > Choose Updates Folder… and select that folder containing appcast.xml; then Check for Updates…. Automatically Check for Updates and Install Updates on Quit control checks and verified downloads. Signed feed and archive verification are required. The initial package is ad hoc signed, not notarized. Keep an earlier recovery copy. The old signing identity/feed is archival; future builds use the new progressive identity. Do not publish the ADF.
 
 ## 12. Troubleshooting
 
@@ -168,7 +164,7 @@ One progressive application, from 0.27 onward to 1.0; internal integration check
 | No audio | Check macOS output, Master volume and Mute; restart if the device disconnects. |
 | Controller not responding | Check backend, USB connection, Fire assignment and port swap; release controls after Studio. |
 | Backup rejected | Use a trusted .lotusbackup from this game; it stores settings, not racing progress. |
-| No update | Sparkle is disabled in this qualification build. |
+| No update | Updates-Progressive / appcast.xml; Check for Updates… |
 | Game fault | Do not force continuation. Record version, engine, options and message; keep the prior working build. |
 
 ## 13. Qualification and manual maintenance
@@ -177,7 +173,6 @@ Native interface, Metal D8, NEON, RTG, offline audio, synthetic HID and settings
 
 The canonical English source is `docs/manual/Manual-EN.md`. Each build renders the matching manual; translated manuals remain outside GitHub and are bundled with the private multilingual package. Update all translations together with user-facing features. The versioned manual describes actual capabilities and clearly identifies research items. Technical engine documentation belongs in AmigaRecompKit.
 
-Fusion INT-05 merges D9, IE06, settings backups and the six-language offline manual. The shared ARK Original bridge uses the qualified kit pin 281844a04542dc7dda62b56d5c1cce64b1c4f749. Accelerated private PAL/NTSC audio parity passed in the actual Hybrid executable. No save-state restoration, trainers, stable 120 Hz, physical device or new production NEO68K path is qualified.
 
 References:
 - D8 and Save & Backup baseline: https://github.com/RetroShopPT/Lotus2Recomp/tree/150f9d0e17d3fc0ba49b1b58bc214173e0a7d88a

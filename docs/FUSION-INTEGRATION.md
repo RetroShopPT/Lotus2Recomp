@@ -298,3 +298,72 @@ Drive synchronization has been confirmed; a local synchronized folder
 alone is not proof of cloud availability. Record failures as well as
 passes and never advance release qualification merely because a build
 compiled.
+
+## Save & Backup Engine / Trainer Engine / Manual — 14 December 2026
+
+Integration candidate based on qualified D8/IE04 checkpoint `ff95c4ec7484f10896489046c70503e5941667ba`, isolated from a concurrently modified checkout. Canonical reusable modules are maintained in AmigaRecompKit (`a2cb72f4da61c8c4858178bea7489590da609f91`); the Lotus adapter consumes a pinned identical BackupEngine.swift source until the shared dependency is consolidated. The Save & Backup menu supports manual settings backups, validated restore with pre-restore recovery copy, local history and best-effort changed-settings backup on normal exit. No guest RAM save state, cloud sync, actual game trainer or profile addresses yet. The kit trainer transaction is tested only on synthetic guest RAM. Backups exclude ADFs, ROMs, imported media and unrelated preferences; SHA-256 is integrity, not authentication/encryption.
+
+At the original Save Studio checkpoint, the initial Portuguese manual was bundled as offline HTML and opened in the default browser. That policy and implementation are superseded by the English-only GitHub source and built-in multilingual reader described below. Keep historical checkpoints intact.
+
+Full `preview-hybrid-check` passed twice on M1 Pro with expanded private AOT profile, including new backup roundtrip/integrity/size/schema/symlink/restore tests, D8 Metal, IE04 quick settings, controller mapping, offline audio and HID. Manual HTML generated and bundled; app ad hoc signature and absence of bundled ADF verified. Manual UI click/visual appearance, actual interactive restore, shutdown backup, physical controls and new race validation remain untested. Existing SDK warnings remain. No release published.
+
+## English-only GitHub manual and private multilingual app reader — 14 December 2026
+
+User decision: GitHub contains only the official English manual and English documentation. Complete translations are private application build inputs, not committed to the repository. The active integration tree replaces the previous Portuguese source with `docs/manual/Manual-EN.md`; historical Git commits and branches are preserved. Source-only builds include English. Private packages include English, Portuguese (Portugal), Spanish, French, Italian and German, each with all 13 chapters and three reference tables. The translation manifest binds each source hash to the English revision. Packaging checks complete chapter sequence and key operational topics, and generates a SHA-256 verified offline catalogue. Translation drafts were authored during this integration; they have not received an independent linguistic review.
+
+`Help > User Manual…` opens a native AppKit window with a local WebKit reader, remembered language, chapter index, text search and bounded zoom. No Internet is required; JavaScript and remote resource loading are disabled. Deliberate clicks on known GitHub references may open the browser. The game remains paused while the reader is open, and manual resume requires Esc; input is reset at the return boundary. The reader does not depend on original game artwork or scans.
+
+Apple M1 Pro qualification: English-only and six-language Python generation and integrity tests PASS, full `preview-hybrid-check` PASS, app package and ad hoc signature verified, no ADF bundled. Actual WebKit load, search for the external-mask setting, zoom and reset passed in all six languages via `--manual-reader-test`. No new full race, physical device, human translation review or manual interactive UX qualification is claimed. Sparkle and stable release remain unchanged; race save states and real-game trainers are still unavailable. Keep English and every private translation aligned whenever user-facing features change.
+
+## IE07 — native Studio consolidation (14 December 2026)
+
+See [IE07 integration and validation](INTERFACE-IE07.md). IE06, D9, Save Studio and the offline multilingual manual now share one qualification candidate. No release or INT-04 merge.
+
+## IE08 — ARK INT-04 and Studio consolidation (14 December 2026)
+
+See [IE08 integration and validation](INTERFACE-IE08.md). Exact action routes, Save Studio and the multilingual manual are preserved in both native qualification paths. PAL/NTSC accelerated race counters matched; the shared Original bridge drained and detached. No enhanced audio, Dev 8 guest binding or release.
+
+## Paula HD 1.0 RC2 — live spatial candidate
+
+See [PAULA-HD-RC2.md](PAULA-HD-RC2.md) for the opt-in Fusion INT-05
+integration, pinned reusable kit graph, PAL/NTSC live muted tests and
+remaining physical listening and release gates.
+
+## Paula HD 1.0 RC3 — IE08 Audio Studio candidate
+
+See [PAULA-HD-RC3.md](PAULA-HD-RC3.md) for the reconciled INT-04/IE08
+private build, native EQ, actual PCM spectrum, bounded private capture,
+verified native FLAC export and muted PAL/NTSC Digital HD and HRTF
+regression results. The separate production build and update policy
+remain unchanged.
+
+## Paula HD Engine 1.0 RC4 — native mastering and RAW4 capture
+
+See [RC4](PAULA-HD-ENGINE-RC4.md) for the official subsystem name,
+pinned INT-05 kit, CD/Hi-Res export and synchronized four-voice
+capture qualification in the private IE08 frontend.
+
+## Paula HD Engine 1.0 RC5 — output route diagnostics
+
+See [RC5](PAULA-HD-ENGINE-RC5.md) for private session-local device
+selection, route readback and reported versus measured latency.
+
+## Paula HD Engine 1.0 RC6 — adaptive buffer
+
+See [RC6](PAULA-HD-ENGINE-RC6.md) for the four session-local
+scheduling policies, completion-ticket guards, and seven private
+muted PAL/NTSC Digital HD / HRTF qualification runs.
+
+## Progressive 0.27 private tester — 14 December 2026
+
+Consolidate INT-06, Display D12 c8742dee619dc9275d245b5bd633ab3fa3085770, IE12, Controller Dev 10 98d265423b75c3f47b6fd18a55dcc801092ebb03, Paula HD Engine RC6 1b2ccb1bd200b65245d36383b380c6db43c2c22a and Save Studio. The actual tester uses the ordinary Musashi compatibility core compiled for ARM64, not generated game-derived AOT code. Runtime pin ff52214cf538e20d31f537605d8788b360c00b58. The separate private Hybrid research build and earlier releases are preserved. Dev 10 feedback is a capability review only. Race save states and real-game trainers are unavailable.
+
+Resolved the RC6 merge while retaining scoped IE12 visual and menu actions, backup schema 2, D12 quality settings and legacy Original audio fallback. Corrected the dashboard self-test: backup and help actions are unavailable until the resources are confirmed, then available. The final native preview-check passed, including the 29,491,200-channel direct EDR regression (max error 0.0078125), IE12/IE08 routes, Dev10 panel, backup, F1, input, offline stereo and HID. Six-language offline manual reader load, search and zoom/reset passed in the signed packaged application. English is the sole public manual source; private translation revision 0.27-progressive contains five translations. A new original racing app icon is included.
+
+Actual packaged non-AOT tester accelerated race diagnostics passed PAL (3128 fields, 2008 valid, 391 presentations, 2998058 PCM frames, zero errors/drops, FNV-1a 1d55728b099dbb93) and NTSC Force (3600 fields, 2266 valid, 450 presentations, 2877389 PCM frames, zero errors/drops, FNV-1a 9de910c35001987b). Both shared Original bridges drained/detached. Enhanced audio physical route, 1P/2P manual play, sustained 120 Hz, physical HDR and the earlier D12 realtime cadence failures remain qualification gates. RC6 advanced audio tests were on its separate candidate; do not imply every enhanced feature has passed in this final package.
+
+One progressive identity com.retroshoppt.ultimatelotus2.progressive, version 0.27/build 27, one private signed Sparkle feed. The previous signing key could not be located in the default Keychain account; a fresh key was created under ultimatelotus2-progressive. Private key stays in Keychain, never Git or Drive. Old feed and packages remain archival. The application allows choosing the private locally synchronized Updates-Progressive folder. Feed and archive signatures verified, relative enclosure URL resolves against the randomized loopback server. A disposable same-identity copy labelled 26 found 27, downloaded, installed on quit, and verified as signed build 27. This was an isolated same-machine test, not a remote device/cloud-sync qualification. Initial and subsequent app packages are ad hoc signed, not notarized, with actual minimum macOS 27.3. No public binary release.
+
+Private initial tester ZIP contains the authorized user-supplied reference.adf beside the app (never in Git or the update archive); startup validates and persists it locally for future app-only updates. Keep access restricted to authorized testers with rights to use the game. The initial ZIP is outside the feed. Private Drive folder Updates-Progressive contains the signed appcast and app-only archive. Never publish original game data or generated AOT code.
+
+Rebuild with ARK_SOURCE set to the pinned kit, MUSASHI to the pinned compatibility checkout, and LOTUS_MANUAL_TRANSLATIONS_DIR to the private 0.27-progressive sources. Run make preview-check preview-app PRIVATE_ADF= (no private native profile). The test package includes Lotus, ARK, Musashi, SoftFloat and Sparkle notices, the icon, six manual resources and the signed app. The distribution staging copy adds the authorized reference.adf and private testing instructions. Preserve all earlier recovery points and do not release further versions until their actual tests pass.

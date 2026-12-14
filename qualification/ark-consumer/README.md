@@ -56,3 +56,7 @@ presentation pacing, or new production NEO68K CPU path was qualified here.
 The existing linker alignment warning remains. The next step is controlled
 integration of the same pinned runtime into the separate Fusion application
 and real host/session lifecycle, retaining the validated original path.
+
+## INT-04 continuation
+
+See [Fusion qualification](FUSION-INT04.md) for the updated source pin, shared audio in the actual IE06 frontend, and PAL/NTSC tests. The earlier INT-03 results above are historical; the current CMake pin is INT-04.

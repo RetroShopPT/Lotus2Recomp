@@ -14,7 +14,16 @@ test -n "$minos"
 # Build original vector artwork as a multi-resolution AppIcon.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-/usr/bin/swift "$src/MakeAppIcon.swift" "$tmp/AppIcon.iconset"
+if [ -f "$src/UltimateLotus2Icon.png" ]; then
+    mkdir -p "$tmp/AppIcon.iconset"
+    for size in 16 32 128 256 512; do
+        sips -z "$size" "$size" "$src/UltimateLotus2Icon.png" --out "$tmp/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
+        doubled=$((size*2))
+        sips -z "$doubled" "$doubled" "$src/UltimateLotus2Icon.png" --out "$tmp/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+    done
+else
+    /usr/bin/swift "$src/MakeAppIcon.swift" "$tmp/AppIcon.iconset"
+fi
 /usr/bin/iconutil -c icns "$tmp/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
 /usr/bin/plutil -replace CFBundleIconFile -string AppIcon "$app/Contents/Info.plist" 2>/dev/null || /usr/bin/plutil -insert CFBundleIconFile -string AppIcon "$app/Contents/Info.plist"
 # Optional personal-use resource; never part of a source-only build.

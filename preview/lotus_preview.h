@@ -48,6 +48,13 @@ int lotus_preview_ark_audio_finish(void);
 int lotus_preview_audio_select_legacy(void);
 unsigned lotus_preview_audio_backend(void);
 int lotus_preview_audio_finish(void);
+/* Optional transient four-voice monitor; no recording or asset writes.
+   Start on the serialized worker at a drained block boundary. Pop exactly
+   the number of frames just drained from the Original stereo ring. Stop
+   explicitly discards the monitor; legacy builds report unavailable. */
+int lotus_preview_audio_raw4_start(void);
+size_t lotus_preview_audio_raw4_pop(float *interleaved,size_t frames);
+void lotus_preview_audio_raw4_stop(void);
 const char *lotus_preview_fault(void);
 #ifdef __cplusplus
 }

@@ -102,16 +102,24 @@ final class UltimateSparkleUpdates:NSObject,SPUUpdaterDelegate,SPUStandardUserDr
     static func defaultFolder()->URL?{
         let fm=FileManager.default
         let root=fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/CloudStorage",isDirectory:true)
-        let relative="O meu disco/Jogos e Recomps/Arquivo/Recomps/Compilações/Ultimate Lotus 2 — investigação Amiga ARM64/Updates"
+        let relative="O meu disco/Jogos e Recomps/Arquivo/Recomps/Compilações/Ultimate Lotus 2 — investigação Amiga ARM64/Updates-Progressive"
         return (try? fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil))?
             .filter{$0.lastPathComponent.hasPrefix("GoogleDrive-")}
             .map{$0.appendingPathComponent(relative,isDirectory:true)}
             .first{fm.fileExists(atPath:$0.appendingPathComponent("appcast.xml").path)}
     }
+    func selectedFolder()->URL?{
+        if let path=settings.string(forKey:"LotusUpdatesFolder"){
+            let folder=URL(fileURLWithPath:path,isDirectory:true)
+            if FileManager.default.fileExists(atPath:folder.appendingPathComponent("appcast.xml").path){return folder}
+        }
+        return Self.defaultFolder()
+    }
+    func rememberFolder(_ folder:URL){settings.set(folder.path,forKey:"LotusUpdatesFolder")}
     func start(folder:URL?,probe:Bool=false,installTest:Bool=false,ready:@escaping(Bool)->Void){
         guard controller==nil,server==nil else{ready(active);return}
         self.probe=probe;self.installTest=installTest
-        guard let folder=folder else{ready(false);return}
+        guard let folder=folder,FileManager.default.fileExists(atPath:folder.appendingPathComponent("appcast.xml").path) else{ready(false);return}
         do{
             server=try PrivateUpdateServer(folder:folder){[weak self] url in
                 guard let self=self,let url=url else{ready(false);return}
@@ -135,7 +143,7 @@ final class UltimateSparkleUpdates:NSObject,SPUUpdaterDelegate,SPUStandardUserDr
     func toggleExperimental(){settings.set(!experimental,forKey:"ExperimentalUpdates");controller?.updater.resetUpdateCycleAfterShortDelay()}
     func resumeChecks(){if !deferred{controller?.updater.resetUpdateCycleAfterShortDelay()}}
     func feedURLString(for updater:SPUUpdater)->String? {url?.absoluteString}
-    func allowedChannels(for updater:SPUUpdater)->Set<String>{experimental ? ["experimental"]:[]}
+    func allowedChannels(for updater:SPUUpdater)->Set<String>{[]}
     // Background checks and downloads can proceed while playing; only
     // presentation of a scheduled update is deferred in fullscreen.
     func standardUserDriverShouldHandleShowingScheduledUpdate(_ update:SUAppcastItem,andInImmediateFocus immediateFocus:Bool)->Bool{!deferred}

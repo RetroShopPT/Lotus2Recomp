@@ -3,6 +3,9 @@ import Metal
 import MetalKit
 import GameController
 import QuartzCore
+#if PAULA_HD_RC2
+import SwiftUI
+#endif
 
 private let w=320, h=200, rgbaBytes=320*200*4
 enum Controls {
@@ -52,13 +55,13 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
-    static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int06.display-d12.configuration"
+    static let updatesAllowed=true
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.27 Hybrid — INT-06 / D12 Qualification"
+    static let version="0.27 Hybrid — Qualification"
     static let hybridAvailable=true
     #else
-    static let version="0.3"
+    static let version="0.27 — Test"
     static let hybridAvailable=false
     #endif
 }
@@ -66,6 +69,11 @@ struct FramePacket {
     var status=LotusPreviewStatus()
     var rgba:Data?
     var pcm:[Int16]=[]
+    var raw4:[Float]=[]
+    var raw4Failed=false
+    #if PAULA_HD_RC2
+    var studioReading:PaulaStudioReading?
+    #endif
     var audioStatus=LotusAudioStatus()
     var pcmHash:UInt64=0
     var epoch:UInt64=0
@@ -108,6 +116,42 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var audioBackend="Original"
     // Serialized emulation-worker diagnostic, never a capture of game samples.
     private var diagnosticPCMHash:UInt64=1469598103934665603
+    private var raw4Active=false
+    private var studioOwnsRaw4=false
+    private var raw4Levels:String?
+    private var outputSelectionForSession:UInt32?{
+        #if PAULA_HD_RC2
+        return selectedPaulaOutput
+        #else
+        return nil
+        #endif
+    }
+    private var bufferProfileForSession:String{
+        #if PAULA_HD_RC2
+        return selectedBufferProfile.rawValue
+        #else
+        return "classic"
+        #endif
+    }
+    private var originalAudioItem:NSMenuItem?,spatialAudioItem:NSMenuItem?
+    private var spatialSmoke:Bool { ProcessInfo.processInfo.arguments.contains("--spatial-audio-smoke-test") }
+    private var studioSmoke:Bool { ProcessInfo.processInfo.arguments.contains("--studio-audio-smoke-test") }
+    #if PAULA_HD_RC2
+    private let studioModel=PaulaStudioModel()
+    private let studioCapture=PaulaStudioCapture()
+    private var studioPanel:NSPanel?
+    private var studioExportInFlight=false
+    private var selectedPaulaOutput:UInt32?
+    private var selectedBufferProfile:PaulaBufferProfile = .classic
+    private var lastRouteReading:Double=0
+    private var studioRouteReadings=0
+    // Monitor and its epoch belong exclusively to the emulation worker.
+    private var studioMonitor:PaulaStudioMonitor?
+    private var studioMonitorEpoch:UInt64?
+    private var studioReadings=0
+    private var studioSmokeHash:UInt64=1469598103934665603
+    private var studioSmokeSamples=0
+    #endif
     private var epoch:UInt64=0,lastStepTime:Double=0,smokePaused=false
     private var window:NSWindow!, game:GameView!, statusLabel:NSTextField!, timer:Timer?
     private var motionRendering=false
@@ -203,14 +247,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         fpsLabel=fps
         installMenu()
         window.contentView=root
-        if !smoke && !audioSmoke && PreviewBuild.hybridAvailable && PreviewBuild.updatesAllowed{
+        if !smoke && !audioSmoke && PreviewBuild.updatesAllowed{
             #if LOTUS_SPARKLE
             sparkle.deferred=startFullscreen
             sparkle.notice={[weak self] version in self?.updateMenu?.title=version.map{"Update Available — "+$0} ?? "Check for Updates…"}
-            sparkle.start(folder:UltimateSparkleUpdates.defaultFolder()){[weak self] ok in
+            sparkle.start(folder:sparkle.selectedFolder()){[weak self] ok in
                 if ok{self?.refreshSparkleMenu()}
                 else{
-                    self?.updateMenu?.title="Check for Source Updates…"
+                    self?.updateMenu?.title="Choose Updates Folder…"
                     self?.downloadsMenu?.isHidden=true;self?.experimentalMenu?.isHidden=true
                 }
             }
@@ -226,7 +270,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let panel=NSOpenPanel();panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
             panel.message="Seleciona o ADF Amiga de referência. Os dados não são incluídos na aplicação."
             panel.beginSheetModal(for:window){[weak self] result in
-                if result == .OK,let url=panel.url {self?.open(url.path)}
+                if result == .OK,let url=panel.url {self?.open(PrivateGameData.resolve(bundled:url)?.path ?? url.path)}
                 else {NSApp.terminate(nil)}
             }
         }
@@ -237,7 +281,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let menu=NSMenu(title:"Ultimate Lotus 2");appItem.submenu=menu
         let about=NSMenuItem(title:"About Ultimate Lotus 2",action:#selector(showAbout),keyEquivalent:"")
         about.target=self;menu.addItem(about)
-        if PreviewBuild.hybridAvailable && PreviewBuild.updatesAllowed{
+        if PreviewBuild.updatesAllowed{
             let check=NSMenuItem(title:"Check for Updates…",action:#selector(checkForUpdates),keyEquivalent:"")
             check.target=self;menu.addItem(check);updateMenu=check
             let auto=NSMenuItem(title:"Automatically Check for Updates",action:#selector(toggleUpdateChecks),keyEquivalent:"")
@@ -245,8 +289,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             #if LOTUS_SPARKLE
             let downloads=NSMenuItem(title:"Install Updates on Quit",action:#selector(toggleUpdateDownloads),keyEquivalent:"")
             downloads.target=self;downloads.state = .on;menu.addItem(downloads);downloadsMenu=downloads
-            let experimental=NSMenuItem(title:"Include Experimental Updates",action:#selector(toggleExperimentalUpdates),keyEquivalent:"")
-            experimental.target=self;experimental.state=sparkle.experimental ? .on:.off;menu.addItem(experimental);experimentalMenu=experimental
+            let folder=NSMenuItem(title:"Choose Updates Folder…",action:#selector(chooseUpdatesFolder),keyEquivalent:"")
+            folder.target=self;menu.addItem(folder)
             #endif
         }
         menu.addItem(.separator())
@@ -268,11 +312,232 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         quick.keyEquivalentModifierMask=[.command,.control];quick.target=self;view.addItem(quick)
         let fps=NSMenuItem(title:"Show FPS Counter",action:#selector(toggleFPSCounter),keyEquivalent:"")
         fps.target=self;fps.state=configuration.fpsVisible ? .on:.off;view.addItem(fps);fpsMenu=fps
+        #if PAULA_HD_RC2
+        let audioItem=NSMenuItem();main.addItem(audioItem);let audioMenu=NSMenu(title:"Audio");audioItem.submenu=audioMenu
+        let original=NSMenuItem(title:"Original stereo (paused)",action:#selector(selectPaulaProfile(_:)),keyEquivalent:"")
+        original.tag=0;original.target=self;original.state = .on;audioMenu.addItem(original);originalAudioItem=original
+        let spatial=NSMenuItem(title:"Paula Spatial 3D — headphones (paused)",action:#selector(selectPaulaProfile(_:)),keyEquivalent:"")
+        spatial.tag=1;spatial.target=self;audioMenu.addItem(spatial);spatialAudioItem=spatial
+        audioMenu.addItem(.separator())
+        let studio=NSMenuItem(title:"Paula HD Engine — Studio…",action:#selector(openPaulaStudio),keyEquivalent:"")
+        studio.target=self;audioMenu.addItem(studio)
+        #endif
         let helpItem=NSMenuItem();main.addItem(helpItem);let help=NSMenu(title:"Help");helpItem.submenu=help
         let manual=NSMenuItem(title:"User Manual…",action:#selector(openUserManual),keyEquivalent:"")
         manual.target=self;help.addItem(manual)
         NSApp.mainMenu=main;NSApp.helpMenu=help
     }
+    private func refreshAudioMenu(){
+        originalAudioItem?.state=(raw4Active || audio?.digitalActive==true) ? .off:.on
+        spatialAudioItem?.state=raw4Active ? .on:.off
+        #if PAULA_HD_RC2
+        studioModel.renderer=audio?.rendererName ?? "Unavailable"
+        #endif
+    }
+    @objc private func selectPaulaProfile(_ sender:NSMenuItem){
+        guard ready,paused,!busy,!closing,!smoke,!audioSmoke,window.attachedSheet==nil,
+              configurationPanel==nil,quickOverlay==nil,manualViewer==nil,mappingPanel==nil else {
+            statusLabel?.stringValue="Pause the game and close Studio before changing audio.";return
+        }
+        #if PAULA_HD_RC2
+        guard studioCapture.state != .recording else{studioModel.status="Stop capture before switching audio profiles.";return}
+        #endif
+        let spatial=sender.tag==1
+        guard spatial != raw4Active || (!spatial && audio?.digitalActive==true) else{return}
+        if spatial {
+            guard audioBackend=="ARK Original" else {statusLabel.stringValue="Spatial requires the shared ARK audio build.";return}
+            let confirm=NSAlert();confirm.messageText="Paula Spatial 3D"
+            confirm.informativeText="Use stereo headphones. This experimental mode spatializes four chip voices, not actual game-world objects. It does not change the system output device. Audio restarts while the game stays paused."
+            confirm.addButton(withTitle:"Enable");confirm.addButton(withTitle:"Cancel")
+            guard confirm.runModal() == .alertFirstButtonReturn,ready,paused,!busy,!closing else{return}
+            guard worker.sync(execute:{lotus_preview_audio_raw4_start() != 0}) else{statusLabel.stringValue="Paula RAW4 monitor unavailable.";return}
+            raw4Active=true
+        } else {
+            worker.sync{lotus_preview_audio_raw4_stop()};raw4Active=false;raw4Levels=nil
+        }
+        audio?.shutdown();audio=nil
+        do {
+            audio=try HostPCMOutput(muted:configuration.muted,ntsc:activeVideo == .ntsc,spatial:spatial,outputID:outputSelectionForSession,bufferProfile:bufferProfileForSession)
+            audio?.setVolume(configuration.volume,muted:configuration.muted)
+            audio?.suspend();audioError=nil
+            statusLabel.stringValue="Audio: "+(audio?.rendererName ?? "Unavailable")+" — Esc to resume"
+        } catch {fallbackToOriginal("Spatial output unavailable: "+String(describing:error))}
+        refreshAudioMenu()
+    }
+    private func fallbackToOriginal(_ reason:String){
+        audio?.shutdown();audio=nil
+        if raw4Active {
+            #if PAULA_HD_RC2
+            if studioCapture.state == .recording && studioCapture.includesRaw4{studioCapture.invalidate();syncStudioCapture()}
+            #endif
+            worker.sync{lotus_preview_audio_raw4_stop()};raw4Active=false
+        }
+        raw4Levels=nil;audioError=reason
+        #if PAULA_HD_RC2
+        selectedPaulaOutput=nil;studioModel.selectedOutput=0
+        selectedBufferProfile = .classic;studioModel.bufferProfile = .classic
+        #endif
+        refreshAudioMenu()
+        // Automated qualification must not claim success after a fallback.
+        if spatialSmoke || studioSmoke{print("AUDIO_ENHANCED_FAIL "+reason);fflush(stdout);exit(5)}
+        do {
+            audio=try HostPCMOutput(muted:configuration.muted||audioSmoke,ntsc:activeVideo == .ntsc)
+            audio?.setVolume(configuration.volume,muted:configuration.muted||audioSmoke)
+            if paused{audio?.suspend()}
+        }catch{audioError=reason+"; Original restart failed: "+String(describing:error)}
+        statusLabel?.stringValue=audio == nil ? "Audio unavailable":reason+" — Original restored"
+        refreshAudioMenu()
+        #if PAULA_HD_RC2
+        studioModel.status=statusLabel?.stringValue ?? reason
+        #endif
+    }
+    #if PAULA_HD_RC2
+    @objc private func openPaulaStudio(){
+        guard ready,!closing,!smoke,!audioSmoke,!gameOnly,configurationPanel==nil,quickOverlay==nil,
+              manualViewer==nil,mappingPanel==nil,window.attachedSheet==nil else{return}
+        if let p=studioPanel{
+            if !p.isVisible{studioModel.reading=nil;refreshPaulaOutputs()}
+            p.makeKeyAndOrderFront(nil);return
+        }
+        let p=NSPanel(contentRect:NSRect(x:0,y:0,width:680,height:660),
+                      styleMask:[.titled,.closable,.resizable,.utilityWindow],backing:.buffered,defer:false)
+        p.title="Paula HD Engine — Studio RC6";p.isReleasedWhenClosed=false
+        p.isFloatingPanel=true;p.hidesOnDeactivate=false
+        p.contentViewController=NSHostingController(rootView:PaulaStudioView(model:studioModel,
+            apply:{[weak self] in self?.applyPaulaEQ()},
+            record:{[weak self] in self?.togglePaulaCapture()},
+            export:{[weak self] in self?.exportPaulaCapture()},
+            discard:{[weak self] in self?.discardPaulaCapture()},
+            exportVoices:{[weak self] in self?.exportPaulaVoices()},
+            applyOutput:{[weak self] in self?.applyPaulaOutput()},
+            refreshOutputs:{[weak self] in self?.refreshPaulaOutputs()}))
+        studioPanel=p;syncStudioCapture();refreshAudioMenu();refreshPaulaOutputs()
+        studioModel.status=paused ? "Paused — resume to measure" : "Monitoring original guest PCM"
+        p.center();p.makeKeyAndOrderFront(nil)
+    }
+    private func applyPaulaEQ(){
+        guard ready,paused,!busy,!closing,!studioExportInFlight,studioModel.eq.valid,
+              studioCapture.state != .recording else{studioModel.status="Pause the game before applying EQ.";return}
+        if raw4Active{worker.sync{lotus_preview_audio_raw4_stop()};raw4Active=false;raw4Levels=nil}
+        let q=studioModel.eq
+        audio?.shutdown();audio=nil
+        do{
+            audio=try HostPCMOutput(muted:configuration.muted,ntsc:activeVideo == .ntsc,
+                                    eqGains:[q.bass,q.middle,q.treble],outputID:selectedPaulaOutput,bufferProfile:bufferProfileForSession)
+            audio?.setVolume(configuration.volume,muted:configuration.muted)
+            audio?.suspend();audioError=nil;studioModel.status="Digital HD applied — resume with Esc"
+        }catch{fallbackToOriginal("EQ output unavailable: "+String(describing:error))}
+        refreshAudioMenu()
+    }
+    private func refreshPaulaOutputs(){
+        studioModel.outputDevices=PaulaAudioRoutes.outputs()
+        if let id=selectedPaulaOutput,!studioModel.outputDevices.contains(where:{$0.id==id}){
+            studioModel.status="Selected output is no longer available."
+        }
+        studioModel.route=audio?.routeReading()
+        studioModel.bufferReading=audio?.bufferReading()
+    }
+    private func applyPaulaOutput(){
+        guard ready,paused,!busy,!closing,!studioExportInFlight,studioCapture.state != .recording else{
+            studioModel.status="Pause the game and stop capture before selecting output.";return
+        }
+        let desired:UInt32?=studioModel.selectedOutput==0 ? nil:studioModel.selectedOutput
+        let requestedBuffer=studioModel.bufferProfile
+        if let id=desired,PaulaAudioRoutes.device(id)==nil{
+            studioModel.status="Output unavailable. Refresh the device list.";return
+        }
+        // Keep the profile and actual applied EQ, not the unapplied UI draft.
+        let spatial=raw4Active,gains=audio?.appliedEQ
+        audio?.shutdown();audio=nil
+        do{
+            audio=try HostPCMOutput(muted:configuration.muted,ntsc:activeVideo == .ntsc,
+                spatial:spatial,eqGains:gains,outputID:desired,bufferProfile:requestedBuffer.rawValue)
+            audio?.setVolume(configuration.volume,muted:configuration.muted)
+            audio?.suspend()
+            selectedPaulaOutput=desired;selectedBufferProfile=requestedBuffer;audioError=nil
+            studioModel.status="Output and buffer applied — resume with Esc"
+        }catch{fallbackToOriginal("Output selection failed: "+String(describing:error))}
+        refreshAudioMenu();refreshPaulaOutputs()
+    }
+    private func syncStudioCapture(){
+        if studioOwnsRaw4 && studioCapture.state != .recording {
+            worker.sync{lotus_preview_audio_raw4_stop()}
+            studioOwnsRaw4=false
+        }
+        studioModel.frames=studioCapture.frames
+        studioModel.recording=studioCapture.state == .recording
+        studioModel.canExport=studioCapture.state == .complete && !studioExportInFlight
+        studioModel.canExportVoices=studioModel.canExport && studioCapture.includesRaw4
+    }
+    private func togglePaulaCapture(){
+        guard ready,!closing,!studioExportInFlight else{return}
+        if studioCapture.state == .recording {
+            studioCapture.stop();studioModel.status="Capture stopped — private PCM ready";syncStudioCapture();return
+        }
+        guard paused,!busy else{studioModel.status="Pause the game before arming capture.";return}
+        guard studioCapture.state == .idle else{studioModel.status="Export or discard the previous capture first.";return}
+        let voices=studioModel.captureVoices
+        if voices && !raw4Active {
+            guard worker.sync(execute:{lotus_preview_audio_raw4_start() != 0}) else{
+                studioModel.status="RAW4 monitor unavailable. Original playback is unchanged.";return
+            }
+            studioOwnsRaw4=true
+        }
+        do{try studioCapture.start(includeRaw4:voices);studioModel.status="Armed — resume to capture up to 30 seconds."}
+        catch{
+            studioModel.status="Capture could not start."
+            if studioOwnsRaw4{worker.sync{lotus_preview_audio_raw4_stop()};studioOwnsRaw4=false}
+        }
+        syncStudioCapture()
+    }
+    private func discardPaulaCapture(){
+        guard !studioExportInFlight,studioCapture.state != .recording else{return}
+        studioCapture.discard();syncStudioCapture();studioModel.status="Capture discarded."
+    }
+    private func exportPaulaCapture(){
+        guard ready,paused,!busy,!closing,!studioExportInFlight,studioCapture.state == .complete else{
+            studioModel.status="Pause the game and complete capture before exporting.";return
+        }
+        let format=studioModel.masterFormat,enhance=studioModel.enhanceMaster,q=studioModel.eq
+        let panel=NSSavePanel();panel.allowedFileTypes=["flac"];panel.nameFieldStringValue="Paula-master.flac"
+        panel.message="Choose a new private destination. "+format.rawValue
+        guard panel.runModal() == .OK,let url=panel.url,paused,!busy,!closing,
+              let pcm=try? studioCapture.completedPCM() else{return}
+        studioExportInFlight=true;syncStudioCapture();studioModel.status="Mastering and verifying FLAC…"
+        DispatchQueue.global(qos:.utility).async{[weak self] in
+            let result=Result{try PaulaMastering.exportStereo(pcm,format:format,enhance:enhance,eq:q,to:url)}
+            DispatchQueue.main.async{
+                guard let self=self else{return}
+                self.studioExportInFlight=false;self.syncStudioCapture()
+                switch result {
+                case .success(let r):self.studioModel.status="Verified FLAC — \(r.rate) Hz / \(r.bits)-bit / \(r.frames) frames"
+                case .failure(let e):self.studioModel.status="Export failed: "+String(describing:e)
+                }
+            }
+        }
+    }
+    private func exportPaulaVoices(){
+        guard ready,paused,!busy,!closing,!studioExportInFlight,
+              studioCapture.state == .complete else{studioModel.status="Pause and complete RAW4 capture first.";return}
+        let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.canChooseFiles=false
+        panel.allowsMultipleSelection=false;panel.message="Choose a private parent folder for four mono FLAC stems."
+        guard panel.runModal() == .OK,let parent=panel.url,paused,!busy,!closing,
+              let raw=try? studioCapture.completedRaw4() else{return}
+        let folder=parent.appendingPathComponent("Paula-stems-"+UUID().uuidString,isDirectory:true)
+        studioExportInFlight=true;syncStudioCapture();studioModel.status="Verifying four discrete chip voices…"
+        DispatchQueue.global(qos:.utility).async{[weak self] in
+            let result=Result{try PaulaMastering.exportRaw4(raw,to:folder)}
+            DispatchQueue.main.async{
+                guard let self=self else{return}
+                self.studioExportInFlight=false;self.syncStudioCapture()
+                switch result{
+                case .success:self.studioModel.status="Four verified mono stems: "+folder.lastPathComponent
+                case .failure(let e):self.studioModel.status="Stem export failed: "+String(describing:e)
+                }
+            }
+        }
+    }
+    #endif
     @objc private func openUserManual(){
         guard !closing,window != nil else{return}
         if let viewer=manualViewer{viewer.showReader();return}
@@ -356,6 +621,23 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         experimentalMenu?.state=sparkle.experimental ? .on:.off
     }
     @objc private func toggleUpdateDownloads(){sparkle.toggleDownloads();refreshSparkleMenu()}
+    @objc private func chooseUpdatesFolder(){
+        guard !sparkle.active else {
+            let alert=NSAlert();alert.messageText="Updates folder already connected"
+            alert.informativeText="The selected folder is in use. Choose a new folder after restarting the application with the old folder unavailable."
+            alert.runModal();return
+        }
+        let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.canChooseFiles=false
+        panel.allowsMultipleSelection=false;panel.message="Select the locally synchronized private Lotus Updates folder containing appcast.xml."
+        guard panel.runModal() == .OK,let folder=panel.url else{return}
+        sparkle.rememberFolder(folder)
+        sparkle.start(folder:folder){[weak self] ok in
+            guard let self=self else{return}
+            if ok{self.updateMenu?.title="Check for Updates…";self.downloadsMenu?.isHidden=false;self.refreshSparkleMenu();self.sparkle.check()}
+            else{let alert=NSAlert();alert.messageText="Updates unavailable";alert.informativeText="Verify that the signed feed and archives are available offline in the selected folder.";alert.runModal()}
+        }
+    }
+
     @objc private func toggleExperimentalUpdates(){sparkle.toggleExperimental();refreshSparkleMenu()}
     #endif
     @objc private func toggleUpdateChecks(){
@@ -371,11 +653,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         guard !gameOnly,PreviewBuild.updatesAllowed else{return}
         #if LOTUS_SPARKLE
         if sparkle.active{sparkle.check();return}
-        #endif
+        chooseUpdatesFolder()
+        return
+        #else
         checkUpdates(manual:true)
+        #endif
     }
     private func checkUpdates(manual:Bool){
-        guard !updateInFlight,PreviewBuild.hybridAvailable,PreviewBuild.updatesAllowed else{return}
+        guard !updateInFlight,PreviewBuild.updatesAllowed else{return}
         updateInFlight=true;updateMenu?.title="Checking for Updates…"
         AmigaUpdateCheck.fetch(from:updateURL){[weak self] feed in
             DispatchQueue.main.async{
@@ -495,18 +780,48 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             "controller":[.init("Active host backend",classicMode ? (hidAvailable ? "Classic USB HID":"Classic USB HID unavailable") : "GameController",.snapshot)],
             "audio":[.init("Host audio output",hostAudio,.snapshot),
                      .init("Original PCM backend",ready ? audioBackend:nil,.snapshot),
+                     .init("Host renderer",audio.map{$0.rendererName},.snapshot),
+                     .init("RAW4 channel peaks",raw4Levels,.snapshot),
+                     .init("Audio fallback",audioError,.snapshot),
                      .init("Queued PCM frames",audio.map{String($0.budget.pending)},.snapshot)],
             "chipset":[.init("Guest fields",String(status.frame),.snapshot),.init("Blitter operations",String(status.blits),.snapshot)]
         ]
     }
+    private func synchronizeInterfaceSupport()->Bool {
+        interfaceHost.synchronize(configuration:configuration,video:activeVideo,pictureNames:CRTMode.allCases.map{$0.name},
+            manualAvailable:(try? LotusManualCatalogue.load()) != nil,backupAvailable:!smoke && !audioSmoke)
+    }
+    private func studioFeatureTicket(_ action:LotusStudioAction)->InterfaceActionTicket? {
+        guard ready,!closing,synchronizeInterfaceSupport() else{return nil}
+        return interfaceHost.actionTicket(for:action)
+    }
+    private func openStudioFeature(_ action:LotusStudioAction,ticket:InterfaceActionTicket){
+        guard ready,!closing,paused,!gameOnly,configurationPanel != nil,mappingPanel==nil,
+              quickOverlay==nil,manualViewer==nil,window.attachedSheet==nil,
+              synchronizeInterfaceSupport(),interfaceHost.canOpen(action,ticket:ticket) else{return}
+        // A page route stays within Studio: no pause ownership transfer or modal tool.
+        if let pageID=action.pageID{configurationPanel?.openHostPage(pageID);return}
+        // Closing Studio must not resume gameplay while transitioning to another modal tool.
+        resumeAfterConfiguration=false
+        configurationPanel?.close()
+        guard configurationPanel==nil,!closing else{return}
+        switch action {
+        case .createBackup:createSettingsBackup()
+        case .restoreBackup:restoreSettingsBackup()
+        case .backupFolder:showBackupFolder()
+        case .userManual:openUserManual()
+        case .displaySettings,.audioSettings,.controllerSettings:break // handled above
+        }
+    }
     @objc private func showConfiguration(){
-        guard ready,!closing,!gameOnly,manualViewer==nil,quickOverlay==nil else{return}
+        guard ready,!closing,!gameOnly,manualViewer==nil,quickOverlay==nil,window.attachedSheet==nil else{return}
         if let panel=configurationPanel {panel.window?.makeKeyAndOrderFront(nil);return}
         let dashboardSnapshot=interfaceDashboardSnapshot()
         // Existing counters only; keep the old detailed entry snapshot and add scoped capability rows.
         var metrics:[InterfaceMetric]=[.init(.performance,"Render errors",Double(renderErrors),unit:"count"),
                                       .init(.performance,"Guest fields",Double(status.frame),unit:"count")]
         if let audio=audio { metrics.append(.init(.audio,"Queued PCM frames",Double(audio.budget.pending),unit:"frames")) }
+        _=synchronizeInterfaceSupport()
         let featureSnapshot=interfaceHost.dashboard(configuration:configuration,video:activeVideo,
             pictureNames:CRTMode.allCases.map{$0.name},metrics:metrics,now:ProcessInfo.processInfo.systemUptime)
 
@@ -520,9 +835,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             fullscreen:{[weak self] in self?.toggleFullScreen()},
             configureControllers:{[weak self] in self?.showControllerMapping()},
             buildVersion:PreviewBuild.version,
-            checkUpdates:PreviewBuild.hybridAvailable && PreviewBuild.updatesAllowed ? {[weak self] in self?.checkForUpdates()} : nil,
+            checkUpdates:PreviewBuild.updatesAllowed ? {[weak self] in self?.checkForUpdates()} : nil,
             showAbout:{[weak self] in self?.showAbout()},themeDefaults:defaults,
             dashboardSnapshot:dashboardSnapshot,featureSnapshot:featureSnapshot,
+            featureTicket:{[weak self] action in self?.studioFeatureTicket(action)},
+            featureAction:{[weak self] action,ticket in self?.openStudioFeature(action,ticket:ticket)},
             readVisual:{[weak self] in
                 guard let self=self,self.studioVisualScope==scope,self.ready,self.paused,!self.closing,
                       self.configurationPanel != nil,self.manualViewer==nil,self.quickOverlay==nil,self.mappingPanel==nil else{return nil}
@@ -654,7 +971,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         return options
     }
     private func open(_ path:String) {
-        let engine=activeEngine,video=activeVideo
+        let engine=activeEngine,video=activeVideo,wantsSpatial=spatialSmoke,wantsStudio=studioSmoke
+        let requestedBuffer=ProcessInfo.processInfo.arguments.first(where:{$0.hasPrefix("--buffer=")}).map{String($0.dropFirst(9))} ?? "classic"
         let legacyAudio=ProcessInfo.processInfo.environment["LOTUS_LEGACY_PAULA"]=="1"
         worker.async { [weak self] in
             #if LOTUS_HYBRID_PREVIEW
@@ -666,6 +984,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let code=path.withCString{lotus_preview_open($0)}
             let pcmEnabled=code==0 ? lotus_preview_audio_enable() != 0:false
             let backend=lotus_preview_audio_backend()==1 ? "ARK Original":"Original"
+            let tapped=(wantsSpatial || wantsStudio) && pcmEnabled && lotus_preview_audio_raw4_start() != 0
             DispatchQueue.main.async {
                 guard let self=self,!self.closing else{return}
                 if code != 0 {
@@ -673,17 +992,41 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     if self.smoke || self.audioSmoke {exit(2)}
                     return
                 }
+                #if LOTUS_ARK_AUDIO_QUALIFICATION
+                guard pcmEnabled else{print("ARK_AUDIO_INIT_FAIL");exit(5)}
+                #endif
                 self.audioBackend=backend
+                self.raw4Active=wantsSpatial && tapped
+                self.studioOwnsRaw4=wantsStudio && tapped
+                self.refreshAudioMenu()
+                if (wantsSpatial || wantsStudio) && !tapped{print("AUDIO_ENHANCED_FAIL RAW4 unavailable");exit(5)}
                 if self.smoke || self.audioSmoke{print("AUDIO_BACKEND "+backend);fflush(stdout)}
                 if !self.smoke {
                     do {
                         guard pcmEnabled else {throw PCMOutputError.format}
-                        self.audio=try HostPCMOutput(muted:self.audioSmoke,ntsc:video == .ntsc)
+                        self.audio=try HostPCMOutput(muted:self.audioSmoke,ntsc:video == .ntsc,spatial:wantsSpatial,
+                            eqGains:wantsStudio ? [0,-6,0]:nil,bufferProfile:requestedBuffer)
+                        #if PAULA_HD_RC2
+                        self.selectedBufferProfile=PaulaBufferProfile(rawValue:requestedBuffer) ?? .classic
+                        self.studioModel.bufferProfile=self.selectedBufferProfile
+                        if wantsStudio{
+                            guard let id=PaulaAudioRoutes.defaultOutputID() else{throw PaulaRouteError.unavailable}
+                            // Same device only. Verify explicit selection in the actual game graph.
+                            self.audio?.shutdown()
+                            self.audio=try HostPCMOutput(muted:true,ntsc:video == .ntsc,eqGains:[0,-6,0],outputID:id,bufferProfile:requestedBuffer)
+                            self.selectedPaulaOutput=id
+                            guard self.audio?.routeReading().device?.id==id,PaulaAudioRoutes.defaultOutputID()==id else{throw PaulaRouteError.readback}
+                            try self.studioCapture.start(includeRaw4:true);self.syncStudioCapture()
+                            print("AUDIO_STUDIO_START "+(self.audio?.rendererName ?? "Unavailable")+" localRouteReadback=1")
+                        }
+                        #endif
+                        if wantsSpatial{print("AUDIO_SPATIAL_START "+(self.audio?.rendererName ?? "Unavailable"));fflush(stdout)}
                         self.audio?.setVolume(self.configuration.volume,muted:self.audioSmoke || self.configuration.muted)
                     } catch {self.audioError=String(describing:error);if self.audioSmoke {print("AUDIO_INIT_FAIL \(error)");exit(5)}}
                 }
                 self.interfaceHost.start(configuration:self.configuration,video:self.activeVideo,
-                    pictureNames:CRTMode.allCases.map{$0.name})
+                    pictureNames:CRTMode.allCases.map{$0.name},manualAvailable:(try? LotusManualCatalogue.load()) != nil,
+                    backupAvailable:!self.smoke && !self.audioSmoke)
                 self.ready=true
                 if self.startFullscreen {self.toggleFullScreen()}
                 self.timer=Timer.scheduledTimer(withTimeInterval:0.002,repeats:true){[weak self] _ in self?.tick()}
@@ -764,13 +1107,19 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.isPaused = !motionRendering || paused
         if paused {attractCapture.stop();audio?.suspend();statusLabel.stringValue="PAUSA — Esc para continuar"}
         else {audio?.resume();lastStepTime=0}
+        #if PAULA_HD_RC2
+        if paused {
+            if studioCapture.state == .recording && studioCapture.frames>0{studioCapture.stop();syncStudioCapture()}
+            studioModel.reading=nil;studioModel.status="Paused — capture stops at the last accepted packet"
+        }else{studioModel.status="Monitoring original guest PCM"}
+        #endif
     }
     private func tick() {
         attractCapture.expire(now:ProcessInfo.processInfo.systemUptime)
         guard ready,!closing,!paused,!busy,manualViewer==nil,quickOverlay==nil else{return}
         if let a=audio,!a.running {
-            a.shutdown();audio=nil;audioError="Dispositivo de áudio interrompido"
-            if audioSmoke {exit(5)}
+            if raw4Active || a.digitalActive || outputSelectionForSession != nil {fallbackToOriginal("Audio route interrupted")}
+            else {a.shutdown();audio=nil;audioError="Dispositivo de áudio interrompido";if audioSmoke {exit(5)}}
         }
         if let a=audio {
             guard a.budget.pending<a.targetFrames else{return}
@@ -804,7 +1153,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let p2=swapPorts ? secondary:player1
         let automated=smoke||audioSmoke
         let accelerated=smoke
-        let racing=raceSmoke,ntsc=activeVideo == .ntsc
+        let racing=raceSmoke,ntsc=activeVideo == .ntsc,wantsRaw4=raw4Active || studioOwnsRaw4
+        #if PAULA_HD_RC2
+        let wantsStudioMonitor=studioSmoke || studioPanel?.isVisible==true
+        #endif
         worker.async { [weak self] in
             let workerStart=d10Measure ? ProcessInfo.processInfo.systemUptime:0
             var packet=FramePacket()
@@ -847,6 +1199,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let copied=data.withUnsafeMutableBytes{lotus_preview_copy_rgba($0.bindMemory(to:UInt8.self).baseAddress,rgbaBytes)}
             if copied != 0 {packet.rgba=data}
             var temp=[Int16](repeating:0,count:4096*2)
+            var voices=[Float](repeating:0,count:wantsRaw4 ? 4096*4:0)
             while true {
                 let n=temp.withUnsafeMutableBufferPointer{lotus_preview_audio_drain($0.baseAddress,4096)}
                 if n==0 {break}
@@ -855,7 +1208,28 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     for v in temp.prefix(n*2){self.diagnosticPCMHash=(self.diagnosticPCMHash ^ UInt64(UInt16(bitPattern:v))) &* 1099511628211}
                 }
                 if !accelerated {packet.pcm.append(contentsOf:temp.prefix(n*2))}
+                if wantsRaw4 {
+                    let got=voices.withUnsafeMutableBufferPointer{lotus_preview_audio_raw4_pop($0.baseAddress,n)}
+                    if got != n {packet.raw4Failed=true}
+                    else {
+                        // Test alignment against this exact original frame block.
+                        for i in 0..<n {
+                            if (voices[4*i]+voices[4*i+3])*0.5 != Float(temp[2*i])/32768 ||
+                               (voices[4*i+1]+voices[4*i+2])*0.5 != Float(temp[2*i+1])/32768 {
+                                packet.raw4Failed=true;break
+                            }
+                        }
+                        if !packet.raw4Failed {packet.raw4.append(contentsOf:voices.prefix(4*n))}
+                    }
+                }
             }
+            #if PAULA_HD_RC2
+            if wantsStudioMonitor,let self=self {
+                if self.studioMonitor==nil{self.studioMonitor=PaulaStudioMonitor()}
+                if self.studioMonitorEpoch != packetEpoch{self.studioMonitor?.reset();self.studioMonitorEpoch=packetEpoch}
+                packet.studioReading=self.studioMonitor?.observe(packet.pcm)
+            }else{self?.studioMonitor=nil;self?.studioMonitorEpoch=nil}
+            #endif
             lotus_preview_audio_status(&packet.audioStatus)
             lotus_preview_status(&packet.status)
             if packet.status.fault != 0{packet.error=String(cString:lotus_preview_fault())}
@@ -885,6 +1259,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         #endif
         raceInputs |= packet.inputFlags
         if let err=packet.error {
+            #if PAULA_HD_RC2
+            studioCapture.invalidate();syncStudioCapture();studioModel.reading=nil
+            #endif
             closeQuickSettings(allowResume:false);attractCapture.stop();paused=true;game.isPaused=true;presenter.resetMotion();audio?.suspend();statusLabel.stringValue="Motor interrompido: \(err)"
             if smoke || audioSmoke {print("GUI fault: \(err)");exit(3)}
             return
@@ -892,6 +1269,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if packet.status.valid_image==0 || packet.epoch != epoch {presenter.resetMotion()}
         if let rgba=packet.rgba {
             guard presenter.upload(rgba,sequence:packet.status.valid_image != 0 && packet.epoch==epoch ? packet.status.frame:nil) else{
+                #if PAULA_HD_RC2
+                studioCapture.invalidate();syncStudioCapture();studioModel.reading=nil
+                #endif
                 closeQuickSettings(allowResume:false);attractCapture.stop();renderErrors+=1;paused=true;game.isPaused=true;audio?.suspend()
                 statusLabel.stringValue="Metal texture allocation failed"
                 if smoke || audioSmoke{exit(3)}
@@ -905,11 +1285,51 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
         observeD10()
         updateFPS()
-        if let a=audio {
-            do {try a.enqueue(packet.pcm)}
-            catch {a.shutdown();audio=nil;audioError=String(describing:error);if audioSmoke {exit(5)}}
+        #if PAULA_HD_RC2
+        if let reading=packet.studioReading{studioModel.reading=reading;studioReadings+=1}
+        if studioCapture.state == .recording {
+            if packet.audioStatus.dropped_frames != 0 ||
+                (studioCapture.includesRaw4 && (packet.raw4Failed || packet.raw4.count != packet.pcm.count*2)) {
+                studioCapture.invalidate()
+            }else{
+                if studioSmoke {
+                    let n=min(packet.pcm.count,(studioCapture.maximumFrames-studioCapture.frames)*2)
+                    for x in packet.pcm.prefix(n){studioSmokeHash=(studioSmokeHash ^ UInt64(UInt16(bitPattern:x))) &* 1099511628211}
+                    studioSmokeSamples+=n
+                }
+                studioCapture.append(packet.pcm,raw4:packet.raw4)
+            }
+            syncStudioCapture()
         }
-        let sound=audio.map{"\(audioBackend) • 48 kHz • fila \($0.budget.pending)"} ?? (audioError==nil ? "sem áudio":"áudio indisponível")
+        #endif
+        if raw4Active && (packet.raw4Failed || packet.raw4.count != packet.pcm.count*2) {
+            fallbackToOriginal("RAW4 alignment lost")
+        }
+        if raw4Active && !packet.raw4.isEmpty {
+            var peaks=[Float](repeating:0,count:4)
+            for i in packet.raw4.indices {peaks[i%4]=max(peaks[i%4],abs(packet.raw4[i]))}
+            raw4Levels=peaks.map{String(format:"%.1f dB",20*log10(Double(max($0,0.001))))}.joined(separator:" / ")
+        }
+        if let a=audio {
+            do {try a.enqueue(packet.pcm,raw4:packet.raw4)}
+            catch {
+                if raw4Active || a.digitalActive {
+                    fallbackToOriginal("Enhanced audio scheduling failed")
+                    do {try audio?.enqueue(packet.pcm)} catch {audio?.shutdown();audio=nil;audioError=String(describing:error)}
+                }else{a.shutdown();audio=nil;audioError=String(describing:error);if audioSmoke {exit(5)}}
+            }
+        }
+        #if PAULA_HD_RC2
+        if studioModel.renderer != (audio?.rendererName ?? "Unavailable"){refreshAudioMenu()}
+        if studioSmoke || spatialSmoke || studioPanel?.isVisible==true{
+            let now=ProcessInfo.processInfo.systemUptime
+            if now-lastRouteReading>=0.25{
+                studioModel.route=audio?.routeReading();studioModel.bufferReading=audio?.bufferReading();lastRouteReading=now
+                if studioModel.route != nil{studioRouteReadings+=1}
+            }
+        }
+        #endif
+        let sound=audio.map{"\(audioBackend) • \($0.rendererName) • 48 kHz • fila \($0.budget.pending)"} ?? (audioError==nil ? "sem áudio":"áudio indisponível")
         let controllerStatus=classicMode ? (hidAvailable ? "HID \(classic_hid_count())" : "HID indisponível") : "GC \(GCController.controllers().count)"
         #if LOTUS_HYBRID_PREVIEW
         let ratio=packet.fetchedCount>0 ? Double(packet.nativeCount)*100/Double(packet.fetchedCount):0
@@ -933,6 +1353,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if audioSmoke && status.frame>=(raceSmoke ? (activeVideo == .ntsc ? 3600:3122):(activeVideo == .ntsc ? 1300:1120)) {
             guard let a=audio else{exit(5)}
             let q=a.budget
+            if spatialSmoke{
+                guard raw4Active,a.spatialActive else{exit(5)}
+                worker.sync{lotus_preview_audio_raw4_stop()};raw4Active=false
+            }
             print("AUDIO_GUI_SMOKE frame=\(status.frame) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) coreDrops=\(packet.audioStatus.dropped_frames) scheduled=\(q.scheduled) completed=\(q.completed) peak=\(q.peak) rejected=\(q.rejected) flushed=\(q.flushed) pause=\(smokePaused)\(cpuDiagnostic)")
             fflush(stdout)
             let ok=draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && q.completed>0 && q.rejected==0 && q.peak<=q.limit && smokePaused && nativeOK
@@ -957,6 +1381,26 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     guard motionOK else{exit(8)}
                 }
             }
+            if spatialSmoke && ok {print("AUDIO_SPATIAL_PASS renderer="+a.rendererName+" raw4Aligned=1 muted=1");fflush(stdout)}
+            #if PAULA_HD_RC2
+            if studioSmoke || spatialSmoke {
+                let b=a.bufferReading()
+                guard ok,b.completionFrames==q.completed,b.completionFrames>0,
+                      b.profile==selectedBufferProfile,b.targetFrames<=a.budget.limit,
+                      b.prefillFrames<=b.targetFrames else{exit(5)}
+                print("AUDIO_BUFFER_PASS profile=\(b.profile.rawValue) target=\(b.targetFrames) prefill=\(b.prefillFrames) empty=\(b.emptyQueueEvents) raises=\(b.increases) reductions=\(b.decreases) meanPendingMs=\(b.observedMilliseconds) min=\(b.minimumPendingFrames ?? -1) max=\(b.maximumPendingFrames) observedCompleted=\(b.completionFrames)")
+            }
+            if studioSmoke {
+                guard ok,a.digitalActive,studioReadings>0,let pcm=try? studioCapture.completedPCM(),pcm.count==studioSmokeSamples else{exit(5)}
+                var hash:UInt64=1469598103934665603
+                for x in pcm{hash=(hash ^ UInt64(UInt16(bitPattern:x))) &* 1099511628211}
+                guard hash==studioSmokeHash,let raw=try? studioCapture.completedRaw4(),raw.count==pcm.count*2 else{exit(5)}
+                guard studioRouteReadings>0,let route=studioModel.route,let id=selectedPaulaOutput,
+                      route.device?.id==id,PaulaAudioRoutes.defaultOutputID()==id else{exit(5)}
+                print("AUDIO_ROUTE_PASS readings=\(studioRouteReadings) rate=\(route.formatRate ?? 0) channels=\(route.formatChannels) queueMs=\(route.queuedMilliseconds) limitMs=\(route.queueLimitMilliseconds) presentationMs=\(route.presentationMilliseconds ?? -1) defaultUnchanged=1")
+                print("AUDIO_STUDIO_PASS readings=\(studioReadings) capturedFrames=\(pcm.count/2) raw4Samples=\(raw.count) exact=1 muted=1")
+            }
+            #endif
             a.shutdown();exit(ok ? 0:6)
         }
         if raceSmoke && status.frame>=(activeVideo == .ntsc ? 3600:3122) {
@@ -1026,13 +1470,33 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
     func windowDidChangeScreen(_ notification:Notification){d8ForcedSDR=false;if game != nil{updatePresentationRate()}}
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}
-    func windowWillClose(_ notification:Notification) {closing=true;manualViewer?.close();closeQuickSettings(allowResume:false);interfaceHost.close();mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
+    func windowWillClose(_ notification:Notification) {closing=true;manualViewer?.close();closeQuickSettings(allowResume:false);interfaceHost.close();mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();if raw4Active || studioOwnsRaw4{worker.sync{lotus_preview_audio_raw4_stop()};raw4Active=false;studioOwnsRaw4=false};classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }
 @main struct PreviewMain {
     static func main() {
         let args=CommandLine.arguments
         do {
+            #if LOTUS_ARK_AUDIO_QUALIFICATION
+            // Only local self-tests and accelerated, muted race qualification.
+            // This binary must never become a second installed application.
+            let selfTests:Set<String>=["--update-test","--configuration-test","--backup-test","--quick-settings-test","--input-test","--metal-test","--audio-test","--hid-test"]
+            let testOnly=args.count==2 && selfTests.contains(args[1])
+            let raceOnly=args.contains("--race-smoke-test") &&
+                args.dropFirst().filter({!$0.hasPrefix("--")}).count==1 &&
+                !args.contains("--audio-smoke-test") && !args.contains("--realtime-race-test") &&
+                !args.contains("--realtime-display-test") && !args.contains("--fullscreen-smoke-test") &&
+                !args.contains("--display-smoke-test")
+            let modes=["--spatial-audio-smoke-test","--studio-audio-smoke-test","--paula-studio-private"]
+            let chosen=modes.filter{args.contains($0)}
+            let bufferFlags=PaulaBufferProfile.allCases.map{"--buffer="+$0.rawValue}
+            let allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--windowed"]+bufferFlags)
+            let audioOnly=chosen.count==1 && args.dropFirst().filter({!$0.hasPrefix("--")}).count==1 &&
+                args.dropFirst().filter({$0.hasPrefix("--")}).allSatisfy{allowed.contains($0)} &&
+                args.filter({$0.hasPrefix("--buffer=")}).count<=1
+            let packagedTester=Bundle.main.bundleIdentifier=="com.retroshoppt.ultimatelotus2.progressive"
+            guard packagedTester || testOnly || raceOnly || audioOnly else{print("ARK qualification requires an explicit private test or Studio session");exit(2)}
+            #endif
             if args.contains("--update-test"){
                 AmigaUpdateCheck.selfTest();PrivateGameData.selfTest()
                 #if LOTUS_SPARKLE
@@ -1078,7 +1542,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let realtimeDisplay=args.contains("--realtime-display-test")||realtimeRace
             let displaySmoke=args.contains("--display-smoke-test")||realtimeDisplay
             let smoke=args.contains("--smoke-test")||args.contains("--race-smoke-test")||fullscreenSmoke||args.contains("--display-smoke-test")
-            let audioSmoke=args.contains("--audio-smoke-test")||realtimeDisplay
+            let audioSmoke=args.contains("--audio-smoke-test")||args.contains("--spatial-audio-smoke-test")||args.contains("--studio-audio-smoke-test")||realtimeDisplay
+            if (args.contains("--spatial-audio-smoke-test") || args.contains("--studio-audio-smoke-test")) && smoke{
+                fputs("Spatial audio smoke requires non-accelerated playback.\n",stderr);exit(2)
+            }
             let defaults=UserDefaults(suiteName:PreviewBuild.preferencesSuite)!
             let automated=smoke||audioSmoke
             var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.load(defaults)
@@ -1130,11 +1597,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if args.contains("--no-smooth-motion"){config.smoothMotion=false}
             let engine=try AmigaCPUEngine.resolve(Array(args.dropFirst()),preferred:config.engine,hybridAvailable:PreviewBuild.hybridAvailable,automated:automated)
             let explicitPath=args.dropFirst().first{!$0.hasPrefix("--")}
-            let bundledPath=PrivateGameData.resolve(bundled:Bundle.main.url(forResource:"reference",withExtension:"adf"),persist:false)?.path
+            let sibling=Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("reference.adf")
+            let supplied=Bundle.main.url(forResource:"reference",withExtension:"adf") ?? (PrivateGameData.valid(sibling) ? sibling:nil)
+            let bundledPath=PrivateGameData.resolve(bundled:supplied,persist:!automated)?.path
             let path=explicitPath ?? bundledPath
             // A private packaged game opens directly, with an explicit windowed override.
             let directStart=explicitPath==nil && bundledPath != nil && !automated
-            let fullscreen=fullscreenSmoke || (!args.contains("--windowed") && (args.contains("--fullscreen") || directStart))
+            let fullscreen=fullscreenSmoke || (!args.contains("--windowed") && (args.contains("--fullscreen") || (directStart && !PreviewBuild.updatesAllowed)))
             let app=NSApplication.shared;app.setActivationPolicy(.regular)
             let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke,configuration:config,activeEngine:engine,defaults:defaults,startFullscreen:fullscreen,fullscreenSmoke:fullscreenSmoke,displaySmoke:displaySmoke)
             app.delegate=delegate

@@ -4,53 +4,151 @@ import AVFoundation
 // Reusable host-side 48 kHz stereo transport. All public methods and queue
 // accounting run on the main queue. AVAudio callbacks only enqueue completion.
 struct PCMQueueBudget {
-    struct Ticket { let epoch:UInt64, frames:Int }
+    struct Ticket { let epoch:UInt64, serial:UInt64, frames:Int }
     let limit:Int
     private(set) var pending=0, peak=0
     private(set) var scheduled:UInt64=0, completed:UInt64=0, rejected:UInt64=0, flushed:UInt64=0
     private(set) var epoch:UInt64=0
+    private var serial:UInt64=0
+    private var inFlight:[UInt64:Int]=[:]
     init(limit:Int=5760) { precondition(limit>0);self.limit=limit }
     mutating func reserve(_ count:Int)->Ticket? {
         guard count>0 else{return nil}
         guard count<=limit-pending else {rejected+=UInt64(count);return nil}
         pending+=count;peak=max(peak,pending);scheduled+=UInt64(count)
-        return Ticket(epoch:epoch,frames:count)
+        serial &+= 1
+        inFlight[serial]=count
+        return Ticket(epoch:epoch,serial:serial,frames:count)
     }
-    mutating func complete(_ ticket:Ticket) {
-        guard ticket.epoch==epoch else{return}
+    @discardableResult mutating func complete(_ ticket:Ticket)->Bool {
+        guard ticket.epoch==epoch,inFlight[ticket.serial]==ticket.frames else{return false}
         precondition(ticket.frames<=pending)
+        inFlight.removeValue(forKey:ticket.serial)
         pending-=ticket.frames;completed+=UInt64(ticket.frames)
+        return true
     }
-    mutating func reset() {flushed+=UInt64(pending);pending=0;epoch &+= 1}
+    mutating func reset() {flushed+=UInt64(pending);pending=0;epoch &+= 1;inFlight.removeAll(keepingCapacity:true)}
 }
 enum PCMOutputError:Error {case format, allocation, render, mismatch}
 final class HostPCMOutput {
     static let sampleRate:Double=48000
     static let prefill=1920, target=2880
-    let prefillFrames:Int,targetFrames:Int
+    private let fixedPrefillFrames:Int,fixedTargetFrames:Int
+    var prefillFrames:Int {
+        #if PAULA_HD_RC2
+        return adaptiveBuffer.prefillFrames
+        #else
+        return fixedPrefillFrames
+        #endif
+    }
+    var targetFrames:Int {
+        #if PAULA_HD_RC2
+        return adaptiveBuffer.targetFrames
+        #else
+        return fixedTargetFrames
+        #endif
+    }
 
     private let engine=AVAudioEngine(),player=AVAudioPlayerNode()
     private let format:AVAudioFormat
+    #if PAULA_HD_RC2
+    private var adaptiveBuffer=PaulaAdaptiveBuffer()
+    func bufferReading()->PaulaBufferReading{adaptiveBuffer.reading}
+    private var spatialGraph:PaulaLiveSpatialGraph?
+    private var studioEQ:AVAudioUnitEQ?
+    private var explicitOutputID:UInt32?
+    private(set) var appliedEQ:[Float]?
+    func routeReading()->PaulaRouteReading{
+        PaulaAudioRoutes.observe(engine,pending:budget.pending,limit:budget.limit)
+    }
+    private var routeObserver:NSObjectProtocol?
+    private var routeInvalidated=false
+    #endif
+    var rendererName:String {
+        #if PAULA_HD_RC2
+        if let g=spatialGraph{return g.rendererName}
+        if studioEQ != nil{return "Digital HD / EQ"}
+        #endif
+        return "Original stereo"
+    }
+    var spatialActive:Bool {
+        #if PAULA_HD_RC2
+        return spatialGraph != nil
+        #else
+        return false
+        #endif
+    }
+    var digitalActive:Bool {
+        #if PAULA_HD_RC2
+        return studioEQ != nil
+        #else
+        return false
+        #endif
+    }
     private(set) var budget=PCMQueueBudget()
     private(set) var paused=false,started=false
-    var running:Bool {engine.isRunning}
+    var running:Bool {
+        #if PAULA_HD_RC2
+        if (spatialActive || digitalActive || explicitOutputID != nil) && routeInvalidated{return false}
+        #endif
+        return engine.isRunning
+    }
     func setVolume(_ value:Double, muted:Bool) {
         dispatchPrecondition(condition:.onQueue(.main))
-        player.volume=muted ? 0:Float(value.isFinite ? max(0,min(1,value)):0.35)
+        let gain:Float=muted ? 0:Float(value.isFinite ? max(0,min(1,value)):0.35)
+        #if PAULA_HD_RC2
+        if spatialActive {engine.mainMixerNode.outputVolume=gain;return}
+        #endif
+        player.volume=gain
     }
-    init(muted:Bool=false,ntsc:Bool=false) throws {
+    init(muted:Bool=false,ntsc:Bool=false,spatial:Bool=false,eqGains:[Float]?=nil,outputID:UInt32?=nil,bufferProfile:String="classic") throws {
         // NTSC submits shorter (~800 sample) buffers. Keep additional
         // host-side scheduling headroom without changing emulated audio.
-        prefillFrames=ntsc ? 2880:Self.prefill
-        targetFrames=ntsc ? 3840:Self.target
+        fixedPrefillFrames=ntsc ? 2880:Self.prefill
+        fixedTargetFrames=ntsc ? 3840:Self.target
+        #if PAULA_HD_RC2
+        guard let profile=PaulaBufferProfile(rawValue:bufferProfile) else{throw PCMOutputError.format}
+        adaptiveBuffer=PaulaAdaptiveBuffer(profile:profile,ntsc:ntsc)
+        #else
+        guard bufferProfile=="classic" else{throw PCMOutputError.format}
+        #endif
         guard let f=AVAudioFormat(standardFormatWithSampleRate:Self.sampleRate,channels:2) else {throw PCMOutputError.format}
         format=f
-        engine.attach(player)
-        engine.connect(player,to:engine.mainMixerNode,format:f)
-        // Conservative initial gain, not an automatic change to system volume.
+        #if PAULA_HD_RC2
+        guard !(spatial && eqGains != nil) else{throw PCMOutputError.format}
+        explicitOutputID=outputID
+        if let id=outputID{try PaulaAudioRoutes.select(id,on:engine)}
+        if spatial {
+            spatialGraph=try PaulaLiveSpatialGraph(engine:engine)
+            engine.mainMixerNode.outputVolume=muted ? 0:0.35
+        } else {
+            engine.attach(player)
+            if let gains=eqGains {
+                guard gains.count==3 else{throw PCMOutputError.format}
+                let unit=AVAudioUnitEQ(numberOfBands:3)
+                try PaulaStudioEQ(bass:gains[0],middle:gains[1],treble:gains[2]).apply(to:unit)
+                engine.attach(unit);engine.connect(player,to:unit,format:f)
+                engine.connect(unit,to:engine.mainMixerNode,format:f);studioEQ=unit;appliedEQ=gains
+            } else {engine.connect(player,to:engine.mainMixerNode,format:f)}
+            player.volume=muted ? 0:0.35
+        }
+        #else
+        guard !spatial,eqGains==nil,outputID==nil else{throw PCMOutputError.format}
+        engine.attach(player);engine.connect(player,to:engine.mainMixerNode,format:f)
         player.volume=muted ? 0:0.35
+        #endif
         engine.prepare()
         try engine.start()
+        #if PAULA_HD_RC2
+        if let id=explicitOutputID,PaulaAudioRoutes.currentID(engine) != id {
+            engine.stop();throw PaulaRouteError.readback
+        }
+        if spatialActive || digitalActive || explicitOutputID != nil {
+            routeObserver=NotificationCenter.default.addObserver(forName:.AVAudioEngineConfigurationChange,object:engine,queue:.main){[weak self] _ in
+                self?.routeInvalidated=true
+            }
+        }
+        #endif
     }
     static func buffer(_ input:[Int16],format:AVAudioFormat) throws -> AVAudioPCMBuffer {
         guard !input.isEmpty,input.count%2==0,format.channelCount==2,
@@ -66,13 +164,32 @@ final class HostPCMOutput {
         }
         return b
     }
-    func enqueue(_ input:[Int16]) throws {
+    private func completeTicket(_ ticket:PCMQueueBudget.Ticket){
+        dispatchPrecondition(condition:.onQueue(.main))
+        guard budget.complete(ticket) else{return}
+        #if PAULA_HD_RC2
+        if started && !paused{
+            adaptiveBuffer.completed(frames:ticket.frames,pending:budget.pending)
+        }
+        #endif
+    }
+    func enqueue(_ input:[Int16],raw4:[Float]=[]) throws {
         dispatchPrecondition(condition:.onQueue(.main))
         guard !paused,!input.isEmpty else{return}
+        #if PAULA_HD_RC2
+        if let g=spatialGraph {
+            guard running,input.count%2==0,raw4.count==input.count*2 else{throw PCMOutputError.mismatch}
+            let buffers=try g.buffers(raw4)
+            guard let ticket=budget.reserve(input.count/2) else{throw PCMOutputError.render}
+            try g.schedule(buffers){[weak self] in self?.completeTicket(ticket)}
+            if !started && budget.pending>=prefillFrames {g.playAligned();started=true}
+            return
+        }
+        #endif
         let b=try Self.buffer(input,format:format)
         guard let ticket=budget.reserve(Int(b.frameLength)) else{return}
         player.scheduleBuffer(b,at:nil,options:[],completionCallbackType:.dataPlayedBack){[weak self] _ in
-            DispatchQueue.main.async {self?.budget.complete(ticket)}
+            DispatchQueue.main.async {self?.completeTicket(ticket)}
         }
         if !started && budget.pending>=prefillFrames {player.play();started=true}
     }
@@ -80,24 +197,37 @@ final class HostPCMOutput {
         dispatchPrecondition(condition:.onQueue(.main))
         // Invalidate completion tickets before stopping, so callbacks for
         // flushed buffers cannot subtract from a later playback generation.
-        paused=true;budget.reset();player.stop();started=false
+        paused=true;budget.reset()
+        #if PAULA_HD_RC2
+        adaptiveBuffer.pauseBoundary()
+        if let g=spatialGraph {g.stop()} else {player.stop()}
+        #else
+        player.stop()
+        #endif
+        started=false
     }
     func resume() {
         dispatchPrecondition(condition:.onQueue(.main))
         paused=false
     }
     func shutdown() {
-        suspend();engine.stop()
+        suspend()
+        #if PAULA_HD_RC2
+        if let token=routeObserver {NotificationCenter.default.removeObserver(token);routeObserver=nil}
+        #endif
+        engine.stop()
     }
     static func selfTest() throws {
         var q=PCMQueueBudget(limit:2880)
         let a=q.reserve(960)!,b=q.reserve(960)!,c=q.reserve(960)!
         precondition(q.pending==2880&&q.reserve(1)==nil&&q.rejected==1)
-        q.complete(a);precondition(q.pending==1920&&q.completed==960)
+        precondition(q.complete(a));precondition(q.pending==1920&&q.completed==960)
+        precondition(!q.complete(a)&&q.pending==1920&&q.completed==960)
         q.reset();precondition(q.pending==0&&q.flushed==1920)
         let d=q.reserve(960)!
-        q.complete(b);q.complete(c);precondition(q.pending==960)
-        q.complete(d);precondition(q.pending==0&&q.completed==1920&&q.peak==2880)
+        precondition(!q.complete(b) && !q.complete(c));precondition(q.pending==960)
+        precondition(q.complete(d));precondition(q.pending==0&&q.completed==1920&&q.peak==2880)
+        precondition(!q.complete(d)&&q.completed==1920)
         print("PASS: bounded PCM queue, backpressure, flush and stale callback epochs")
         // Real AVAudioEngine graph, offline rendering, synthetic stereo only.
         let e=AVAudioEngine(),p=AVAudioPlayerNode()

@@ -2,25 +2,46 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleDisplayName</key>
+	<string>Ultimate Lotus 2</string>
 	<key>CFBundleExecutable</key>
 	<string>InteractivePreview</string>
-	<key>CFBundleIdentifier</key>
-	<string>com.retroshoppt.ultimatelotus2.studio.visual-ie12</string>
-	<key>CFBundleName</key>
-	<string>Ultimate Lotus 2 0.27 IE12 Visual Qualification</string>
-	<key>CFBundleDisplayName</key>
-	<string>Ultimate Lotus 2 — 0.27 Qualification</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.retroshoppt.ultimatelotus2.progressive</string>
+	<key>CFBundleName</key>
+	<string>Ultimate Lotus 2</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>0.27</string>
 	<key>CFBundleVersion</key>
 	<string>27</string>
-	<key>NSHighResolutionCapable</key>
-	<true/>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>SUAllowsAutomaticUpdates</key>
+	<true/>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>http://127.0.0.1/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>BR1pQf3NETWigogJrD+bpjtTNsJWGhs+1Q/OZhXXD2w=</string>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUSignedFeedFailureExpirationInterval</key>
+	<integer>0</integer>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 </dict>
 </plist>
