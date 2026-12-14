@@ -14,6 +14,13 @@ final class CollectionWindow: NSWindowController {
     private let advance = NSButton(title: "Advance 8 Fields", target: nil, action: nil)
     private let probe = NSButton(title: "Run Boot Probe", target: nil, action: nil)
     private let stopButton = NSButton(title: "Stop Session", target: nil, action: nil)
+    private let liveButton = NSButton(title: "Run Live Preview", target: nil, action: nil)
+    private var liveGate = LivePreviewGate()
+    private var keyboard = LiveKeyboard()
+    private var liveTimer: Timer?
+    private var keyMonitor: Any?
+    private var focusObservers: [NSObjectProtocol] = []
+    private var liveAudioFrames = 0
     private let help = NSButton(title: "User Manual", target: nil, action: nil)
     private var reference: URL?
     private var busy = false
@@ -43,7 +50,7 @@ final class CollectionWindow: NSWindowController {
         let headline = NSTextField(labelWithString: "ULTIMATE LOTUS TRILOGY")
         headline.font = .systemFont(ofSize: 29, weight: .heavy)
         headline.textColor = .systemTeal
-        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   COLLECTION LAB   /   MG-03A")
+        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   COLLECTION LAB   /   MG-03B")
         tagline.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         tagline.textColor = .secondaryLabelColor
         for g in CatalogGame.entries { selection.addItem(withTitle: "\(g.year) — \(g.title)") }
@@ -58,7 +65,7 @@ final class CollectionWindow: NSWindowController {
         status.textColor = .secondaryLabelColor
         for (button, action) in [(choose, #selector(chooseReference)), (start, #selector(startReference)),
                                  (advance, #selector(advanceFields)), (probe, #selector(runProbe)),
-                                 (stopButton, #selector(stopSession)), (help, #selector(openManual))] {
+                                 (stopButton, #selector(stopSession)), (liveButton, #selector(toggleLive)), (help, #selector(openManual))] {
             button.target = self
             button.action = action
             button.bezelStyle = .rounded
@@ -66,7 +73,7 @@ final class CollectionWindow: NSWindowController {
         let first = NSStackView(views: [choose, start, stopButton])
         first.orientation = .horizontal
         first.spacing = 8
-        let second = NSStackView(views: [advance, probe, help])
+        let second = NSStackView(views: [advance, probe, liveButton, help])
         second.orientation = .horizontal
         second.spacing = 8
         screen.imageScaling = .scaleProportionallyUpOrDown
@@ -74,7 +81,7 @@ final class CollectionWindow: NSWindowController {
         screen.layer?.backgroundColor = NSColor.black.cgColor
         screen.layer?.cornerRadius = 9
         screen.setAccessibilityLabel("Last valid diagnostic raster")
-        let warning = NSTextField(wrappingLabelWithString: "REFERENCE DIAGNOSTIC ONLY — No playable collection, live audio or physical controllers yet.")
+        let warning = NSTextField(wrappingLabelWithString: "EXPERIMENTAL PAL PREVIEW — P1 arrows + Space | P2 WASD + F (physical key positions). No sound output or physical gamepads.")
         warning.font = .systemFont(ofSize: 12, weight: .medium)
         warning.textColor = .secondaryLabelColor
         let stack = NSStackView(views: [headline, tagline, selection, information, sourceLabel,
@@ -99,6 +106,32 @@ final class CollectionWindow: NSWindowController {
         ])
         status.stringValue = "Ready. Choose a lawful Lotus II reference ADF."
         selectTitle()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+            guard let self = self, self.liveGate.running, event.window === self.window,
+                  self.window?.isKeyWindow == true else { return event }
+            if event.keyCode == 53 && event.type == .keyDown {
+                self.pauseLive(message: "Preview paused."); return nil
+            }
+            if event.type == .keyDown && !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                return event
+            }
+            return self.keyboard.update(key: event.keyCode, down: event.type == .keyDown,
+                                        repeated: event.isARepeat) ? nil : event
+        }
+        let center = NotificationCenter.default
+        for (name, object) in [(NSWindow.didResignKeyNotification, window as AnyObject),
+                               (NSWindow.willCloseNotification, window as AnyObject),
+                               (NSApplication.didResignActiveNotification, NSApp as AnyObject)] {
+            focusObservers.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+                self?.pauseLive(message: "Preview paused — focus lost.")
+            })
+        }
+    }
+
+    deinit {
+        liveTimer?.invalidate()
+        if let keyMonitor = keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        for token in focusObservers { NotificationCenter.default.removeObserver(token) }
     }
 
     required init?(coder: NSCoder) { fatalError("Use init(library:worker:)") }
@@ -109,17 +142,20 @@ final class CollectionWindow: NSWindowController {
 
     private func refresh() {
         if isQuitting() {
-            [choose, start, advance, probe, stopButton].forEach { $0.isEnabled = false }
+            [choose, start, advance, probe, stopButton, liveButton].forEach { $0.isEnabled = false }
             selection.isEnabled = false
             return
         }
         let eligible = selectedGame.spec != nil
-        selection.isEnabled = !busy
-        choose.isEnabled = eligible && !busy
-        start.isEnabled = eligible && reference != nil && !busy && !blocked
-        stopButton.isEnabled = !busy && (active || blocked)
-        advance.isEnabled = active && !busy && !blocked
-        probe.isEnabled = active && !busy && !blocked && currentField == 0
+        let quiet = !busy && !liveGate.running && !liveGate.inFlight
+        selection.isEnabled = quiet
+        choose.isEnabled = eligible && quiet
+        start.isEnabled = eligible && reference != nil && quiet && !blocked
+        stopButton.isEnabled = quiet && (active || blocked)
+        advance.isEnabled = active && quiet && !blocked
+        probe.isEnabled = active && quiet && !blocked && currentField == 0
+        liveButton.title = liveGate.running ? "Pause Live Preview" : "Run Live Preview"
+        liveButton.isEnabled = active && !blocked && !busy && (liveGate.running || !liveGate.inFlight)
     }
 
     @objc private func selectTitle() {
@@ -157,7 +193,7 @@ final class CollectionWindow: NSWindowController {
     }
 
     @objc private func startReference() {
-        guard !busy, let source = reference else { return }
+        guard !busy, !liveGate.running, !liveGate.inFlight, let source = reference else { return }
         let game = selectedGame
         begin("Checking reference and starting isolated guest…")
         workerQueue.async {
@@ -165,8 +201,10 @@ final class CollectionWindow: NSWindowController {
                 let generation = try self.runtime.launch(game: game, source: source)
                 DispatchQueue.main.async {
                     self.currentField = 0
+                    self.liveAudioFrames = 0
+                    self.keyboard.neutralize()
                     self.screen.image = nil
-                    self.finish("Reference session ready — advance or run the boot probe.",
+                    self.finish("Reference session ready — run live preview, advance or run the boot probe.",
                                 phase: .active, generation: generation)
                 }
             } catch {
@@ -181,7 +219,7 @@ final class CollectionWindow: NSWindowController {
     @objc private func runProbe() { execute(batches: 160, scripted: true) }
 
     private func execute(batches: Int, scripted: Bool) {
-        guard !busy, let generation = activeGeneration else { return }
+        guard !busy, !liveGate.running, !liveGate.inFlight, let generation = activeGeneration else { return }
         begin(scripted ? "Running bounded reference boot probe…" : "Advancing reference fields…")
         workerQueue.async {
             do {
@@ -228,7 +266,8 @@ final class CollectionWindow: NSWindowController {
     }
 
     @objc private func stopSession() {
-        guard !busy else { return }
+        guard !busy, !liveGate.inFlight else { return }
+        pauseLive(message: nil)
         begin("Stopping reference session…")
         workerQueue.async {
             do {
@@ -241,12 +280,65 @@ final class CollectionWindow: NSWindowController {
         }
     }
 
-    @objc func openManual() { manual.showManual() }
+    @objc private func toggleLive() {
+        if liveGate.running { pauseLive(message: "Preview paused."); return }
+        guard !busy, active, !blocked, !isQuitting(),
+              liveGate.start(now: ProcessInfo.processInfo.systemUptime) else { return }
+        keyboard.neutralize()
+        status.stringValue = "Live PAL preview — nominal 50 fields/s; Escape pauses."
+        let timer = Timer(timeInterval: 0.005, repeats: true) { [weak self] _ in self?.liveTick() }
+        liveTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        refresh()
+    }
+
+    private func pauseLive(message: String?) {
+        let wasRunning = liveGate.running
+        liveGate.pause()
+        liveTimer?.invalidate()
+        liveTimer = nil
+        keyboard.neutralize()
+        if wasRunning, let message = message { status.stringValue = message }
+        refresh()
+    }
+
+    private func liveTick() {
+        guard !isQuitting(), let generation = activeGeneration,
+              liveGate.take(now: ProcessInfo.processInfo.systemUptime) else { return }
+        let ports = keyboard.ports
+        workerQueue.async {
+            do {
+                let frame = try self.runtime.step(port1: ports.0, port2: ports.1, fields: 1, generation: generation)
+                DispatchQueue.main.async {
+                    self.liveGate.complete()
+                    guard self.activeGeneration == generation, !self.isQuitting() else { return }
+                    self.currentField = frame.field
+                    self.liveAudioFrames += frame.pcm.count / 4
+                    if self.liveGate.running {
+                        if !frame.rgba.isEmpty { self.screen.image = Self.image(frame.rgba) }
+                        self.status.stringValue = "LIVE PAL | Field \(frame.field) | PCM drained \(self.liveAudioFrames) (muted)"
+                    }
+                    self.refresh()
+                }
+            } catch {
+                let phase = self.runtime.phase
+                let gen = self.runtime.generation
+                DispatchQueue.main.async {
+                    self.liveGate.complete()
+                    self.pauseLive(message: nil)
+                    if !self.isQuitting() { self.finish(error.localizedDescription, phase: phase, generation: gen) }
+                }
+            }
+        }
+    }
+
+    @objc func openManual() { pauseLive(message: "Preview paused for help."); manual.showManual() }
 
     // Do not quit while a diagnostic owns the worker queue. Termination waits
     // for the active operation and a bounded child shutdown, not a new game.
     func prepareToQuit(completion: @escaping (Bool) -> Void) {
         cancellation.lock(); quitting = true; cancellation.unlock()
+        pauseLive(message: nil)
         begin("Stopping before quit…")
         workerQueue.async {
             let stopped: Bool
@@ -262,6 +354,49 @@ final class CollectionWindow: NSWindowController {
     }
 
     @objc func showCollection() { showWindow(nil); window?.makeKeyAndOrderFront(nil) }
+
+    // Qualification uses the real UI owner and timer, not system-wide input.
+    func testLiveReference(_ source: URL) throws {
+        func wait(_ message: String, seconds: Double, _ condition: () -> Bool) throws {
+            let end = ProcessInfo.processInfo.systemUptime + seconds
+            while !condition() && ProcessInfo.processInfo.systemUptime < end {
+                _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+            }
+            guard condition() else { throw CollectionError.protocolError(message) }
+        }
+        reference = source
+        startReference()
+        try wait("Reference did not start", seconds: 15) { !self.busy && self.active }
+        runProbe()
+        try wait("Boot probe did not finish", seconds: 40) { !self.busy }
+        guard active && currentField > 0 && screen.image != nil else {
+            throw CollectionError.protocolError("Boot image unavailable")
+        }
+        let baseline = currentField
+        toggleLive()
+        _ = keyboard.update(key: 123, down: true)
+        _ = keyboard.update(key: 3, down: true)
+        try wait("Live preview did not advance 100 fields", seconds: 12) { self.currentField >= baseline + 100 }
+        pauseLive(message: "Qualification pause")
+        try wait("Live step did not drain", seconds: 10) { !self.liveGate.inFlight }
+        let frozen = currentField
+        let end = ProcessInfo.processInfo.systemUptime + 0.2
+        while ProcessInfo.processInfo.systemUptime < end {
+            _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+        }
+        guard currentField == frozen, keyboard.ports.0 == 0, keyboard.ports.1 == 0,
+              liveAudioFrames > 0, screen.image != nil else {
+            throw CollectionError.protocolError("Pause/input/PCM/raster qualification failed")
+        }
+        toggleLive()
+        try wait("Resume did not advance", seconds: 8) { self.currentField >= frozen + 20 }
+        pauseLive(message: nil)
+        try wait("Resume step did not drain", seconds: 10) { !self.liveGate.inFlight }
+        print("PASS actual AppKit timer preview: boot=\(baseline), pause=\(frozen), resume=\(currentField), drained PCM=\(liveAudioFrames)")
+        stopSession()
+        try wait("Worker stop did not finish", seconds: 15) { !self.busy && !self.active && !self.blocked }
+        print("PASS actual live window clean stop")
+    }
 
     func testInitialState() -> Bool {
         selection.numberOfItems == 3 && selectedGame.id == "lotus2" &&

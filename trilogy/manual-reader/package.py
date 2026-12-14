@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
@@ -106,7 +106,7 @@ def main():
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "2",
+            "CFBundleVersion": "3",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
@@ -119,7 +119,7 @@ def main():
         run("swiftc", "-swift-version", "5", "-O", "-framework", "AppKit",
             "-import-objc-header", ark / "runtime" / "ark_session.h",
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
-            COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionTests.swift",
+            COLLECTION / "CollectionWindow.swift", COLLECTION / "LivePreview.swift", COLLECTION / "CollectionTests.swift",
             SOURCES / "main.swift", session, "-o", executable)
         run("codesign", "--force", "--sign", "-", stage)
         run("codesign", "--verify", "--deep", "--strict", stage)

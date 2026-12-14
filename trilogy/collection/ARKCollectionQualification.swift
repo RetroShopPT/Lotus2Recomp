@@ -12,6 +12,7 @@ import CryptoKit
         let worker = URL(fileURLWithPath: args[3])
         let reference = URL(fileURLWithPath: args[4])
         try selfTest(library)
+        liveControlSelfTest()
         try collectionSelfTest(library: library, fixture: fixture, bundledWorker: worker)
         let title = CatalogGame.entries.first(where: {$0.id == "lotus2"})!
         var timing = "pal"
@@ -47,5 +48,7 @@ import CryptoKit
         try supervisor.stop()
         precondition(supervisor.phase == .idle)
         print("PASS native shared Session Engine in AppKit collection host, four real sessions and clean stop")
+        let window = CollectionWindow(library: library, worker: worker)
+        try window.testLiveReference(reference)
     }
 }

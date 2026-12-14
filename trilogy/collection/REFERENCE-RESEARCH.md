@@ -51,3 +51,11 @@ was modified. Restore or select an authorized reference manually when
 available. Current process tests use generated synthetic fixture bytes;
 they do not execute Lotus I, II or III. The previous MG-02 real-game
 Lotus II trace remains historical evidence.
+
+## MG-03B follow-up
+
+The exact Lotus II reference image was recovered in the existing private
+research area and matched the previously recorded SHA-256. It was used
+for local qualification only. No original Lotus I image has been located
+in the inspected project/media paths. Lotus I and III remain unavailable;
+do not enable them based on the Lotus II result.

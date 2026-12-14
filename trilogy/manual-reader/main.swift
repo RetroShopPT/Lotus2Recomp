@@ -9,11 +9,12 @@ if arguments.contains("--self-test") {
     app.setActivationPolicy(.accessory)
     do {
         try selfTest(library)
+        liveControlSelfTest()
         guard let index = arguments.firstIndex(of: "--fixture"), arguments.indices.contains(index + 1) else {
             throw CollectionError.protocolError("Synthetic fixture executable required for collection self-test.")
         }
         try collectionSelfTest(library: library, fixture: URL(fileURLWithPath: arguments[index + 1]), bundledWorker: worker)
-        print("PASS MG-03A collection and seven offline manuals")
+        print("PASS MG-03B collection and seven offline manuals")
         exit(0)
     } catch {
         fputs("FAIL \(error.localizedDescription)\n", stderr)
