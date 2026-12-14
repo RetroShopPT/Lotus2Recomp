@@ -59,3 +59,7 @@ See [IE13 qualification](collection/INTERFACE-IE13.md). Native package and seven
 ## IE14 — D12 + title-scoped Visual Remote (0.1.4)
 
 See [IE14 integration and qualification](collection/INTERFACE-IE14.md). The real collection gate passed four PAL/NTSC sessions, live pause/resume, drained Metal profile application, actual readback, preserved worker and field, last-raster redraw, stale generation rejection and fresh-session reset. No live audio or physical controller qualification.
+
+## Demoscene pause OSD
+
+See [pause overlay qualification](collection/PAUSE-OVERLAY.md) for the shared native overlay, generation-scoped Escape pause/resume and native test results.

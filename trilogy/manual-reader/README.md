@@ -111,3 +111,7 @@ The package includes the pinned shared IE13 interface source, adaptive three-tit
 ### IE14
 
 The 0.1.4 qualification package reconciles the D12 collection and IE13 recovery tools with the pinned IE14 adaptive Big Picture and Visual Remote components. The Visual Studio applies compatible settings only at the paused, drained Metal boundary in Lotus II. See [IE14](../collection/INTERFACE-IE14.md).
+
+## Pause overlay build supplement
+
+The collection links the shared pinned `InterfacePauseOverlay.swift` source. Escape pauses and, after the outstanding request is complete, Escape resumes. See [pause overlay qualification](../collection/PAUSE-OVERLAY.md). Existing private manual editions remain unchanged.

@@ -29,6 +29,8 @@ final class CollectionWindow: NSWindowController {
     private let status = NSTextField(wrappingLabelWithString: "")
     private let sourceLabel = NSTextField(labelWithString: "No local reference selected")
     private let screen = CollectionDisplayView()
+    private let pauseOverlay = InterfacePauseOverlay(frame:.zero)
+    private var pauseState = InterfacePauseState()
     private var displayGeneration:UInt64?
     private var displayFault=false
     private let choose = NSButton(title: "Select Reference ADF…", target: nil, action: nil)
@@ -116,6 +118,9 @@ final class CollectionWindow: NSWindowController {
         screen.layer?.backgroundColor = NSColor.black.cgColor
         screen.layer?.cornerRadius = 9
         screen.setAccessibilityLabel("Last valid diagnostic raster")
+        pauseOverlay.frame=screen.bounds
+        pauseOverlay.autoresizingMask=[.width,.height]
+        screen.addSubview(pauseOverlay,positioned:.above,relativeTo:nil)
         let warning = NSTextField(wrappingLabelWithString: "EXPERIMENTAL PAL PREVIEW — P1 arrows + Space | P2 WASD + F (physical key positions). No sound output or physical gamepads.")
         warning.font = .systemFont(ofSize: 12, weight: .medium)
         warning.textColor = .secondaryLabelColor
@@ -142,11 +147,16 @@ final class CollectionWindow: NSWindowController {
         status.stringValue = "Ready. Choose a lawful Lotus II reference ADF."
         selectTitle()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
-            guard let self = self, self.liveGate.running, event.window === self.window,
-                  self.window?.isKeyWindow == true else { return event }
-            if event.keyCode == 53 && event.type == .keyDown {
-                self.pauseLive(message: "Preview paused."); return nil
+            guard let self = self, event.window === self.window,
+                  self.window?.isKeyWindow == true, self.window?.attachedSheet == nil,
+                  self.catalogSheet == nil,self.visualSheet == nil else { return event }
+            if event.keyCode == 53 && event.type == .keyDown &&
+                event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty {
+                // Leave text editing and native menus to AppKit.
+                if self.window?.firstResponder is NSTextView { return event }
+                return self.handleEscape(repeated:event.isARepeat) ? nil : event
             }
+            guard self.liveGate.running else { return event }
             if event.type == .keyDown && !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
                 return event
             }
@@ -176,6 +186,7 @@ final class CollectionWindow: NSWindowController {
     }
 
     private func refresh() {
+        pauseOverlay.update(pauseState,language:collectionLanguage,gameTitle:activeGameID=="lotus2" ? "Lotus Turbo Challenge II" : "Ultimate Lotus Trilogy")
         if isQuitting() {
             [choose, start, advance, probe, stopButton, liveButton, browse, visualLibrary, visualStudio, presentationSelector].forEach { $0.isEnabled = false }
             selection.isEnabled = false;languageSelector.isEnabled=false
@@ -377,6 +388,7 @@ final class CollectionWindow: NSWindowController {
         active = phase == .active
         blocked = phase == .blocked
         activeGeneration = active ? generation : nil
+        if !active || pauseState.generation != generation { pauseState.clear() }
         if !active { currentField = 0; activeGameID=nil;displayGeneration=nil;screen.clearFrame() }
         status.stringValue = message
         refresh()
@@ -408,6 +420,7 @@ final class CollectionWindow: NSWindowController {
                     self.currentField = 0
                     self.liveAudioFrames = 0
                     self.keyboard.neutralize()
+                    self.pauseState.clear()
                     self.activeGameID=game.id
                     // A fresh worker never inherits another session's active appearance.
                     if self.screen.metalActive && !self.screen.applyVisual(.baseline){
@@ -522,12 +535,28 @@ final class CollectionWindow: NSWindowController {
         }
     }
 
+    @discardableResult private func handleEscape(repeated:Bool) -> Bool {
+        guard active,!blocked,!busy,!isQuitting(),catalogSheet==nil,visualSheet==nil,
+              let generation=activeGeneration else { return false }
+        let owns=liveGate.running || pauseState.generation==generation
+        guard owns else{return false}
+        if repeated{return true}
+        if liveGate.running {
+            pauseLive(message:"Preview paused.")
+        } else if pauseState.mayResume(generation:generation,inFlight:liveGate.inFlight) {
+            toggleLive()
+        }
+        // Consume an Escape while settling; never queue a deferred resume.
+        return true
+    }
+
     @objc private func toggleLive() {
         if liveGate.running { pauseLive(message: "Preview paused."); return }
         guard !busy, active, !blocked, !isQuitting(),catalogSheet==nil,visualSheet==nil,
               liveGate.start(now: ProcessInfo.processInfo.systemUptime) else { return }
         keyboard.neutralize()
-        status.stringValue = "Live PAL preview — nominal 50 fields/s; Escape pauses."
+        pauseState.clear()
+        status.stringValue = "Live PAL preview — nominal 50 fields/s; Escape pauses or resumes."
         let timer = Timer(timeInterval: 0.005, repeats: true) { [weak self] _ in self?.liveTick() }
         liveTimer = timer
         RunLoop.main.add(timer, forMode: .common)
@@ -540,6 +569,9 @@ final class CollectionWindow: NSWindowController {
         liveTimer?.invalidate()
         liveTimer = nil
         keyboard.neutralize()
+        if wasRunning,let generation=activeGeneration {
+            pauseState.request(generation:generation,inFlight:liveGate.inFlight)
+        }
         if wasRunning, let message = message { status.stringValue = message }
         refresh()
     }
@@ -556,6 +588,7 @@ final class CollectionWindow: NSWindowController {
                     guard self.activeGeneration == generation, !self.isQuitting() else { return }
                     self.currentField = frame.field
                     self.liveAudioFrames += frame.pcm.count / 4
+                    if !self.liveGate.running { self.pauseState.settle(generation:generation) }
                     if self.liveGate.running {
                         if !frame.rgba.isEmpty,let token=self.displayGeneration{
                             self.screen.offer(frame.rgba,field:frame.field,generation:token)
@@ -638,8 +671,14 @@ final class CollectionWindow: NSWindowController {
         _ = keyboard.update(key: 123, down: true)
         _ = keyboard.update(key: 3, down: true)
         try wait("Live preview did not advance 100 fields", seconds: 12) { self.currentField >= baseline + 100 }
-        pauseLive(message: "Qualification pause")
+        guard handleEscape(repeated:false),!pauseOverlay.isHidden else{
+            throw CollectionError.protocolError("Escape did not show pause overlay")
+        }
         try wait("Live step did not drain", seconds: 10) { !self.liveGate.inFlight }
+        guard pauseState.phase == .paused,!pauseOverlay.isHidden,
+              handleEscape(repeated:true),!liveGate.running else{
+            throw CollectionError.protocolError("Pause state or autorepeat guard failed")
+        }
         let frozen = currentField
         let end = ProcessInfo.processInfo.systemUptime + 0.2
         while ProcessInfo.processInfo.systemUptime < end {
@@ -649,7 +688,11 @@ final class CollectionWindow: NSWindowController {
               liveAudioFrames > 0, screen.hasFrame else {
             throw CollectionError.protocolError("Pause/input/PCM/raster qualification failed")
         }
-        toggleLive()
+        guard handleEscape(repeated:false),liveGate.running,pauseOverlay.isHidden,
+              handleEscape(repeated:true),liveGate.running else{
+            throw CollectionError.protocolError("Escape resume or repeat guard failed")
+        }
+        print("PASS Escape pause OSD, held-key repeat guard, neutral input and scoped resume")
         try wait("Resume did not advance", seconds: 8) { self.currentField >= frozen + 20 }
         pauseLive(message: nil)
         try wait("Resume step did not drain", seconds: 10) { !self.liveGate.inFlight }
@@ -687,10 +730,12 @@ final class CollectionWindow: NSWindowController {
         print("PASS actual AppKit timer preview: boot=\(baseline), pause=\(frozen), resume=\(currentField), drained PCM=\(liveAudioFrames), Metal completions=\(screen.completed)")
         stopSession()
         try wait("Worker stop did not finish", seconds: 15) { !self.busy && !self.active && !self.blocked }
-        guard screen.drained,!screen.hasFrame else{throw CollectionError.protocolError("Display did not drain/clear")}
+        guard screen.drained,!screen.hasFrame,pauseOverlay.isHidden,pauseState.phase == .hidden else{
+            throw CollectionError.protocolError("Display or pause overlay did not drain/clear")
+        }
         startReference()
         try wait("Reference restart did not finish",seconds:15){!self.busy && self.active}
-        guard screen.generation != previousDisplay,!screen.hasFrame,screen.visualSelection == .baseline,
+        guard screen.generation != previousDisplay,!screen.hasFrame,pauseOverlay.isHidden,screen.visualSelection == .baseline,
               !screen.offer(Data(repeating:255,count:256000),field:1,generation:previousDisplay) else{
             throw CollectionError.protocolError("Stale renderer generation accepted after restart")
         }

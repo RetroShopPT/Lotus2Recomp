@@ -18,7 +18,7 @@ SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
 INTERFACE = ROOT / "trilogy" / "interface"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
-ARK_SESSION_PIN = "9583669936d468c3d2a578cacb071ffdb8a35b2f"
+ARK_SESSION_PIN = "d66c0e9dc7a2ff13098c8f9953564289e49985ef"
 
 
 def check_document(path, locale):
@@ -56,7 +56,7 @@ def main():
     musashi = args.musashi.resolve()
     ark = args.ark_source.resolve()
     if subprocess.run(["git", "-C", str(ark), "diff", "--quiet", ARK_SESSION_PIN, "--",
-                       "runtime/ark_session.c", "runtime/ark_session.h"]).returncode != 0:
+                       "runtime/ark_session.c", "runtime/ark_session.h", "interface-engine/InterfacePauseOverlay.swift"]).returncode != 0:
         parser.error("ARK Session Engine sources differ from the qualified pin")
 
     if subprocess.check_output(["git", "-C", str(musashi), "rev-parse", "HEAD"], text=True).strip() != MUSASHI_PIN:
@@ -123,7 +123,7 @@ def main():
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionDisplayView.swift",
             *(ROOT / "preview" / source for source in ("DisplayEngine.swift", "GameConfiguration.swift", "PresentationTimeline.swift", "CRTMaskLibrary.swift", "DisplayD7.swift", "CRTDisplay.swift")),
             COLLECTION / "LivePreview.swift", COLLECTION / "CollectionTests.swift",
-            COLLECTION / "CollectionVisualTools.swift", COLLECTION / "CollectionVisualEditor.swift", *sorted(INTERFACE.glob("*.swift")),
+            COLLECTION / "CollectionVisualTools.swift", COLLECTION / "CollectionVisualEditor.swift", *sorted(INTERFACE.glob("*.swift")), ark / "interface-engine/InterfacePauseOverlay.swift",
             SOURCES / "main.swift", session, "-o", executable)
         run("codesign", "--force", "--sign", "-", stage)
         run("codesign", "--verify", "--deep", "--strict", stage)
