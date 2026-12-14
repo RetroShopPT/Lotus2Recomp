@@ -291,6 +291,11 @@ final class Presenter {
     var texturePoolStats:DisplayPoolStats{sourcePool.snapshot}
     private var inFlight=0
     private var d9Bloom=DisplayD9AdaptiveBloom()
+    // nil retains the independent D6/D9 policies. A selected D10 policy
+    // coordinates the effective host quality without mutating preferences.
+    var d10Tier:DisplayD10Tier?{didSet{
+        if oldValue != d10Tier{quality.invalidate();d9Bloom.invalidate()}
+    }}
     private var d9Session=DisplayD9SessionGate()
     var d9BloomSummary:String{d9Bloom.summary}
     var displaySessionGeneration:UInt64{d9Session.generation}
@@ -479,7 +484,13 @@ final class Presenter {
         var currentLease=imageLease,priorLease=previousLease ?? imageLease,phase=transitionStart.map{Self.motionPhase(elapsed:ProcessInfo.processInfo.systemUptime-$0,interval:motionInterval)} ?? 1
         var motion=false,forward=emptyFlow,backward=emptyFlow
         var presentedSequence=neoSequence
-        if enhancedMotion && smoothMotion{
+        let hostTier=present != nil ? d10Tier:nil
+        let blendAllowed=smoothMotion && (hostTier?.allowBlend ?? true)
+        let compensateAllowed=hostTier?.allowCompensation ?? true
+        if !blendAllowed{
+            currentLease=imageLease;priorLease=imageLease;phase=1
+        }
+        if enhancedMotion && blendAllowed && compensateAllowed{
             phase=1
             if let selection=timeline.select(now:ProcessInfo.processInfo.systemUptime),
                let older=history.first(where:{$0.sequence==selection.older}),
@@ -498,7 +509,14 @@ final class Presenter {
         var post:DisplayD7Postprocess?,scratch:DisplayD8Scratch?
         var scenePass=pass
         let wantsEDR=pass.colorAttachments[0].texture?.pixelFormat == .rgba16Float
-        var d7=d9Bloom.prepare(d7Settings,width:width,height:height,fps:presentationFPS,edr:wantsEDR,live:present != nil)
+        var requested=d7Settings
+        if let tier=hostTier{
+            // One governor owns optional quality while D10 is active.
+            requested.adaptiveBloom=false
+            if tier == .efficient{requested.halfBloom=true}
+            if tier == .protect{requested.bloom=0}
+        }
+        var d7=d9Bloom.prepare(requested,width:width,height:height,fps:presentationFPS,edr:wantsEDR,live:present != nil)
         if wantsEDR || d7.bloom>0 {
             if d7Postprocess==nil{
                 do{d7Postprocess=try DisplayD7Postprocess(device:device)}
@@ -546,11 +564,15 @@ final class Presenter {
         e.setRenderPipelineState(pipeline)
         e.setFragmentTexture(currentLease.resource,index:0);e.setFragmentTexture(priorLease.resource,index:1)
         e.setFragmentTexture(forward,index:2);e.setFragmentTexture(backward,index:3)
-        let requestedFilter=displayOptions.scaleFilter.effective(sourceWidth:w,sourceHeight:h,viewport:geometry)
-        let filter=quality.prepare(requested:requestedFilter,fps:presentationFPS,viewport:geometry,enabled:displayOptions.adaptiveQuality && present != nil)
+        var requestedFilter=displayOptions.scaleFilter.effective(sourceWidth:w,sourceHeight:h,viewport:geometry)
+        if let tier=hostTier,requestedFilter.isAdvanced{
+            if tier == .efficient && requestedFilter.rawValue>DisplayScaleFilter.bicubic.rawValue{requestedFilter = .bicubic}
+            if tier == .protect{requestedFilter = .bilinear}
+        }
+        let filter=quality.prepare(requested:requestedFilter,fps:presentationFPS,viewport:geometry,enabled:hostTier==nil && displayOptions.adaptiveQuality && present != nil)
         // Exact identical source textures do not need a second filtered sample.
         // Keep the original phase for presentation diagnostics.
-        let renderPhase:Float=displayOptions.exactTextureReuse && currentLease.resource === priorLease.resource ? 1:(smoothMotion ? phase:1)
+        let renderPhase:Float=displayOptions.exactTextureReuse && currentLease.resource === priorLease.resource ? 1:(blendAllowed ? phase:1)
         var presentation=SIMD4<Float>(softPicture ? 1:0,renderPhase,motion ? (d7.motion ? 2:1):(d7.motion ? -1:0),Float(filter.rawValue))
         e.setFragmentBytes(&presentation,length:MemoryLayout<SIMD4<Float>>.stride,index:3)
         var settings=mode.parameters(intensity)
@@ -588,7 +610,7 @@ final class Presenter {
             let pin=DisplayCompletionPin([currentLease,priorLease])
             let sequence=presentedSequence,generation=neoEpoch
             // Intermediate blend/motion submissions, not proven novel pixels.
-            let synthetic=smoothMotion && phase>0 && phase<1
+            let synthetic=blendAllowed && phase>0 && phase<1
             inFlight+=1
             if d7.pacing{
                 let generation=d7Pacing.generation
