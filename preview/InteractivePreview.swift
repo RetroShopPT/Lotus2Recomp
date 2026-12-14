@@ -53,9 +53,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.visual-ie12.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int06.display-d12.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.27 Hybrid — Fusion INT-06"
+    static let version="0.27 Hybrid — INT-06 / D12 Qualification"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -157,7 +157,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             switch d7env[key] {case "1":return true;case "0":return false;default:return fallback}
         }
         d10Requested=flag("LOTUS_D10_REALTIME_PROTECTION",d7.d10RealtimeProtection)
-        presenter.d7Settings=DisplayD7Settings(edrRequested:flag("LOTUS_D7_EDR",d7.d7EDR),bloom:Float(d7env["LOTUS_D7_BLOOM"] ?? "") ?? Float(d7.d7Bloom),pacing:flag("LOTUS_D7_PACING",d7.d7Pacing),motion:flag("LOTUS_D7_MOTION",d7.d7Motion),radius:Int(d7env["LOTUS_D7_RADIUS"] ?? "") ?? d7.d7Radius,halfBloom:flag("LOTUS_D8_HALF_BLOOM",d7.d8HalfBloom),reuseScratch:flag("LOTUS_D8_REUSE_SCRATCH",d7.d8ReuseScratch),adaptiveBloom:flag("LOTUS_D9_ADAPTIVE_BLOOM",d7.d9AdaptiveBloom)).normalized
+        presenter.d7Settings=DisplayD7Settings(edrRequested:flag("LOTUS_D7_EDR",d7.d7EDR),bloom:Float(d7env["LOTUS_D7_BLOOM"] ?? "") ?? Float(d7.d7Bloom),pacing:flag("LOTUS_D7_PACING",d7.d7Pacing),motion:flag("LOTUS_D7_MOTION",d7.d7Motion),radius:Int(d7env["LOTUS_D7_RADIUS"] ?? "") ?? d7.d7Radius,halfBloom:flag("LOTUS_D8_HALF_BLOOM",d7.d8HalfBloom),reuseScratch:flag("LOTUS_D8_REUSE_SCRATCH",d7.d8ReuseScratch),adaptiveBloom:flag("LOTUS_D9_ADAPTIVE_BLOOM",d7.d9AdaptiveBloom),directEDR:flag("LOTUS_D12_DIRECT_EDR",d7.d12DirectEDR)).normalized
         if let path=d7env["LOTUS_D8_MASK"],!path.isEmpty{
             do{presenter.d8Mask=try DisplayD8MaskFile.load(url:URL(fileURLWithPath:path))}
             catch{print("D8_MASK_FALLBACK: invalid/unreadable file; procedural mask retained")}
@@ -490,7 +490,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                        .init("Render errors",String(renderErrors),.snapshot),
                        .init("Drawable pacing (recent window)",presenter.d7Settings.pacing ? presenter.d7PacingSummary:nil,.snapshot),
                        .init("Adaptive bloom",presenter.d7Settings.adaptiveBloom ? presenter.d9BloomSummary:nil,.snapshot),
-                       .init("Realtime protection",d10Requested ? d10Summary:nil,.snapshot)],
+                       .init("Realtime protection",d10Requested ? d10Summary:nil,.snapshot),
+                       .init("Display output",presenter.d12OutputSummary,.snapshot)],
             "controller":[.init("Active host backend",classicMode ? (hidAvailable ? "Classic USB HID":"Classic USB HID unavailable") : "GameController",.snapshot)],
             "audio":[.init("Host audio output",hostAudio,.snapshot),
                      .init("Original PCM backend",ready ? audioBackend:nil,.snapshot),
@@ -945,6 +946,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 let target=Double(game.preferredFramesPerSecond)
                 print("D10_RUNTIME \(d10Summary)")
                 print("D9_RUNTIME \(presenter.d7PacingSummary) | \(presenter.d9BloomSummary) | \(presenter.d8ScratchSummary)")
+                print("D12_RUNTIME \(presenter.d12OutputSummary) | visible \(window.occlusionState.contains(.visible)) | drawable \(Int(game.drawableSize.width))x\(Int(game.drawableSize.height)) | headroom \(presenter.d7Headroom)")
                 print("REALTIME_DISPLAY timing=\(activeVideo.rawValue) target=\(target) render=\(rates.0) fields=\(rates.1) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden) motionPairs=\(presenter.compensatedPairs)")
                 let rateOK=abs(rates.1-1/activeVideo.interval)<3 && rates.0>5 && rates.0<=target+5
                 guard rateOK,fpsSamples>0,!fpsLabel.isHidden else{exit(8)}

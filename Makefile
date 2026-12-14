@@ -236,3 +236,15 @@ display-d9-check: | $(BUILD)
 display-d10-check: | $(BUILD)
 	$(SWIFTC) -swift-version 5 -O -framework Metal preview/DisplayD7.swift display-tests/DisplayD10Test.swift -o $(BUILD)/display-d10-test
 	$(BUILD)/display-d10-test
+
+.PHONY: display-d11-check
+display-d11-check: | $(BUILD)
+	$(SWIFTC) -swift-version 5 -O -framework Metal preview/DisplayD7.swift display-tests/DisplayD11Test.swift -o $(BUILD)/display-d11-test
+	$(BUILD)/display-d11-test
+
+.PHONY: display-d12-presentation-probe
+display-d12-presentation-probe: | $(BUILD)
+	$(SWIFTC) -swift-version 5 -O -framework Cocoa -framework Metal -framework MetalKit preview/DisplayEngine.swift preview/GameConfiguration.swift preview/PresentationTimeline.swift preview/CRTMaskLibrary.swift preview/DisplayD7.swift preview/CRTDisplay.swift display-tests/DisplayD12Probe.swift -o $(BUILD)/display-d12-presentation-probe
+	$(BUILD)/display-d12-presentation-probe sdr
+	$(BUILD)/display-d12-presentation-probe edr-reference
+	$(BUILD)/display-d12-presentation-probe edr-direct

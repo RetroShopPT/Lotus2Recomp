@@ -116,6 +116,7 @@ struct DisplayEngineOptions: Codable, Equatable {
     var d8ReuseScratch=false
     var d9AdaptiveBloom=false
     var d10RealtimeProtection=false
+    var d12DirectEDR=false
     var queueDepth=2
     var adaptiveQueue=false
     var telemetry=false
@@ -148,7 +149,7 @@ extension DisplayTone {
     }
 }
 extension DisplayEngineOptions {
-    private enum CodingKeys:String,CodingKey{case integerScaling,exactTextureReuse,texturePool,neonCompare,adaptiveQuality,optimizedSampling,phosphorGlow,d7EDR,d7Bloom,d7Radius,d7Motion,d7Pacing,d8HalfBloom,d8ReuseScratch,d9AdaptiveBloom,d10RealtimeProtection,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
+    private enum CodingKeys:String,CodingKey{case integerScaling,exactTextureReuse,texturePool,neonCompare,adaptiveQuality,optimizedSampling,phosphorGlow,d7EDR,d7Bloom,d7Radius,d7Motion,d7Pacing,d8HalfBloom,d8ReuseScratch,d9AdaptiveBloom,d10RealtimeProtection,d12DirectEDR,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
     init(from decoder:Decoder)throws{
         self = .standard
         guard let c=try? decoder.container(keyedBy:CodingKeys.self) else{return}
@@ -169,6 +170,7 @@ extension DisplayEngineOptions {
         d8ReuseScratch=(try? c.decode(Bool.self,forKey:.d8ReuseScratch)) ?? false
         d9AdaptiveBloom=(try? c.decode(Bool.self,forKey:.d9AdaptiveBloom)) ?? false
         d10RealtimeProtection=(try? c.decode(Bool.self,forKey:.d10RealtimeProtection)) ?? false
+        d12DirectEDR=(try? c.decode(Bool.self,forKey:.d12DirectEDR)) ?? false
         queueDepth=(try? c.decode(Int.self,forKey:.queueDepth)) ?? 2
         adaptiveQueue=(try? c.decode(Bool.self,forKey:.adaptiveQueue)) ?? false
         telemetry=(try? c.decode(Bool.self,forKey:.telemetry)) ?? false

@@ -231,3 +231,70 @@ Corrected the smoke criterion without weakening cadence, queue, render, input or
 Final packaged application rerun with the same requested workload: exit 0. Frame 3122, valid 2002, input mask 31, 7078 completed draws, 2992307 PCM frames, zero render errors/core drops/rejections, native 48279153 / fetched 48279917. Recent draw rate 115.284/s, guest fields 49.840/s, governor final sample 50.70/s, 62 windows, zero tier changes, requested/effective 120 Hz. Draw/worker/handoff p90 7.52/3.17/2.22 ms. Recent valid presentation p50/p95 8.33/8.34 ms, 92 late gaps, zero missing timestamps, 2593 measured intervals. Flow pairs 487, reduced draws 0, policy violations 0; motion gate passed on original flow. Actual degraded-tier completion counters still need a forced or naturally stressed repeat; the first run demonstrates tier transitions, but preceded the new counters. Not a controlled performance comparison, guarantee of sustained 120 Hz or physical HDR. Manual 1P/2P, physical audio/controllers, enhanced Paula HD RC5, real save states/trainers, current NEO68K, Sparkle single feed and iPadOS remain unqualified. Stable and installed apps unchanged.
 
 Build from the pinned IE12 kit with ARK_SOURCE, pinned Musashi and the private expanded profile; use LOTUS_MANUAL_TRANSLATIONS_DIR for the private INT-06 translations. No game data or generated AOT code committed.
+
+## INT-06 + Display D12 — consolidated output-path qualification (14 December 2026)
+
+Based on INT-06 9ab3bb13a7913f0c6934a3a4af6242973c08d93d,
+with Display D12 67c246e6d6e68bda99276a09156372ca67fb770f
+and reusable kit D12 20e4bf7deab97666b87a511c3354877c7663ed38.
+Preserve IE12, INT-06's strict reduced-tier rendering gate, ARK Original
+audio, visual recovery and offline manuals. Integrate D11 guarded recovery
+and timestamp coverage and D12 direct EDR. Direct EDR is an experimental
+launch-only Studio setting, default off, effective only on EDR output with
+no bloom and a compatible clear. Output path changes reset the presentation
+measurement generation. Track completed SDR/reference/direct work
+separately. No guest timing change, installed application or release.
+
+Native M1 Pro: display-engine-check, display-d10-check, display-d11-check
+and full preview-hybrid-check PASS (including IE12 configuration,
+53 final reset callbacks, backup, F1, input, audio, HID, Metal and
+29,491,200 direct EDR channel comparisons, max linear error 0.0078125).
+ARK pin beffb9dd39a9e358ecddec8a1fb5ff1c72ac48b4, Musashi 313ebf1,
+existing private AOT profile. Existing SDK warnings remain.
+Integrated paired offscreen medians reference/direct: 960x600
+0.1767/0.1323 ms; 1920x1200 0.4020/0.6207 ms. The latter is slower,
+unlike previous standalone measurements. No general speedup claim.
+
+Reproduce the sequential same-workload diagnostic using
+display-tests/check-d12-realtime.py with the linked executable, private
+reference path and Sparkle directory. Requested 120 Hz, nearest, no bloom,
+no smooth motion, no protection governor, exact reuse and ARK Original.
+All three runs reached field 1120, PCM 1073473/nonzero 629292, native
+17196684/fetched 17196698, zero render errors/core PCM drops/rejections.
+All three exited 8: the existing guest-rate gate failed. The script
+correctly exits 1. Do not waive this gate or claim full qualification.
+
+| Mode | Completed draws | Recent draws/s | Recent fields/s | Final valid timestamp coverage | Recent p95 |
+|---|---:|---:|---:|---:|---:|
+| SDR | 2528 | 101.99 | 44.84 | 726/730 (99.5%) | 16.67 ms |
+| EDR reference | 2445 | 103.82 | 46.58 | 713/716 (99.6%) | 16.67 ms |
+| EDR direct | 2475 | 102.75 | 44.26 | 0/749 (0%) | unavailable |
+
+Final output path confirmed in each run, drawable 1920x990. SDR and
+reference reported a visible window; direct reported nonvisible at the
+final sample. It had 748 zero timestamps and one unobserved callback.
+This is a confound, not proof that direct EDR causes or fixes missing
+timestamps. Short standalone probes had 100% coverage in all paths.
+Repeat with verified foreground visibility, controlled machine load,
+and physical display/EDR measurement. Do not infer dropped frames from
+zero timestamps. Keep D12 opt-in. No new release or manual packaging
+claimed; the existing English and translated manuals remain intact.
+
+Trilogy's pinned D12 Metal integration 0802dd73c56641eaa16f4ffb4d15e5788f016e82
+remains independent. The newer collection INT-09 uses a different owner;
+reconcile the display session contract with that line before claiming
+a unified collection release. Physical 1P/2P, Lotus I/III, iPadOS remain
+open.
+
+### Checkpoint retention convention
+
+At every meaningful development checkpoint, commit the source, tests
+and English technical documentation to GitHub, verify the remote
+commit, and save a private recovery archive and continuity record in
+Google Drive. Preserve previous commits and stable releases. Do not
+publish private game data, generated proprietary code, credentials or
+private logs. Verify archives and report separately whether remote
+Drive synchronization has been confirmed; a local synchronized folder
+alone is not proof of cloud availability. Record failures as well as
+passes and never advance release qualification merely because a build
+compiled.
