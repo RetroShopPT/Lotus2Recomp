@@ -5,7 +5,7 @@ project(LotusArkAudioQualification LANGUAGES C CXX)
 # Never package or copy private game resources.
 set(ARK_SOURCE "" CACHE PATH "Pinned AmigaRecompKit source checkout")
 set(MUSASHI "" CACHE PATH "Pinned prebuilt Musashi checkout")
-set(ARK_PIN "6a889d86fdefba22325da2f586fca20fdb43c280")
+set(ARK_PIN "8680dd5b0f19fe5591d01218c5cf11080b77929b")
 set(MUSASHI_PIN "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd")
 get_filename_component(LOTUS_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 if(NOT APPLE OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")

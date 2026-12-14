@@ -4,7 +4,7 @@
 #include "classic_hid.h"
 #include "display_compare.h"
 #ifdef LOTUS_ARK_PAULA
-#include "paula_meter.h"
+#include "paula_studio_bridge.h"
 #endif
 /* Used only by the separately linked hybrid build. */
 void lotus_native_set_enabled(int enabled);

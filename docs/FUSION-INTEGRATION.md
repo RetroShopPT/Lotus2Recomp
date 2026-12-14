@@ -179,3 +179,9 @@ private build, native EQ, actual PCM spectrum, bounded private capture,
 verified native FLAC export and muted PAL/NTSC Digital HD and HRTF
 regression results. The separate production build and update policy
 remain unchanged.
+
+## Paula HD Engine 1.0 RC4 — native mastering and RAW4 capture
+
+See [RC4](PAULA-HD-ENGINE-RC4.md) for the official subsystem name,
+pinned INT-05 kit, CD/Hi-Res export and synchronized four-voice
+capture qualification in the private IE08 frontend.
