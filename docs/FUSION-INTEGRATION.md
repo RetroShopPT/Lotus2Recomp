@@ -55,3 +55,42 @@ Integrate IE04 `ea4ab1efb53fa305ab60338e2836f26d628633cf` and Display D7 `2fd30f
 Apple M1 Pro / macOS 27.3: `preview-hybrid-check` PASS both before and after the persistent settings addition, including the native IE04 overlay Apply/Cancel, the expected total of 48 configuration callbacks at the final reset, PDFKit/ImageIO, AVAudioEngine, HID and Metal. `display-engine-check` and portable IE suite PASS after final settings; 49,248 ARM64 NEON comparison cases, 61,740 adaptive quality decisions, 43,320 D6 filter cases, 58,044 IE04 quick-settings assertions, legacy/malformed preference and CRT-profile isolation checks. `display-ocs-metal-check`, `display-d7-check`, `display-rtg-metal-check` PASS on merged source before the preferences-only addition: 82,944 D7 channel comparisons (SDR max channel error 1, EDR 0.002108), 48,384/48,384 motion midpoint pixels, 114 D4/D6 GPU filter cases, 10 RTG Metal cases. Prior D7 drawable probe did not qualify stable 120 Hz; no physical HDR or game FPS claim. Final build motion synthetic median GPU times reference/deferred in ms: bicubic 0.7146/0.4014, Lanczos2 0.8146/0.4766, Lanczos3 1.2325/0.6463. Not a game benchmark. Existing macOS 27 audio/linker warnings and invalid PDF fixture diagnostic remain.
 
 Final local app `build/Ultimate Lotus 2 — 0.27 Qualification.app`, version 0.27 build 27, ad-hoc signature verified. Three private reference ADF scripted race smokes exit 0: classic; D7 environment requesting EDR, Bloom 0.45, radius 2, motion and pacing; D7 plus PAL-accurate NTSC Enhanced and explicit Smooth Motion. All report frame 3128, valid 2008, presented 391, errors 0, input flags 31, PCM 2998058/nonzero 2283572/drops 0, native 48369142 / fetched 48369906 (~99.9984% dynamic dispatch share of this sequence). These are accelerated scripted checks, not bitwise RAM/audio equivalence, sustained frame pacing, measured physical EDR, a completed manual race or 2P/device validation. Newer NEO68K, Paula HD 0.8 and Controller Dev 5 remain separate candidates. Next: integrate and qualify those engines, test real 1P/2P, controller and audio, then migrate to the single distributed app identity/updater and publish only a qualified numbered build. No updater feed or public release changed.
+
+## INT-03 + Display D8 — isolated qualification (14 December 2026)
+
+Based on INT-03 f62e79ff9c4a615b5fad5286d5cd31f9f29300f1 and Display D8
+9697846416f91663f7dc752ec2fc2d16049f3622; reusable AmigaRecompKit D8
+821fc22f407ae5422b8636e19b15bdb5132be661. Reconciled two conflicts:
+shared DisplayD7.swift matches D8 exactly, and host launch settings retain
+INT-03's persistent D7 values plus D8 half-bloom/scratch-reuse booleans.
+New Studio controls default off, apply next launch, preserve CRT profiles
+and existing F1 IE04 transactional semantics. Internal isolated
+preferences namespace only; still the 0.27 qualification sequence.
+No new distributed version, install, updater feed or changes to main/INT-03.
+
+M1 Pro: display-engine-check and preview-hybrid-check PASS (including
+IE04 native overlay, AppKit editor, input, Metal, audio offline, HID and
+update policy). D7/D8 preferences migration/malformed decoding, isolation
+and reset with 50 callbacks at final defaults PASS. D8 actual Presenter
+SDR/EDR/mask regression PASS. Standalone D8 and reusable kit native
+checks pass; see DISPLAY-ENGINE-D8.md for precise benchmark results.
+Existing private 8725-site AOT profile and Sparkle 2.10.1 used; generated
+files, ROM/ADF and private logs excluded. Audio API and linker warnings
+and expected invalid PDF diagnostic unchanged.
+
+Private accelerated race smoke with EDR requested, Bloom 0.45, radius 2,
+D7 motion/pacing, D8 half-resolution bloom and scratch reuse, NTSC
+Enhanced, Smooth Motion, adaptive queue, exact reuse, requested 120 Hz:
+exit 0; frame 3128, valid 2008, presented 391, render errors 0,
+all five input bits, PCM 2998058/nonzero 2283572/drops 0,
+native 48369142 / fetched 48369906. Counters match prior INT-03
+smokes, not proof of bitwise equivalence or sustained scanout cadence.
+Synthetic real display pacing met p95 8.33 ms at all three queue
+depths, but no sustained live gameplay, physical HDR or 2P qualification.
+Use depth 2 as initial evaluation, no automatic policy change.
+
+Next: bring newer NEO68K, Paula HD and Controller Engine candidates into
+the same integration line, independently pinned and qualified. User-owned
+MiSTer mask path remains explicit (no persistent file picker or bundled
+assets); iPadOS, sustained adaptive quality/pacing, real 1P/2P, physical
+HID/audio and final single-app release gates remain pending.

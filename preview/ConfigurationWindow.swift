@@ -591,13 +591,15 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Rounded corners",toneSlider(display.cornerRadius,0,0.25,#selector(cornersChanged(_:))))
             row("Phosphor glow (SDR)",slider(display.phosphorGlow,#selector(phosphorGlowChanged(_:))))
             note("Adaptive queue uses recent Metal completion times and pressure, not physical scanout latency. Edge filters are optional and applied after SDR grading.")
-            note("D7 OUTPUT  •  RESTART GAME TO APPLY")
+            note("D7 / D8 OUTPUT  •  RESTART GAME TO APPLY")
             row("HDR / EDR (experimental)",toggle(display.d7EDR,#selector(d7EDRChanged(_:))))
             row("CRT Bloom (experimental)",slider(display.d7Bloom,#selector(d7BloomChanged(_:))))
             row("Bloom radius",pop(["1 px","2 px","3 px","4 px"],display.d7Radius-1,#selector(d7RadiusChanged(_:))))
             row("D7 motion shader (experimental)",toggle(display.d7Motion,#selector(d7MotionChanged(_:))))
             row("Drawable pacing telemetry",toggle(display.d7Pacing,#selector(d7PacingChanged(_:))))
-            note("These five preferences apply next launch. EDR falls back on SDR displays; Bloom, motion and pacing are optional. Motion follows the existing Smooth Motion settings. Pacing measures drawable presentation, not input latency. Resetting the display enhancements also resets D7 preferences for the next launch.")
+            row("Half-resolution Bloom",toggle(display.d8HalfBloom,#selector(d8HalfBloomChanged(_:))))
+            row("Reuse HDR/Bloom scratch textures",toggle(display.d8ReuseScratch,#selector(d8ReuseScratchChanged(_:))))
+            note("These options apply next launch. EDR falls back to SDR; half-resolution Bloom is faster but not identical to full resolution. Scratch reuse is bounded and completion-pinned. Pacing measures drawable presentation, not input latency. Reset Display Enhancements restores the original defaults.")
             row("Display Engine",NSButton(title:"Reset Display Enhancements",target:self,action:#selector(resetDisplayEngine)))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
             note("ProMotion Enhanced requests the available screen refresh and preserves guest timing. Smooth Motion is optional. Raster changes are not game simulation ticks; interpolated draws are not native game FPS. Force changes the experimental chipset timing.")
@@ -705,6 +707,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func d7RadiusChanged(_ s:NSPopUpButton){editDisplay{$0.d7Radius=s.indexOfSelectedItem+1}}
     @objc private func d7MotionChanged(_ s:NSButton){editDisplay{$0.d7Motion=s.state == .on}}
     @objc private func d7PacingChanged(_ s:NSButton){editDisplay{$0.d7Pacing=s.state == .on}}
+    @objc private func d8HalfBloomChanged(_ s:NSButton){editDisplay{$0.d8HalfBloom=s.state == .on}}
+    @objc private func d8ReuseScratchChanged(_ s:NSButton){editDisplay{$0.d8ReuseScratch=s.state == .on}}
     @objc private func displayTelemetryChanged(_ s:NSButton){editDisplay{$0.telemetry=s.state == .on}}
     @objc private func gainChanged(_ s:NSSlider){editDisplay{$0.tone.gain=s.doubleValue}}
     @objc private func contrastChanged(_ s:NSSlider){editDisplay{$0.tone.contrast=s.doubleValue}}
@@ -869,9 +873,11 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         toggle(#selector(d7EDRChanged(_:)),true);slide(#selector(d7BloomChanged(_:)),0.6)
         choose(#selector(d7RadiusChanged(_:)),3);toggle(#selector(d7MotionChanged(_:)),true);toggle(#selector(d7PacingChanged(_:)),true)
         precondition(state.displayOptions.d7EDR && abs(state.displayOptions.d7Bloom-0.6)<0.001 && state.displayOptions.d7Radius==4 && state.displayOptions.d7Motion && state.displayOptions.d7Pacing)
-        // Twenty-two edits plus the explicit reset callback.
-        panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+23)
-        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==48)
+        toggle(#selector(d8HalfBloomChanged(_:)),true);toggle(#selector(d8ReuseScratchChanged(_:)),true)
+        precondition(state.displayOptions.d8HalfBloom && state.displayOptions.d8ReuseScratch)
+        // Twenty-four edits plus the explicit reset callback.
+        panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+25)
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==50)
         precondition(InterfaceTheme.load(testDefaults) == .classic)
         precondition(panel.footerStatus.stringValue.contains("LIVE SETTINGS"))
         panel.window?.close()

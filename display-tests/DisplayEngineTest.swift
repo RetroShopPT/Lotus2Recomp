@@ -83,7 +83,14 @@ import Foundation
         precondition(!invalidD7.d7EDR && invalidD7.d7Bloom==1 && invalidD7.d7Radius==1 && !invalidD7.d7Motion && invalidD7.d7Pacing && invalidD7.texturePool)
         var c7=AmigaGameConfiguration();c7.displayEngine=d7;CRTProfile.clean.apply(to:&c7)
         precondition(c7.displayOptions.d7EDR && c7.displayOptions.d7Bloom==0.6 && c7.displayOptions.d7Radius==4 && c7.displayOptions.d7Motion && c7.displayOptions.d7Pacing)
-        print("PASS: D7 saved preferences, migration, malformed fields, bounds and CRT-profile isolation")
+        precondition(!d7.d8HalfBloom && !d7.d8ReuseScratch)
+        d7.d8HalfBloom=true;d7.d8ReuseScratch=true
+        let savedD8=try JSONDecoder().decode(DisplayEngineOptions.self,from:JSONEncoder().encode(d7));precondition(savedD8==d7)
+        let badD8=try JSONDecoder().decode(DisplayEngineOptions.self,from:Data(#"{"d8HalfBloom":7,"d8ReuseScratch":true,"d7Motion":true}"#.utf8))
+        precondition(!badD8.d8HalfBloom && badD8.d8ReuseScratch && badD8.d7Motion)
+        c7.displayEngine=d7;CRTProfile.clean.apply(to:&c7)
+        precondition(c7.displayOptions.d8HalfBloom && c7.displayOptions.d8ReuseScratch)
+        print("PASS: D7/D8 saved preferences, migration, malformed fields, bounds and CRT-profile isolation")
         print("PASS: legacy preference migration, complete round-trip, isolated normalization and malformed enhancement recovery")
         for mode in CRTMask.allCases {
             let tile=mode.tileRGBA

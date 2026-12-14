@@ -198,3 +198,8 @@ display-d7-check: | $(BUILD)
 display-d7-pacing-probe: | $(BUILD)
 	$(SWIFTC) -swift-version 5 -O -framework Cocoa -framework Metal -framework MetalKit preview/DisplayD7.swift display-tests/DisplayD7PacingProbe.swift -o $(BUILD)/display-d7-pacing-probe
 	$(BUILD)/display-d7-pacing-probe
+
+.PHONY: display-d8-check
+display-d8-check: | $(BUILD)
+	$(SWIFTC) -swift-version 5 -O -framework Metal preview/DisplayD7.swift display-tests/DisplayD8Test.swift -o $(BUILD)/display-d8-test
+	$(BUILD)/display-d8-test

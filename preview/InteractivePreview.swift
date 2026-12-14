@@ -53,9 +53,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int03.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int03.display-d8.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.27 Hybrid — Qualification"
+    static let version="0.27 Hybrid — D8 Qualification"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -145,7 +145,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         func flag(_ key:String,_ fallback:Bool)->Bool {
             switch d7env[key] {case "1":return true;case "0":return false;default:return fallback}
         }
-        presenter.d7Settings=DisplayD7Settings(edrRequested:flag("LOTUS_D7_EDR",d7.d7EDR),bloom:Float(d7env["LOTUS_D7_BLOOM"] ?? "") ?? Float(d7.d7Bloom),pacing:flag("LOTUS_D7_PACING",d7.d7Pacing),motion:flag("LOTUS_D7_MOTION",d7.d7Motion),radius:Int(d7env["LOTUS_D7_RADIUS"] ?? "") ?? d7.d7Radius).normalized
+        presenter.d7Settings=DisplayD7Settings(edrRequested:flag("LOTUS_D7_EDR",d7.d7EDR),bloom:Float(d7env["LOTUS_D7_BLOOM"] ?? "") ?? Float(d7.d7Bloom),pacing:flag("LOTUS_D7_PACING",d7.d7Pacing),motion:flag("LOTUS_D7_MOTION",d7.d7Motion),radius:Int(d7env["LOTUS_D7_RADIUS"] ?? "") ?? d7.d7Radius,halfBloom:flag("LOTUS_D8_HALF_BLOOM",d7.d8HalfBloom),reuseScratch:flag("LOTUS_D8_REUSE_SCRATCH",d7.d8ReuseScratch)).normalized
+        if let path=d7env["LOTUS_D8_MASK"],!path.isEmpty{
+            do{presenter.d8Mask=try DisplayD8MaskFile.load(url:URL(fileURLWithPath:path))}
+            catch{print("D8_MASK_FALLBACK: invalid/unreadable file; procedural mask retained")}
+        }
+        presenter.d8MaskRotated=d7env["LOTUS_D8_MASK_ROTATE"]=="1"
         game.colorPixelFormat = .bgra8Unorm;game.clearColor=MTLClearColorMake(0,0,0,1)
         game.isPaused=true;game.enableSetNeedsDisplay=true;game.delegate=self
         game.pauseAction={[weak self] in self?.pauseButton()}
@@ -798,23 +803,26 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         // a full timer period after each completed emulation field.
         if audio != nil && !smoke{tick()}
     }
-    private func configureD7Output(_ view:MTKView) {
-        guard presenter.d7Settings.edrRequested,let layer=view.layer as? CAMetalLayer else{return}
+    private var d8ForcedSDR=false
+    private func configureD7Output(_ view:MTKView) -> Bool {
+        guard let layer=view.layer as? CAMetalLayer else{return true}
         let available=Double(view.window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1)
         presenter.d7Headroom=DisplayD7Settings.headroom(requested:true,available:available)
         let potential=Double(view.window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1)
-        let useEDR=potential.isFinite && potential>1
+        let useEDR=presenter.d7Settings.edrRequested && !d8ForcedSDR && potential.isFinite && potential>1
         let format:MTLPixelFormat=useEDR ? .rgba16Float:.bgra8Unorm
         // Never change a drawable format while previously submitted buffers are active.
-        if view.colorPixelFormat != format && presenter.d7Idle{
+        if view.colorPixelFormat != format{
+            guard presenter.d7Idle else{return false}
             view.colorPixelFormat=format
             layer.colorspace=CGColorSpace(name:useEDR ? CGColorSpace.extendedLinearSRGB:CGColorSpace.sRGB)
             layer.wantsExtendedDynamicRangeContent=useEDR
         }
         if view.colorPixelFormat != .rgba16Float{presenter.d7Headroom=1}
+        return true
     }
     func draw(in view:MTKView) {
-        configureD7Output(view)
+        guard configureD7Output(view) else{return}
         guard presenter.canSubmit else{presenter.noteBackpressure();return}
         guard let pass=view.currentRenderPassDescriptor,let drawable=view.currentDrawable else{return}
         do{
@@ -823,10 +831,16 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 if ok{self.draws+=1}
                 else{self.renderErrors+=1;self.statusLabel?.stringValue="Metal rendering failed"}
             }
-        }catch {renderErrors+=1;statusLabel?.stringValue="Erro Metal: \(error)"}
+        }catch {
+            renderErrors+=1
+            if view.colorPixelFormat == .rgba16Float{
+                d8ForcedSDR=true
+                statusLabel?.stringValue="EDR unavailable — SDR fallback"
+            }else{statusLabel?.stringValue="Erro Metal: \(error)"}
+        }
     }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
-    func windowDidChangeScreen(_ notification:Notification){if game != nil{updatePresentationRate()}}
+    func windowDidChangeScreen(_ notification:Notification){d8ForcedSDR=false;if game != nil{updatePresentationRate()}}
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}
     func windowWillClose(_ notification:Notification) {closing=true;closeQuickSettings(allowResume:false);mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
