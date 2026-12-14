@@ -156,22 +156,22 @@ final class InterfaceQuickOverlay: NSView {
     override func viewWillMove(toWindow newWindow:NSWindow?){if newWindow==nil{stopInput()};super.viewWillMove(toWindow:newWindow)}
     static func selfTest(){
         _=NSApplication.shared
-        let initial=InterfaceQuickMenu((0..<10).map{.init("\($0)","Option \($0)",.percent(0.42))})!
+        let initial=InterfaceQuickMenu((0..<12).map{.init("\($0)","Option \($0)",.percent(0.42))})!
         for size in [NSSize(width:840,height:410),NSSize(width:1440,height:900)] {
             var results=[InterfaceQuickMenu?]()
             let root=NSView(frame:NSRect(origin:.zero,size:size))
             let view=InterfaceQuickOverlay(menu:initial,theme:.demoscene,finished:{results.append($0)})
             view.frame=root.bounds;view.autoresizingMask=[.width,.height];root.addSubview(view);root.layoutSubtreeIfNeeded()
             precondition(view.card.frame.width>0 && view.card.frame.height>0 && view.bounds.insetBy(dx:11,dy:11).contains(view.card.frame))
-            precondition(view.scroll.frame.height>100 && view.rowViews.count==10)
+            precondition(view.scroll.frame.height>100 && view.rowViews.count==12)
             view.dispatch(.right);precondition(results.isEmpty && view.draftMenu.dirty && view.draftMenu.rows[0].value == .percent(0.47))
             view.dispatch(.back);view.dispatch(.back);precondition(results.count==1 && results[0]==nil)
             view.removeFromSuperview()
             let next=InterfaceQuickOverlay(menu:initial,theme:.classic,finished:{results.append($0)})
             next.frame=root.bounds;root.addSubview(next);root.layoutSubtreeIfNeeded()
-            let button=NSButton();button.tag=8;next.increase(button)
+            let button=NSButton();button.tag=11;next.increase(button)
             next.footerAction(next.applyButton);next.footerAction(next.applyButton)
-            precondition(results.count==2 && results[1]?.rows[8].value == .percent(0.47) && results[1]?.changedRows.count==1)
+            precondition(results.count==2 && results[1]?.rows[11].value == .percent(0.47) && results[1]?.changedRows.count==1)
             next.removeFromSuperview()
         }
         print("PASS: native Quick Settings overlay layout, draft adjustment, Apply/Cancel and single close callback")

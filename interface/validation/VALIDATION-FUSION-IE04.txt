@@ -1,0 +1,66 @@
+Fusion INT-03 / Interface IE-04 compatibility checkpoint (14 December 2026)
+Base: f62e79ff9c4a615b5fad5286d5cd31f9f29300f1 (IE-04 + D7)
+Quick Settings now offers twelve transactional live settings: spatial filter and integer scaling added, Soft Picture labelled Legacy. No D7 launch-only changes or saved CRT profile mutations. Added regression coverage of non-default D5/D6/D7 settings, stale drafts and every mask/filter. Native overlay tests cover all twelve rows. No changes to CPU, guest timing, chipset, audio processing, USB protocol, updater, bundle ID or distributed application version.
+Apple M1 Pro, macOS 27.3: portable suite and preview-hybrid-check exit 0. Existing AVAudioEngine deprecation/linker warnings remain. Scripted reference ADF race smoke exit 0; this is accelerated gameplay coverage, not manual OSD-in-race, 2P, physical-controller, audible audio or physical HDR validation. No ROM/ADF, binary, generated AOT profile or private logs included. Preserve all earlier branches. Display D7 validation from INT-03 remains inherited; no new full D7 GPU benchmark here.
+
+--- lotus-fusion-ie04-d7-portable.log ---
+PASS: fourteen procedural mask tiles, neutral RGB averages, zero strength and pitch policy
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS: measured FPS/field rates, reset and pause
+PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy
+PASS: Classic AutoFire naming, v0.20 serialized keys preserved
+PASS: LLAPI 3/3 cadence, manual override, independent ports, toggle reset, GPA USB IDs and adapter-owned turbo
+PASS: v1 profile migration, separate v2 persistence and older-version rollback
+PASS: controller profiles, assignment release guard, primary/alternate, normal/hold/toggle, PAL autofire, neutralization, reconnect and invalid persistence
+PASS integrated model, controller mapping, CRT tiles (portable), and GPA status formatting
+PASS HighRefresh 320 rate policies, PAL 50→60/90/120/144/165/240 synthetic counters, gap/duplicate/reset
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS Lotus timeline: 8690 requests, 7 refresh rates, bounded adjacent source fields and discontinuities
+PASS GPA pure status/pressure/rumble guards: 184380 scenarios, output canaries intact
+PASS GPA pure status/pressure/rumble guards: 184380 scenarios, output canaries intact
+PASS: Game Archive private storage, missing files, format/size guards, exact bytes and separate cover/manual slots
+PASS: archive reader 17257 navigation and dimension scenarios, bookmarks per PDF identity, fit scaling
+PASS: showcase press metadata, isolated local review slots, 28902 timeline/replay/capture cases, immutable RGBA, rate and memory bounds, expiry, no synthetic backfill
+PASS: Interface Engine portable navigation, profile validation, ten shortcuts, theme persistence and palette contrast — 66189 assertions
+PASS: Engine Dashboard profile routes, source/setting/snapshot distinction, freshness and missing readings — 17534 assertions
+PASS: Quick Settings menu, bounded navigation, transactional settings, stale-draft rejection, pause ownership and host-only adapter — 79660 assertions
+PASS: Interface Engine input normalization, command/reconnect/focus routing, release gate and complete attract playlist — 814687 assertions
+PASS: syntax parse of twenty Swift files (not AppKit/Metal type checking)
+
+--- lotus-fusion-ie04-d7-native.log ---
+PASS: update version ordering, bounded feed validation, opt-out and daily check policy
+PASS: missing/invalid private game data rejected
+PASS: private update HTTP path allowlist
+PASS: fourteen procedural mask tiles, neutral RGB averages, swatches, zero strength and pitch policy
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS: measured FPS/field rates, reset and pause
+PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy
+PASS: Game Archive private storage, missing files, format/size guards, exact bytes and separate cover/manual slots
+PASS: native archive PDFKit / ImageIO synthetic decode
+PASS: Interface Studio ten pages, three persisted themes, original control bindings, CRT masks, deferred timing, defaults and close
+PASS: Studio native controller focus, page routing, slider target/action and close
+PASS: native Quick Settings overlay layout, draft adjustment, Apply/Cancel and single close callback
+PASS: keyboard map, joystick thresholds, diagonal, Fire and opposite-direction neutralization
+PASS: Classic AutoFire naming, v0.20 serialized keys preserved
+PASS: LLAPI 3/3 cadence, manual override, independent ports, toggle reset, GPA USB IDs and adapter-owned turbo
+PASS: v1 profile migration, separate v2 persistence and older-version rollback
+PASS: controller profiles, assignment release guard, primary/alternate, normal/hold/toggle, PAL autofire, neutralization, reconnect and invalid persistence
+PASS: GPA status UI, explicit read callback and adapter turbo ownership
+PASS: AppKit controller editor, physical-input capture, draft, wizard, skip/cancel, alternate, no-device and save
+PASS: Metal presentation on Apple M1 Pro, 307200 BGRA pixels, nearest sampling and letterbox
+PASS: NeoGeo scanlines/CRT, 2464000 pixels, 2x/2.5x/3x, 18% beam, 6% mask, 10% vignette, <=1 channel rounding
+PASS: classic monitor RGB mask, NeoGeo/classic zero-intensity bypass, 4:3 viewport
+PASS: optional Soft Picture edge interpolation, nearest rollback, experimental motion phase and discontinuity reset
+PASS: bidirectional tile motion midpoint 48384/48384, exact endpoints, pair cache, scene-cut fallback and reset
+PASS: D7 motion 48384/48384 midpoint, exact endpoints, scene cut fallback
+PASS: 12 custom masks x three physical pitches, 9216000 GPU pixels, compensation, letterbox, zero strength and no double mask
+PASS: D5 OCS pool, 24 changing frames with two source allocations
+PASS: D1 GPU SDR reference, neutral identity, exact texture reuse/sequence preservation, identical motion pair and odd integer viewport
+PASS: bounded PCM queue, backpressure, flush and stale callback epochs
+PASS: AVAudioEngine offline 4096 stereo frames, 4096 nonzero, channel ratio preserved, max error 0.0
+PASS: Bliss-Box pressure parser and guarded finite rumble packet; no physical device required
+PASS: Bliss-Box read-only report parser, port and VID/PID checks, short/foreign/bootloader reply rejection
+PASS: classic HID signed/unsigned axes, hats (4/8 positions), diagonals, neutral and opposite-direction handling
+
+Scripted race smoke (exit 0):
+RACE_GUI_SMOKE frame=3128 valid=2008 presented=391 errors=0 gamePrompt=977 inputs=31 pcm=2998058 nonzero=2283572 drops=0 engine=hybrid native=48369142 fetched=48369906
