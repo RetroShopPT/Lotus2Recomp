@@ -1,0 +1,50 @@
+Lotus II Demoscene Smooth — refresh qualification
+Base: 93237985e9298a21143d6b8347186b6b91fdcade
+Replace 15 Hz timer with NSView-bound CADisplayLink (macOS 14+), requested Auto/60/120, bounded to screen maximum. macOS 13 fallback timer capped at 60. Host-only target timestamps, reject duplicate/backwards timestamps, fractional CoreText glyph positions and cached glyph codes. Continuous plasma palette blending, eased tunnel wrap. Preserve focus/visibility/Reduce Motion/fullscreen gating, five shuffled scenes, existing game engines and updater.
+Native preview-hybrid-check PASS on Apple M1 Pro. Includes 57,152 shuffle assertions, 1,476 refresh policy assertions and 40,005 continuous effect assertions.
+Foreground isolated AppKit header probe (980 x 84 points, 120 Hz screen): actual callback and NSView draw frequencies, not physical scanout or game benchmark. First 60 Hz probe passed at 60.00 draws/s, p90 1.350 ms, on the initial display-link/glyph revision; subsequent 120 Hz probe with continuous motion improvements:
+PROBE_START maxHz=120
+MODE 120 Hz target=120 callbackHz=118.53 drawHz=118.53 drawP90ms=1.032 phaseDelta=2.300 key=true active=true
+STOP_POLICY=true
+
+Native suite:
+PASS: update version ordering, bounded feed validation, opt-out and daily check policy
+PASS: missing/invalid private game data rejected
+PASS: private update HTTP path allowlist
+PASS: fourteen procedural mask tiles, neutral RGB averages, swatches, zero strength and pitch policy
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS: measured FPS/field rates, reset and pause
+PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy
+PASS: Game Archive private storage, missing files, format/size guards, exact bytes and separate cover/manual slots
+PASS: native archive PDFKit / ImageIO synthetic decode
+PASS: Interface Studio ten pages, three persisted themes, original control bindings, CRT masks, deferred timing, defaults and close
+PASS: Studio native controller focus, page routing, slider target/action and close
+PASS: native Quick Settings overlay layout, draft adjustment, Apply/Cancel and single close callback
+PASS: Demo Director shuffle bags, no repeats, bounded clock, visibility policy — 57152 assertions
+PASS: Demo refresh selection, 60/120/Auto, screen and fallback limits — 1476 assertions
+PASS: Continuous demo plasma gradients and tunnel fade envelope — 40005 assertions
+PASS: Pitlane chrome layout, three window sizes x three themes, pause action labels, bounded FPS text
+PASS: keyboard map, joystick thresholds, diagonal, Fire and opposite-direction neutralization
+PASS: Classic AutoFire naming, v0.20 serialized keys preserved
+PASS: LLAPI 3/3 cadence, manual override, independent ports, toggle reset, GPA USB IDs and adapter-owned turbo
+PASS: v1 profile migration, separate v2 persistence and older-version rollback
+PASS: controller profiles, assignment release guard, primary/alternate, normal/hold/toggle, PAL autofire, neutralization, reconnect and invalid persistence
+PASS: GPA status UI, explicit read callback and adapter turbo ownership
+PASS: AppKit controller editor, physical-input capture, draft, wizard, skip/cancel, alternate, no-device and save
+PASS: Metal presentation on Apple M1 Pro, 307200 BGRA pixels, nearest sampling and letterbox
+PASS: NeoGeo scanlines/CRT, 2464000 pixels, 2x/2.5x/3x, 18% beam, 6% mask, 10% vignette, <=1 channel rounding
+PASS: classic monitor RGB mask, NeoGeo/classic zero-intensity bypass, 4:3 viewport
+PASS: optional Soft Picture edge interpolation, nearest rollback, experimental motion phase and discontinuity reset
+PASS: bidirectional tile motion midpoint 48384/48384, exact endpoints, pair cache, scene-cut fallback and reset
+PASS: D7 motion 48384/48384 midpoint, exact endpoints, scene cut fallback
+PASS: 12 custom masks x three physical pitches, 9216000 GPU pixels, compensation, letterbox, zero strength and no double mask
+PASS: D5 OCS pool, 24 changing frames with two source allocations
+PASS: D8 imported mask in OCS shader, strength bypass, pooled half bloom and EDR Presenter
+PASS: D9 OCS session boundary, black reset, old-generation rejection and fresh frame
+PASS: D1 GPU SDR reference, neutral identity, exact texture reuse/sequence preservation, identical motion pair and odd integer viewport
+PASS: bounded PCM queue, backpressure, flush and stale callback epochs
+PASS: AVAudioEngine offline 4096 stereo frames, 4096 nonzero, channel ratio preserved, max error 0.0
+PASS: Bliss-Box pressure parser and guarded finite rumble packet; no physical device required
+PASS: Bliss-Box read-only report parser, port and VID/PID checks, short/foreign/bootloader reply rejection
+PASS: classic HID signed/unsigned axes, hats (4/8 positions), diagonals, neutral and opposite-direction handling
+Combined live gameplay pacing, longer per-scene benchmarks, visual confirmation and physical scanout remain unqualified. Existing running versions were not terminated. No stable release or updater change. The probe source is provided for reproducibility.

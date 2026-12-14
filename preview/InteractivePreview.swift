@@ -99,6 +99,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var pictureLabel:NSTextField?
     private var pitlane:LotusPitlaneChrome?
     private var demoEffectsMenu:NSMenuItem?
+    private var demoRateMenu:NSMenu?
+    private var demoRate:InterfaceDemoRate{InterfaceDemoRate(rawValue:defaults.integer(forKey:"InterfaceEngine.DemoRefresh.v1")) ?? .automatic}
     private var demoEffectsEnabled:Bool{defaults.object(forKey:"InterfaceEngine.DemoReel.v1") as? Bool ?? true}
     private var pitlaneStatusTime:Double = -.infinity
     private var dashboardRasterRate:Double?
@@ -162,7 +164,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let theme=InterfaceTheme.load(defaults,fallback:LotusInterfaceProfile.make(hybridAvailable:PreviewBuild.hybridAvailable).initialTheme)
         let backend=(activeEngine == .hybrid ? "NEO68K / HYBRID":"MUSASHI")+"  ·  "+activeVideo.shortName
         let chrome=LotusPitlaneChrome(root:root,theme:theme,build:PreviewBuild.version+"  ·  ARM64 / METAL",backendTitle:backend,buttons:[studio,quick,dashboard,pause,full],pause:pause)
-        pitlane=chrome;chrome.setDemoEffects(demoEffectsEnabled);statusLabel=chrome.status;pictureLabel=chrome.picture
+        pitlane=chrome;chrome.setDemoEffects(demoEffectsEnabled);chrome.setDemoRate(demoRate);statusLabel=chrome.status;pictureLabel=chrome.picture
         chromeViews=[chrome.header,chrome.toolbar,chrome.footer]
         for v in chromeViews+[game!] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
         windowedConstraints=LotusPitlaneChrome.constraints(root:root,game:game,chrome:chrome)
@@ -243,6 +245,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         demo.target=self;demo.state=demoEffectsEnabled ? .on:.off;view.addItem(demo);demoEffectsMenu=demo
         let next=NSMenuItem(title:"Next Demoscene Effect",action:#selector(nextDemoEffect),keyEquivalent:"")
         next.target=self;view.addItem(next)
+        let rateItem=NSMenuItem(title:"Demoscene Refresh",action:nil,keyEquivalent:"")
+        let rates=NSMenu(title:"Demoscene Refresh")
+        for mode in InterfaceDemoRate.allCases{
+            let item=NSMenuItem(title:mode.title,action:#selector(setDemoRefresh(_:)),keyEquivalent:"")
+            item.tag=mode.rawValue;item.target=self;item.state=mode == demoRate ? .on:.off;rates.addItem(item)
+        }
+        rateItem.submenu=rates;view.addItem(rateItem);demoRateMenu=rates
         NSApp.mainMenu=main
     }
     @objc private func showAbout(){
@@ -338,6 +347,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         pitlane?.setDemoEffects(value)
     }
     @objc private func nextDemoEffect(){pitlane?.nextDemo()}
+    @objc private func setDemoRefresh(_ sender:NSMenuItem){
+        guard let rate=InterfaceDemoRate(rawValue:sender.tag) else{return}
+        defaults.set(rate.rawValue,forKey:"InterfaceEngine.DemoRefresh.v1")
+        demoRateMenu?.items.forEach{$0.state=$0.tag == rate.rawValue ? .on:.off}
+        pitlane?.setDemoRate(rate)
+    }
     @objc private func toggleFPSCounter(){
         guard quickOverlay==nil else{return}
         var value=configuration;value.showFPS = !value.fpsVisible

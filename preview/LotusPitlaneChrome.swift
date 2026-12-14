@@ -110,6 +110,7 @@ final class LotusPitlaneChrome {
         footer.layer?.borderColor=Self.color(0x6256A0).withAlphaComponent(0.65).cgColor
     }
     func setDemoEffects(_ enabled:Bool){reel.enabled=enabled}
+    func setDemoRate(_ value:InterfaceDemoRate){reel.refreshMode=value}
     func nextDemo(){reel.next()}
     func syncDemoEffects(){reel.sync()}
     func stopDemoEffects(){reel.stop()}
@@ -166,6 +167,8 @@ final class LotusPitlaneChrome {
         precondition(motionReading(interpolated:10,repeated:20,stamp:1,now:2).value.contains("20.0 /s"))
         precondition(motionReading(interpolated:10,repeated:20,stamp:1,now:5).origin == .unavailable)
         InterfaceDemoDirector.selfTest()
+        InterfaceDemoRate.selfTest()
+        InterfaceDemoMotion.selfTest()
         print("PASS: Pitlane chrome layout, three window sizes x three themes, pause action labels, bounded FPS text")
     }
 }

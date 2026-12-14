@@ -25,6 +25,64 @@ enum InterfaceDemoScene:Int,CaseIterable {
     }
 }
 
+// Desired host animation refresh, never the guest clock or the game FPS.
+enum InterfaceDemoRate:Int,CaseIterable {
+    case automatic=0, hz60=60, hz120=120
+    var title:String {
+        switch self{case .automatic:return "Auto (ProMotion)";case .hz60:return "60 Hz";case .hz120:return "120 Hz"}
+    }
+    func target(screenMaximum:Int,nativeLink:Bool)->Int{
+        let maximum=screenMaximum>0 ? min(screenMaximum,120):60
+        return min(maximum,self == .hz60 || !nativeLink ? 60:120)
+    }
+    static func selfTest(){
+        var checks=0
+        for mode in allCases {for maximum in -5...240 {for native in [false,true]{
+            let expected=min(maximum>0 ? min(maximum,120):60,mode == .hz60 || !native ? 60:120)
+            precondition(mode.target(screenMaximum:maximum,nativeLink:native)==expected);checks+=1
+        }}}
+        print("PASS: Demo refresh selection, 60/120/Auto, screen and fallback limits — \(checks) assertions")
+    }
+}
+
+// Continuous effects math shared by the renderer and portable tests.
+enum InterfaceDemoMotion {
+    static func smoothstep(_ x:Double)->Double{
+        let t=min(1,max(0,x.isFinite ? x:0));return t*t*(3-2*t)
+    }
+    static func tunnelEnvelope(_ depth:Double)->Double{
+        guard depth.isFinite,(0...1).contains(depth) else{return 0}
+        return smoothstep(depth/0.18)*smoothstep((1-depth)/0.18)
+    }
+    static func mixedRGB(_ a:UInt32,_ b:UInt32,_ fraction:Double)->UInt32{
+        let t=min(1,max(0,fraction.isFinite ? fraction:0))
+        var out:UInt32=0
+        for shift in [0,8,16]{
+            let x=Double((a>>shift)&255),y=Double((b>>shift)&255)
+            out |= UInt32((x+(y-x)*t).rounded())<<shift
+        }
+        return out
+    }
+    static func selfTest(){
+        var checks=0
+        for i in 0...10000{
+            let x=Double(i)/10000
+            let e=tunnelEnvelope(x)
+            precondition(e.isFinite && (0...1).contains(e));checks+=1
+            precondition(abs(e-tunnelEnvelope(1-x))<1e-12);checks+=1
+            let c=mixedRGB(0x000000,0xFFFFFF,x)
+            precondition((c&255)==((c>>8)&255) && (c&255)==((c>>16)&255));checks+=1
+            if i>0{
+                let p=mixedRGB(0,0xFFFFFF,Double(i-1)/10000)
+                precondition((c&255)>=(p&255) && (c&255)-(p&255)<=1);checks+=1
+            }
+        }
+        precondition(tunnelEnvelope(0)==0 && tunnelEnvelope(1)==0 && tunnelEnvelope(.nan)==0)
+        precondition(mixedRGB(0x123456,0xABCDEF,0)==0x123456 && mixedRGB(0x123456,0xABCDEF,1)==0xABCDEF)
+        print("PASS: Continuous demo plasma gradients and tunnel fade envelope — \(checks+2) assertions")
+    }
+}
+
 struct InterfaceDemoDirector {
     static let duration=18.0
     private var rng:UInt64
