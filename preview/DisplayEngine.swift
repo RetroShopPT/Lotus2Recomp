@@ -59,7 +59,7 @@ enum DisplayScaleFilter:Int,Codable,CaseIterable {
     // Portable CPU reference for GPU parity. Inputs are encoded SDR RGBA,
     // not linear-light HDR. Coordinates are normalized and clamped at edges.
     func reference(uv:SIMD2<Double>,width:Int,height:Int,softPicture:Bool=false,
-                   read:(Int,Int)->SIMD4<Double>)->SIMD4<Double>? {
+                   optimized:Bool=false,read:(Int,Int)->SIMD4<Double>)->SIMD4<Double>? {
         guard (1...4096).contains(width),(1...4096).contains(height),uv.x.isFinite,uv.y.isFinite else{return nil}
         let u=min(1,max(0,uv.x)),v=min(1,max(0,uv.y))
         let f=self == .legacy ? (softPicture ? Self.bilinear:Self.nearest):self
@@ -71,6 +71,20 @@ enum DisplayScaleFilter:Int,Codable,CaseIterable {
             let a=pixel(ix,iy)*(1-fx)+pixel(ix+1,iy)*fx
             let b=pixel(ix,iy+1)*(1-fx)+pixel(ix+1,iy+1)*fx
             return a*(1-fy)+b*fy
+        }
+        if optimized {
+            let offsets=Array((1-f.radius)...f.radius)
+            let wx=offsets.map{f.weight(Double($0)-fx)},wy=offsets.map{f.weight(Double($0)-fy)}
+            let norm=wx.reduce(0,+)*wy.reduce(0,+)
+            if abs(norm)<1e-8{return pixel(ix,iy)}
+            var total=SIMD4<Double>.zero
+            for j in offsets.indices where wy[j] != 0 {
+                var row=SIMD4<Double>.zero
+                for i in offsets.indices where wx[i] != 0{row += pixel(ix+offsets[i],iy+offsets[j])*wx[i]}
+                total += row*wy[j]
+            }
+            let value=total/norm
+            return SIMD4(min(1,max(0,value.x)),min(1,max(0,value.y)),min(1,max(0,value.z)),min(1,max(0,value.w)))
         }
         var total=SIMD4<Double>.zero, sum=0.0
         for j in (1-f.radius)...f.radius {for i in (1-f.radius)...f.radius {
@@ -89,6 +103,15 @@ struct DisplayEngineOptions: Codable, Equatable {
     var exactTextureReuse=false
     var texturePool=false
     var neonCompare=false
+    var adaptiveQuality=false
+    var optimizedSampling=false
+    var phosphorGlow=0.0
+    // D7 output settings are host-only, applied on the next launch.
+    var d7EDR=false
+    var d7Bloom=0.0
+    var d7Radius=2
+    var d7Motion=false
+    var d7Pacing=false
     var queueDepth=2
     var adaptiveQueue=false
     var telemetry=false
@@ -100,8 +123,11 @@ struct DisplayEngineOptions: Codable, Equatable {
         if !(1...2).contains(queueDepth){queueDepth=2};tone.normalize()
         vignette=vignette.isFinite ? min(1,max(0,vignette)):0
         cornerRadius=cornerRadius.isFinite ? min(0.25,max(0,cornerRadius)):0
+        phosphorGlow=phosphorGlow.isFinite ? min(1,max(0,phosphorGlow)):0
+        d7Bloom=d7Bloom.isFinite ? min(1,max(0,d7Bloom)):0
+        d7Radius=min(4,max(1,d7Radius))
     }
-    var edgeParameters:SIMD4<Float>{var v=self;v.normalize();return SIMD4(Float(v.vignette),Float(v.cornerRadius),0,0)}
+    var edgeParameters:SIMD4<Float>{var v=self;v.normalize();return SIMD4(Float(v.vignette),Float(v.cornerRadius),v.optimizedSampling ? 1:0,Float(v.phosphorGlow))}
 }
 // Missing or malformed optional enhancement fields must not reset other
 // game preferences. Keep valid values when adding future options.
@@ -118,7 +144,7 @@ extension DisplayTone {
     }
 }
 extension DisplayEngineOptions {
-    private enum CodingKeys:String,CodingKey{case integerScaling,exactTextureReuse,texturePool,neonCompare,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
+    private enum CodingKeys:String,CodingKey{case integerScaling,exactTextureReuse,texturePool,neonCompare,adaptiveQuality,optimizedSampling,phosphorGlow,d7EDR,d7Bloom,d7Radius,d7Motion,d7Pacing,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
     init(from decoder:Decoder)throws{
         self = .standard
         guard let c=try? decoder.container(keyedBy:CodingKeys.self) else{return}
@@ -127,6 +153,14 @@ extension DisplayEngineOptions {
         exactTextureReuse=(try? c.decode(Bool.self,forKey:.exactTextureReuse)) ?? false
         texturePool=(try? c.decode(Bool.self,forKey:.texturePool)) ?? false
         neonCompare=(try? c.decode(Bool.self,forKey:.neonCompare)) ?? false
+        adaptiveQuality=(try? c.decode(Bool.self,forKey:.adaptiveQuality)) ?? false
+        optimizedSampling=(try? c.decode(Bool.self,forKey:.optimizedSampling)) ?? false
+        phosphorGlow=(try? c.decode(Double.self,forKey:.phosphorGlow)) ?? 0
+        d7EDR=(try? c.decode(Bool.self,forKey:.d7EDR)) ?? false
+        d7Bloom=(try? c.decode(Double.self,forKey:.d7Bloom)) ?? 0
+        d7Radius=(try? c.decode(Int.self,forKey:.d7Radius)) ?? 2
+        d7Motion=(try? c.decode(Bool.self,forKey:.d7Motion)) ?? false
+        d7Pacing=(try? c.decode(Bool.self,forKey:.d7Pacing)) ?? false
         queueDepth=(try? c.decode(Int.self,forKey:.queueDepth)) ?? 2
         adaptiveQueue=(try? c.decode(Bool.self,forKey:.adaptiveQueue)) ?? false
         telemetry=(try? c.decode(Bool.self,forKey:.telemetry)) ?? false
@@ -289,9 +323,11 @@ struct CRTProfile: Codable, Equatable {
     var mask=1,maskStrength=0.55,maskPitch=0,maskCompensation=true
     var tone=DisplayTone.neutral,vignette=0.0,cornerRadius=0.0
     var scaleFilter:DisplayScaleFilter?
+    var phosphorGlow:Double?
     static let clean=Self()
     mutating func normalize(){
         if scaleFilter == .legacy{scaleFilter=nil}
+        if let g=phosphorGlow{phosphorGlow=g.isFinite && g>0 ? min(1,g):nil}
         mode=(0...3).contains(mode) ? mode:0
         intensity=intensity.isFinite ? min(1,max(0,intensity)):1
         mask=CRTMask(rawValue:mask)==nil ? 1:mask
@@ -300,11 +336,11 @@ struct CRTProfile: Codable, Equatable {
         tone.normalize();vignette=vignette.isFinite ? min(1,max(0,vignette)):0
         cornerRadius=cornerRadius.isFinite ? min(0.25,max(0,cornerRadius)):0
     }
-    var options:DisplayEngineOptions{var o=DisplayEngineOptions.standard;o.tone=tone;o.vignette=vignette;o.cornerRadius=cornerRadius;o.integerScaling=integerScaling;o.scaleFilter=scaleFilter ?? .legacy;o.normalize();return o}
+    var options:DisplayEngineOptions{var o=DisplayEngineOptions.standard;o.tone=tone;o.vignette=vignette;o.cornerRadius=cornerRadius;o.integerScaling=integerScaling;o.scaleFilter=scaleFilter ?? .legacy;o.phosphorGlow=phosphorGlow ?? 0;o.normalize();return o}
 
 }
 extension CRTProfile {
-    private enum CodingKeys:String,CodingKey{case mode,intensity,aspect43,softPicture,integerScaling,mask,maskStrength,maskPitch,maskCompensation,tone,vignette,cornerRadius,scaleFilter}
+    private enum CodingKeys:String,CodingKey{case mode,intensity,aspect43,softPicture,integerScaling,mask,maskStrength,maskPitch,maskCompensation,tone,vignette,cornerRadius,scaleFilter,phosphorGlow}
     init(from decoder:Decoder)throws{
         let c=try decoder.container(keyedBy:CodingKeys.self)
         mode=try c.decode(Int.self,forKey:.mode);intensity=try c.decode(Double.self,forKey:.intensity)
@@ -314,6 +350,7 @@ extension CRTProfile {
         maskCompensation=try c.decode(Bool.self,forKey:.maskCompensation);tone=try c.decode(DisplayTone.self,forKey:.tone)
         vignette=try c.decode(Double.self,forKey:.vignette);cornerRadius=try c.decode(Double.self,forKey:.cornerRadius)
         scaleFilter=try? c.decode(DisplayScaleFilter.self,forKey:.scaleFilter)
+        phosphorGlow=try? c.decode(Double.self,forKey:.phosphorGlow)
         normalize()
     }
 }
@@ -420,5 +457,76 @@ final class DisplayLeasePool<Key:Equatable,Resource> {
                 self.idle.append(Entry(key:key,bytes:bytes,resource:resource));self.stats.idle+=1
             }else{self.stats.logicalBytes-=bytes}
         }
+    }
+}
+
+// D6: opt-in spatial quality controller; never changes refresh, guest clock,
+// CRT or user preference. Only valid GPU duration for the current tier counts.
+struct DisplayAdaptiveQuality {
+    struct Context:Equatable {
+        let requested:DisplayScaleFilter
+        let fps:Int
+        let viewport:DisplayViewport
+        let enabled:Bool
+    }
+    private(set) var context:Context?
+    private(set) var effective:DisplayScaleFilter = .legacy
+    private(set) var generation:UInt64=0
+    private(set) var lastP50:Double?,lastP90:Double?,lastP99:Double?
+    private var samples=[Double](),hot=0,quiet=0
+    private var tiers:[DisplayScaleFilter] {
+        guard let c=context else{return [.legacy]}
+        guard c.enabled else{return [c.requested]}
+        switch c.requested {
+        case .lanczos3:return [.lanczos3,.lanczos2,.bicubic,.bilinear]
+        case .lanczos2:return [.lanczos2,.bicubic,.bilinear]
+        case .bicubic:return [.bicubic,.bilinear]
+        default:return [c.requested]
+        }
+    }
+    private var tier=0
+    mutating func invalidate(){context=nil;generation &+= 1;tier=0;effective = .legacy;clearWindow()}
+    private mutating func clearWindow(){samples.removeAll(keepingCapacity:true);hot=0;quiet=0;lastP50=nil;lastP90=nil;lastP99=nil}
+    @discardableResult mutating func prepare(requested:DisplayScaleFilter,fps:Int,viewport:DisplayViewport,enabled:Bool)->DisplayScaleFilter {
+        let c=Context(requested:requested,fps:(1...1000).contains(fps) ? fps:60,viewport:viewport,enabled:enabled)
+        if context != c{context=c;generation &+= 1;tier=0;effective=requested;clearWindow()}
+        return effective
+    }
+    mutating func completed(gpuSeconds:Double?,ok:Bool,generation token:UInt64){
+        guard let c=context,c.enabled,c.requested.isAdvanced,token==generation else{return}
+        // Missing timestamps are not evidence of a cheap frame. Drop partial
+        // evidence and keep the selected tier, rather than inventing a speedup.
+        guard ok,let g=gpuSeconds,g.isFinite,g>0,g<=10 else{clearWindow();return}
+        samples.append(g);guard samples.count==30 else{return}
+        let sorted=samples.sorted();samples.removeAll(keepingCapacity:true)
+        lastP50=(sorted[14]+sorted[15])/2;lastP90=sorted[26];lastP99=sorted[29]
+        let budget=1/Double(c.fps),p90=sorted[26]
+        if p90>budget*0.85{hot+=1;quiet=0}
+        else if p90<=budget*0.45{quiet+=1;hot=0}
+        else{hot=0;quiet=0}
+        let choices=tiers
+        var next=tier
+        if hot>=2 && tier+1<choices.count{next=tier+1}
+        else if quiet>=8 && tier>0{next=tier-1}
+        if next != tier{tier=next;effective=choices[tier];generation &+= 1;clearWindow()}
+        else{hot=min(hot,2);quiet=min(quiet,8)}
+    }
+    var summary:String{
+        func ms(_ v:Double?)->String{v.map{String(format:"%.2f",$0*1000)} ?? "—"}
+        return "Quality \(effective.key) | GPU p50/p90/p99 \(ms(lastP50))/\(ms(lastP90))/\(ms(lastP99)) ms"
+    }
+}
+
+// Four-tap, source-domain highlight halo, encoded SDR only. Alpha remains
+// unchanged. This is a local phosphor approximation, not physical HDR bloom.
+struct DisplayPhosphorGlow {
+    static func reference(_ raw:SIMD4<Double>,neighbors:[SIMD3<Double>],strength:Double)->SIMD4<Double>{
+        guard strength.isFinite,strength>0,neighbors.count==4 else{return raw}
+        let s=min(1,strength)
+        var halo=SIMD3<Double>.zero
+        for c in neighbors{for k in 0..<3{halo[k]+=max(0,c[k]-0.5)}}
+        var out=raw
+        for k in 0..<3{out[k]=min(1,max(0,raw[k]+s*halo[k]*0.25))}
+        return out
     }
 }

@@ -10,6 +10,7 @@ import Metal
         let saga=try SagaMetal(device:device,source:String(contentsOfFile:CommandLine.arguments[1],encoding:.utf8))
         try checkScaleFilters(device:device,queue:queue,renderer:renderer)
         try checkPool(device:device,queue:queue,renderer:renderer)
+        try checkGlow(device:device,queue:queue,renderer:renderer)
         var tested=0
         for (w,h) in [(1,1),(17,11),(320,200),(640,480),(1280,720)] {
             let layout=RTGSurfaceLayout(width:w,height:h,rowBytes:w*4+12)!
@@ -95,14 +96,14 @@ import Metal
             let source=try renderer.upload(bytes,layout:layout)
             let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:tw,height:th,mipmapped:false);desc.storageMode = .shared;desc.usage = .renderTarget
             guard let target=device.makeTexture(descriptor:desc) else{throw Failure.device}
-            for f in DisplayScaleFilter.allCases {for soft in [false,true] {
+            for f in DisplayScaleFilter.allCases {for soft in [false,true] {for optimized in [false,true] {
                 // At exactly 2:1 minification nearest sample centers lie
                 // on texel boundaries; do not assert vendor tie-breaking.
                 if tw==4 && (f == .nearest || (f == .legacy && !soft)){continue}
                 var p=CRTProfile.clean;p.scaleFilter=f;p.softPicture=soft
                 let g=layout.viewport(targetWidth:tw,targetHeight:th,profile:p)!,effective=f.effective(sourceWidth:w,sourceHeight:h,viewport:g)
                 guard let cmd=queue.makeCommandBuffer() else{throw Failure.command}
-                try renderer.encode(cmd,source:source,target:target,profile:p);cmd.commit();cmd.waitUntilCompleted()
+                try renderer.encode(cmd,source:source,target:target,profile:p,optimizedSampling:optimized);cmd.commit();cmd.waitUntilCompleted()
                 guard cmd.status == .completed else{throw cmd.error ?? Failure.command}
                 var out=Data(count:tw*th*4);out.withUnsafeMutableBytes{target.getBytes($0.baseAddress!,bytesPerRow:tw*4,from:MTLRegionMake2D(0,0,tw,th),mipmapLevel:0)}
                 for y in 0..<th {for x in 0..<tw {
@@ -120,8 +121,30 @@ import Metal
                         if error>2 {print("D4 mismatch mode=\(f.key) effective=\(effective.key) size=\(w)x\(h)->\(tw)x\(th) pixel=\(x),\(y) channel=\(k) actual=\(actual) expected=\(expected)");throw Failure.mismatch}
                     };pixels+=1
                 }};tests+=1
+            }}}
+        }
+        print("PASS: \(tests) D4/D6 GPU filter cases, \(pixels) pixels, maximum channel error \(maxError)")
+    }
+    static func checkGlow(device:MTLDevice,queue:MTLCommandQueue,renderer:RTGPresenter)throws {
+        let w=7,h=5,l=RTGSurfaceLayout(width:w,height:h)!
+        var bytes=Data(count:l.byteCount)
+        for y in 0..<h{for x in 0..<w{let i=(y*w+x)*4;bytes[i]=UInt8(truncatingIfNeeded:x*69+y*19);bytes[i+1]=UInt8(truncatingIfNeeded:y*83);bytes[i+2]=UInt8(truncatingIfNeeded:x*31);bytes[i+3]=117}}
+        let source=try renderer.upload(bytes,layout:l)
+        let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:w,height:h,mipmapped:false);d.storageMode = .shared;d.usage = .renderTarget
+        guard let target=device.makeTexture(descriptor:d) else{throw Failure.device}
+        func pixel(_ x:Int,_ y:Int)->SIMD4<Double>{let i=(min(h-1,max(0,y))*w+min(w-1,max(0,x)))*4;return SIMD4(Double(bytes[i]),Double(bytes[i+1]),Double(bytes[i+2]),Double(bytes[i+3]))/255}
+        for strength in [0.0,0.25,0.5,1.0] {
+            var p=CRTProfile.clean;p.phosphorGlow=strength
+            guard let cmd=queue.makeCommandBuffer() else{throw Failure.command}
+            try renderer.encode(cmd,source:source,target:target,profile:p);cmd.commit();cmd.waitUntilCompleted()
+            guard cmd.status == .completed else{throw Failure.command}
+            var out=Data(count:l.byteCount);out.withUnsafeMutableBytes{target.getBytes($0.baseAddress!,bytesPerRow:w*4,from:MTLRegionMake2D(0,0,w,h),mipmapLevel:0)}
+            for y in 0..<h{for x in 0..<w{
+                let neighbors=[pixel(x-1,y),pixel(x+1,y),pixel(x,y-1),pixel(x,y+1)].map{SIMD3($0.x,$0.y,$0.z)}
+                let expected=DisplayPhosphorGlow.reference(pixel(x,y),neighbors:neighbors,strength:strength),i=(y*w+x)*4
+                for k in 0..<4{guard abs(Int(out[i+(k==3 ? 3:2-k)])-Int((expected[k]*255).rounded()))<=2 else{throw Failure.mismatch}}
             }}
         }
-        print("PASS: \(tests) D4 GPU filter cases, \(pixels) pixels, maximum channel error \(maxError)")
+        print("PASS: D6 SDR glow, 140 pixels, alpha, clamp and zero-strength bypass")
     }
 }

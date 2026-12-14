@@ -4,6 +4,7 @@ import Foundation
     static func main() throws {
         try checkDisplayScaleFilters()
         try checkDisplayPool()
+        try checkDisplayD6()
         var geometryCases=0
         // Physical drawable sizes, many odd boundaries and non-320 sources.
         for sw in [160,256,320,640,1280] {for sh in [144,200,256,480,720] {
@@ -74,6 +75,15 @@ import Foundation
         json["displayEngine"]="bad"
         let invalid=try JSONDecoder().decode(AmigaGameConfiguration.self,from:JSONSerialization.data(withJSONObject:json))
         precondition(invalid.aspect43 && invalid.volume==0.25 && invalid.displayOptions == .standard)
+        var d7=try JSONDecoder().decode(DisplayEngineOptions.self,from:Data(#"{"texturePool":true}"#.utf8))
+        precondition(d7.texturePool && !d7.d7EDR && d7.d7Bloom==0 && d7.d7Radius==2 && !d7.d7Motion && !d7.d7Pacing)
+        d7.d7EDR=true;d7.d7Bloom=0.6;d7.d7Radius=4;d7.d7Motion=true;d7.d7Pacing=true
+        let savedD7=try JSONDecoder().decode(DisplayEngineOptions.self,from:JSONEncoder().encode(d7));precondition(savedD7==d7)
+        let invalidD7=try JSONDecoder().decode(DisplayEngineOptions.self,from:Data(#"{"d7EDR":"bad","d7Bloom":9,"d7Radius":-2,"d7Motion":7,"d7Pacing":true,"texturePool":true}"#.utf8))
+        precondition(!invalidD7.d7EDR && invalidD7.d7Bloom==1 && invalidD7.d7Radius==1 && !invalidD7.d7Motion && invalidD7.d7Pacing && invalidD7.texturePool)
+        var c7=AmigaGameConfiguration();c7.displayEngine=d7;CRTProfile.clean.apply(to:&c7)
+        precondition(c7.displayOptions.d7EDR && c7.displayOptions.d7Bloom==0.6 && c7.displayOptions.d7Radius==4 && c7.displayOptions.d7Motion && c7.displayOptions.d7Pacing)
+        print("PASS: D7 saved preferences, migration, malformed fields, bounds and CRT-profile isolation")
         print("PASS: legacy preference migration, complete round-trip, isolated normalization and malformed enhancement recovery")
         for mode in CRTMask.allCases {
             let tile=mode.tileRGBA
@@ -184,10 +194,10 @@ import Foundation
         for mode in 0...3 {for mask in CRTMask.allCases {for pitch in 0...3 {for soft in [false,true] {for integer in [false,true] {
             var c=AmigaGameConfiguration();c.engine = .musashi;c.videoStandard = .ntsc;c.presentationFPS=120;c.smoothMotion=true;c.volume=0.19;c.swapPorts=true;c.showFPS=true
             c.displayMode=mode;c.intensity=0.4;c.shadowMask=mask.rawValue;c.maskPitch=pitch;c.maskStrength=0.8;c.maskCompensation=false;c.aspect43=true;c.softPicture=soft
-            var o=c.displayOptions;o.integerScaling=integer;o.adaptiveQueue=true;o.queueDepth=1;o.exactTextureReuse=true;o.texturePool=true;o.neonCompare=true;o.telemetry=true;o.tone.gamma=1.2;o.vignette=0.3;o.cornerRadius=0.11;o.scaleFilter=soft ? .lanczos2:.bicubic;c.displayEngine=o
+            var o=c.displayOptions;o.integerScaling=integer;o.adaptiveQueue=true;o.queueDepth=1;o.exactTextureReuse=true;o.texturePool=true;o.neonCompare=true;o.adaptiveQuality=true;o.optimizedSampling=true;o.phosphorGlow=0.4;o.telemetry=true;o.tone.gamma=1.2;o.vignette=0.3;o.cornerRadius=0.11;o.scaleFilter=soft ? .lanczos2:.bicubic;c.displayEngine=o
             let saved=CRTProfile.capture(c)
             var target=c;target.displayMode=0;target.shadowMask=1;target.intensity=0;target.softPicture = !soft
-            var t=target.displayOptions;t.integerScaling = !integer;t.tone = .neutral;t.cornerRadius=0;t.scaleFilter = .legacy;target.displayEngine=t
+            var t=target.displayOptions;t.integerScaling = !integer;t.tone = .neutral;t.cornerRadius=0;t.phosphorGlow=0;t.scaleFilter = .legacy;target.displayEngine=t
             saved.apply(to:&target);precondition(target==c)
             let decoded=try JSONDecoder().decode(CRTProfile.self,from:JSONEncoder().encode(saved));precondition(decoded==saved)
             profileCases+=1
@@ -362,4 +372,99 @@ func checkDisplayPool()throws {
         comparisons+=1
     }
     print("PASS: 24000 D5 pool operations, lease pinning, budget, fallback, eviction, disable, concurrent returns; \(comparisons) Swift comparison fixtures and preference migration; native NEON=\(DisplayTextureHistory.neonAvailable)")
+}
+
+// D6 portable quality, signed separable filter equivalence and SDR glow.
+func checkDisplayD6()throws {
+    var count=0
+    for fps in [50,60,90,120,144,165,240] {
+        let budget=1/Double(fps)
+        for f in DisplayScaleFilter.allCases {for enabled in [false,true] {
+            let g=DisplayViewport.fit(width:960,height:600,sourceWidth:320,sourceHeight:200,aspect43:false,integer:false)!
+            var q=DisplayAdaptiveQuality()
+            precondition(q.prepare(requested:f,fps:fps,viewport:g,enabled:enabled)==f)
+            let tiers:[DisplayScaleFilter]
+            switch f {
+            case .lanczos3:tiers=[.lanczos3,.lanczos2,.bicubic,.bilinear]
+            case .lanczos2:tiers=[.lanczos2,.bicubic,.bilinear]
+            case .bicubic:tiers=[.bicubic,.bilinear]
+            default:tiers=[f]
+            }
+            for i in 0..<max(1,tiers.count-1) {
+                let before=q.effective,token=q.generation
+                for n in 0..<60 {
+                    q.completed(gpuSeconds:budget*0.95,ok:true,generation:token)
+                    if n<59{precondition(q.effective==before)};count+=1
+                }
+                precondition(q.effective==(enabled ? tiers[min(i+1,tiers.count-1)]:f))
+                // Ignore completions from a previous tier or context.
+                if q.generation != token {
+                    for _ in 0..<300{q.completed(gpuSeconds:budget*0.95,ok:true,generation:token);count+=1}
+                    precondition(q.effective==tiers[min(i+1,tiers.count-1)])
+                }
+            }
+            if enabled && f.isAdvanced {
+                let token=q.generation
+                for _ in 0..<60{q.completed(gpuSeconds:budget*0.95,ok:true,generation:token);count+=1}
+                precondition(q.effective == .bilinear && q.lastP90 != nil)
+                // Missing/invalid timings never promote a filter.
+                for invalid:Double? in [nil,0,-1,.nan,.infinity,11] {
+                    for _ in 0..<239{q.completed(gpuSeconds:budget*0.2,ok:true,generation:token);count+=1}
+                    q.completed(gpuSeconds:invalid,ok:true,generation:token);count+=1
+                    precondition(q.effective == .bilinear && q.lastP90==nil)
+                }
+                for i in stride(from:tiers.count-1,to:0,by:-1) {
+                    let token=q.generation
+                    for n in 0..<240 {
+                        q.completed(gpuSeconds:budget*0.2,ok:true,generation:token);count+=1
+                        if n<239{precondition(q.effective==tiers[i])}
+                    }
+                    precondition(q.effective==tiers[i-1])
+                }
+            }
+            precondition(q.effective==f)
+            let old=q.generation
+            _=q.prepare(requested:f,fps:fps,viewport:g,enabled:enabled);precondition(q.generation==old)
+            let changed=DisplayViewport.fit(width:640,height:400,sourceWidth:320,sourceHeight:200,aspect43:false,integer:false)!
+            _=q.prepare(requested:f,fps:fps,viewport:changed,enabled:enabled);precondition(q.generation != old && q.effective==f && q.lastP90==nil)
+            q.invalidate();precondition(q.context==nil)
+        }}
+    }
+    var comparisons=0
+    for f in DisplayScaleFilter.allCases {for w in [1,2,7,17,320] {for h in [1,3,11,200] {
+        func px(_ x:Int,_ y:Int)->SIMD4<Double>{
+            precondition(x>=0 && x<w && y>=0 && y<h)
+            return SIMD4(Double((x*13+y*71)%256)/255,Double((x*37+y*17)%256)/255,Double((x^y)%256)/255,Double((x*3+y*11)%256)/255)
+        }
+        for i in -1...17 {for j in -1...17 {
+            let uv=SIMD2(Double(i)/16,Double(j)/16)
+            let a=f.reference(uv:uv,width:w,height:h,read:px)!,b=f.reference(uv:uv,width:w,height:h,optimized:true,read:px)!
+            for k in 0..<4{precondition(abs(a[k]-b[k])<1e-10)}
+            comparisons+=1
+        }}
+    }}}
+    var glowCases=0
+    for a in [0.0,0.2,0.6,1] {for b in [0.0,0.25,0.5,0.75,1] {for c in [0.0,0.5,1] {
+        for strength in [0.0,0.25,0.5,1,2,.nan,-1] {
+            let raw=SIMD4<Double>(a,b,c,0.37),neighbors:[SIMD3<Double>]=[SIMD3(b,c,a),SIMD3(c,a,b),SIMD3(a,b,c),SIMD3(repeating:0)]
+            let result=DisplayPhosphorGlow.reference(raw,neighbors:neighbors,strength:strength)
+            precondition(result.w==raw.w && (0...1).contains(result.x) && (0...1).contains(result.y) && (0...1).contains(result.z))
+            if !strength.isFinite || strength<=0{precondition(result==raw)}
+            else {for k in 0..<3{precondition(result[k]>=raw[k])}}
+            glowCases+=1
+        }
+    }}}
+    let black=SIMD4<Double>(0,0,0,1),white=SIMD3<Double>(repeating:1),zero=SIMD3<Double>.zero
+    precondition(DisplayPhosphorGlow.reference(black,neighbors:[white,zero,zero,zero],strength:1)==SIMD4(0.125,0.125,0.125,1))
+    precondition(DisplayPhosphorGlow.reference(black,neighbors:[zero,zero,zero,zero],strength:1)==black)
+    var opt=try JSONDecoder().decode(DisplayEngineOptions.self,from:Data(#"{"texturePool":true,"scaleFilter":5}"#.utf8))
+    precondition(opt.texturePool && opt.scaleFilter == .lanczos3 && !opt.adaptiveQuality && !opt.optimizedSampling && opt.phosphorGlow==0)
+    opt.adaptiveQuality=true;opt.optimizedSampling=true;opt.phosphorGlow=0.5
+    let restored=try JSONDecoder().decode(DisplayEngineOptions.self,from:JSONEncoder().encode(opt));precondition(restored==opt)
+    let invalid=try JSONDecoder().decode(DisplayEngineOptions.self,from:Data(#"{"adaptiveQuality":1,"optimizedSampling":"bad","phosphorGlow":3,"queueDepth":1}"#.utf8))
+    precondition(!invalid.adaptiveQuality && !invalid.optimizedSampling && invalid.phosphorGlow==1 && invalid.queueDepth==1)
+    var p=CRTProfile.clean;p.phosphorGlow=0.5
+    let profile=try JSONDecoder().decode(CRTProfile.self,from:JSONEncoder().encode(p))
+    precondition(profile==p && profile.options.phosphorGlow==0.5 && !profile.options.optimizedSampling && !profile.options.adaptiveQuality)
+    print("PASS: \(count) D6 quality completion decisions, \(comparisons) separable filter parity fixtures, \(glowCases) SDR glow fixtures and preference migration")
 }
