@@ -494,9 +494,9 @@ struct DisplayD9AdaptiveBloom {
         }else{heavy=0;quiet=0}
     }
     var summary:String{
-        guard active else{return "Bloom governor inactive"}
+        guard let c=context else{return "Bloom governor inactive"}
         let gpu=lastGPUP90.map{String(format:"%.2f",$0*1000)} ?? "--"
-        return "Bloom \(tier) | GPU p90 \(gpu) ms | windows \(windows) down \(downgraded) up \(recovered) scratch \(scratchFailures)"
+        return "Bloom \(tier)/\(c.maximum) | GPU p90 \(gpu) ms | windows \(windows) down \(downgraded) up \(recovered) scratch \(scratchFailures)"
     }
 }
 
