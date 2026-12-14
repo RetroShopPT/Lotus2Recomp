@@ -4,6 +4,8 @@ An independent Apple Silicon/macOS project exploring a game-specific native port
 
 **Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.11 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
+The [NEO68K 1.0 Performance diagnostic](docs/NEO68K-1.0-SHADOW.md) checks register blocks during the existing Fusion regression and benchmarks detached, read-only windows. The application and Hybrid paths remain unchanged.
+
 ## Current milestone — 12 December 2026
 
 | Component | Evidence and limitations |
