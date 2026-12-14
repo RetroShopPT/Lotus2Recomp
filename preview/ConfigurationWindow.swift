@@ -1,4 +1,5 @@
 import Cocoa
+import SwiftUI
 import PDFKit
 import UniformTypeIdentifiers
 
@@ -29,6 +30,11 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let activeEngine:AmigaCPUEngine,hybridAvailable:Bool
     private let activeVideo:AmigaVideoStandard
     private let changed:(AmigaGameConfiguration)->Void
+    private let readVisual:(()->AmigaGameConfiguration?)?
+    private let applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?
+    private var visualSheet:NSWindow?
+    private var invalidateVisualSheet:(()->Void)?
+    private var closingStudio=false
     private let closed:()->Void
     private let fullscreen:()->Void
     private let configureControllers:(()->Void)?
@@ -73,12 +79,13 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     init(title:String,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,hybridAvailable:Bool,
          displayNames:[String],activeVideo:AmigaVideoStandard = .pal,changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,buildVersion:String="Research preview",
          checkUpdates:(()->Void)?=nil,showAbout:(()->Void)?=nil,themeDefaults:UserDefaults = .standard,
-         dashboardSnapshot:[String:[InterfaceReading]]=[:],featureSnapshot:[InterfaceFeatureRow]=[],studioSampler:(()->[AmigaControllerSample])?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,closed:@escaping()->Void) {
+         dashboardSnapshot:[String:[InterfaceReading]]=[:],featureSnapshot:[InterfaceFeatureRow]=[],readVisual:(()->AmigaGameConfiguration?)?=nil,applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?=nil,studioSampler:(()->[AmigaControllerSample])?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,closed:@escaping()->Void) {
         config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
         self.activeVideo=activeVideo;self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.configureControllers=configureControllers;self.closed=closed
         self.buildVersion=buildVersion;self.checkUpdates=checkUpdates;self.showAbout=showAbout
         self.captureFrames=captureFrames;self.recordCapture=recordCapture;self.eraseCapture=eraseCapture
         self.studioSampler=studioSampler;self.dashboardSnapshot=dashboardSnapshot;self.featureSnapshot=featureSnapshot
+        self.readVisual=readVisual;self.applyVisual=applyVisual
         let profile=LotusInterfaceProfile.make(hybridAvailable:hybridAvailable)
         self.interfaceProfile=profile;self.navigation=InterfaceNavigation(profile)
         self.themeDefaults=themeDefaults;self.studioTheme=InterfaceTheme.load(themeDefaults,fallback:profile.initialTheme)
@@ -277,6 +284,28 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         a.informativeText="This restores the existing game configuration defaults. Your Interface Studio theme, separate controller profiles and SAGA research profiles are not changed."
         a.addButton(withTitle:"Restore Defaults");a.addButton(withTitle:"Cancel")
         a.beginSheetModal(for:w){[weak self] response in if response == .alertFirstButtonReturn{self?.resetDefaults()}}
+    }
+    @MainActor @objc private func openVisualStudio(){
+        guard #available(macOS 12.0,*),!closingStudio,let parent=window,parent.attachedSheet==nil,
+              visualSheet==nil,let read=readVisual,let apply=applyVisual,read() != nil else{return}
+        let model=LotusVisualSheetModel(defaults:themeDefaults,theme:studioTheme,read:read,commit:apply)
+        let sheet=NSWindow(contentRect:NSRect(x:0,y:0,width:780,height:640),styleMask:[.titled,.resizable],backing:.buffered,defer:false)
+        sheet.title="Visual Studio";sheet.isReleasedWhenClosed=false
+        sheet.contentMinSize=NSSize(width:640,height:500)
+        visualSheet=sheet
+        invalidateVisualSheet={model.close()}
+        sheet.contentViewController=NSHostingController(rootView:LotusVisualSheet(model:model,done:{[weak parent,weak sheet] in
+            guard let parent=parent,let sheet=sheet,parent.attachedSheet===sheet else{return}
+            parent.endSheet(sheet,returnCode:.OK)
+        }))
+        parent.beginSheet(sheet){[weak self,weak sheet] _ in
+            guard let self=self else{return}
+            self.invalidateVisualSheet?();self.invalidateVisualSheet=nil
+            sheet?.orderOut(nil);self.visualSheet=nil
+            if !self.closingStudio,let actual=self.readVisual?(){
+                self.config=actual;self.render()
+            }
+        }
     }
     @MainActor @objc private func openSagaGraphics(){
         guard #available(macOS 12.0, *),NSApp.modalWindow==nil,window?.attachedSheet==nil else{return}
@@ -621,6 +650,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
             note("ProMotion Enhanced requests the available screen refresh and preserves guest timing. Smooth Motion is optional. Raster changes are not game simulation ticks; interpolated draws are not native game FPS. Force changes the experimental chipset timing.")
         case 2:
+            if readVisual != nil && applyVisual != nil {
+                if #available(macOS 12.0, *) {
+                    row("Visual Library",NSButton(title:"Open Visual Studio…",target:self,action:#selector(openVisualStudio)))
+                    note("Browse the existing mask, picture and scaling catalogs; compare static mask swatches, save favorites and capture named selection profiles. Apply explicitly. The existing CRT gallery and complete CRT profiles remain separate.")
+                }
+            }
             note("SHADOW MASK COLLECTION  •  select a pattern to preview it on the game image")
             for start in stride(from:0,to:CRTMask.allCases.count,by:5){
                 let items=Array(CRTMask.allCases[start..<min(start+5,CRTMask.allCases.count)])
@@ -783,6 +818,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func resetDefaults(){config=AmigaGameConfiguration();if !hybridAvailable{config.engine = .musashi};update();render()}
     @objc private func done(){window?.close()}
     static func selfTest(){
+        if #available(macOS 12.0, *) {
+            do{try LotusVisualSheetModel.selfTest()}catch{preconditionFailure("Visual sheet test failed: "+String(describing:error))}
+        }
         _=NSApplication.shared
         var state=AmigaGameConfiguration(), updates=0, full=0, closes=0
         let suite="UltimateLotus2.InterfaceStudio.Test."+UUID().uuidString
@@ -939,5 +977,5 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     func windowDidResignKey(_ notification:Notification){studioInput.reset()}
     func windowDidBecomeKey(_ notification:Notification){studioInput.reset()}
-    func windowWillClose(_ notification:Notification){inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
+    func windowWillClose(_ notification:Notification){closingStudio=true;invalidateVisualSheet?();invalidateVisualSheet=nil;if let sheet=visualSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};visualSheet=nil;inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
 }

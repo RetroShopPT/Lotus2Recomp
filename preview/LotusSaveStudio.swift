@@ -11,7 +11,7 @@ struct LotusSettingsBackup: Codable, Equatable {
     var saga:Data
     var controllerNavigation:Bool
     static var folder:URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Ultimate Lotus 2 Recomp/Backups",isDirectory:true)
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Ultimate Lotus 2 Recomp/Backups/Qualification-IE11-Visual",isDirectory:true)
     }
     static func capture(configuration:AmigaGameConfiguration,controllers:AmigaControllerProfiles,defaults:UserDefaults)throws->Self {
         var c=configuration;c.normalize();var p=controllers;p.normalize()

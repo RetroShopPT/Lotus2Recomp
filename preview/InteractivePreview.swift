@@ -53,9 +53,9 @@ final class GameView:MTKView {
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
     static let updatesAllowed=false
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.int03.display-d8.configuration"
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.studio.visual-ie11.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.27 Hybrid — Fusion"
+    static let version="0.27 Hybrid — IE11 Visual Studio"
     static let hybridAvailable=true
     #else
     static let version="0.3"
@@ -89,6 +89,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var gameOnly=false,fullscreenTestFinishing=false
     private var configuration:AmigaGameConfiguration
     private var configurationPanel:AmigaConfigurationWindow?
+    private var studioVisualScope:UUID?
     private var manualViewer:LotusManualWindow?
     private var quickOverlay:InterfaceQuickOverlay?
     private var quickSession:InterfaceOverlaySession?
@@ -488,6 +489,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         attractCapture.stop()
         resumeAfterConfiguration = !paused
         if resumeAfterConfiguration {togglePause()}
+        let scope=UUID();studioVisualScope=scope
         let panel=AmigaConfigurationWindow(title:"Ultimate Lotus 2",configuration:configuration,activeEngine:activeEngine,
             hybridAvailable:PreviewBuild.hybridAvailable,displayNames:CRTMode.allCases.map{$0.name},activeVideo:activeVideo,
             changed:{[weak self] value in self?.applyConfiguration(value)},
@@ -497,6 +499,18 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             checkUpdates:PreviewBuild.hybridAvailable && PreviewBuild.updatesAllowed ? {[weak self] in self?.checkForUpdates()} : nil,
             showAbout:{[weak self] in self?.showAbout()},themeDefaults:defaults,
             dashboardSnapshot:dashboardSnapshot,featureSnapshot:featureSnapshot,
+            readVisual:{[weak self] in
+                guard let self=self,self.studioVisualScope==scope,self.ready,self.paused,!self.closing,
+                      self.configurationPanel != nil,self.manualViewer==nil,self.quickOverlay==nil,self.mappingPanel==nil else{return nil}
+                return self.configuration
+            },
+            applyVisual:{[weak self] expected,proposed in
+                guard let self=self,self.studioVisualScope==scope,self.ready,self.paused,!self.closing,
+                      self.configurationPanel?.window?.attachedSheet != nil,self.manualViewer==nil,
+                      self.quickOverlay==nil,self.mappingPanel==nil,self.configuration==expected else{return nil}
+                self.applyConfiguration(proposed)
+                return self.configuration
+            },
             studioSampler:{[weak self] in self?.controllerSamples() ?? []},
             captureFrames:attractCapture.frames,recordCapture:{[weak self] in
                 guard let self=self,self.ready,self.paused,!self.closing,!self.smoke,!self.audioSmoke else{return false}
@@ -505,7 +519,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             },eraseCapture:{[weak self] in self?.attractCapture.clear()},
             closed:{[weak self] in
                 guard let self=self else{return}
-                self.mappingPanel?.close();self.configurationPanel=nil;self.studioReturnGate.begin()
+                self.studioVisualScope=nil;self.mappingPanel?.close();self.configurationPanel=nil;self.studioReturnGate.begin()
                 if !self.closing && self.resumeAfterConfiguration && self.paused {self.togglePause()}
                 if !self.closing {self.window.makeKeyAndOrderFront(nil);self.window.makeFirstResponder(self.game)}
             })
@@ -1008,7 +1022,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 exit(0)
             }
             if args.contains("--backup-test"){try LotusSettingsBackup.selfTest();exit(0)}
-            if args.contains("--configuration-test"){try AmigaGameConfiguration.selfTest();try LotusGameArchive.selfTest();LotusArchiveReaderWindow.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
+            if args.contains("--configuration-test"){try LotusVisualAdapter.selfTest();try AmigaGameConfiguration.selfTest();try LotusGameArchive.selfTest();LotusArchiveReaderWindow.selfTest();AmigaConfigurationWindow.selfTest();exit(0)}
             if args.contains("--input-test"){Controls.selfTest();AmigaControllerRuntime.selfTest();AmigaControllerMappingWindow.selfTest();exit(0)}
             if args.contains("--audio-test"){try HostPCMOutput.selfTest();exit(0)}
             if args.contains("--hid-test"){exit(classic_hid_self_test() != 0 ? 0:1)}

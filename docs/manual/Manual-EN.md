@@ -2,7 +2,7 @@
 
 **Manual edition:** 0.27 | 14 December 2026
 
-**Platform:** macOS, Apple Silicon. Internal qualification build based on Display D8 and Save & Backup.
+**Platform:** macOS, Apple Silicon. Internal qualification build based on Fusion INT-05, Display D9, Save & Backup and IE11 Visual Studio.
 
 Ultimate Lotus 2 is an experimental independent adaptation of Commodore Amiga's Lotus Turbo Challenge II and the reference game for integrating AmigaRecompKit. This is the manual for the modern application, not the original game booklet. The game and its copyrighted assets are not included.
 
@@ -64,6 +64,10 @@ Enable Controller navigation (opt-in) under Play to navigate the Studio with a c
 IE06 validates the whole F1 draft against the current session and configuration revision, then acknowledges the actual applied settings. Cancel or Escape discards the draft. The Dashboard includes nine host capability areas; availability describes the adapter, not physical hardware qualification.
 
 ## 4. Picture and Display Engine D9
+
+IE11 Visual Studio: open CRT Studio > Open Visual Studio… while the game is paused. Browse Masks (14), Picture (4) and Scaling (6), search and mark favorites. Compare A/B uses static magnified Display Engine mask swatches, not the live framebuffer; picture and scaling options do not yet have preview images. Apply sends the selected option to the host and reads back the actual configuration. Cancel discards the draft, and Done closes the sheet. Apply or cancel before switching catalogs.
+
+Profiles stores named selections across the three catalogs. Save current captures only the actual selected mask, picture mode and filter; Apply recalls those selections together. The original complete CRT profiles remain separate. The IE11 visual library is stored in this candidate’s isolated preferences; it is not included in the existing settings-backup envelope. No CPU, chipset, guest timing, audio or controller settings are changed.
 
 ### Video timing
 - PAL: original nominal 50 Hz reference and recommended starting point.
@@ -135,7 +139,7 @@ The shared Backup Engine belongs to AmigaRecompKit. Save & Backup uses a Lotus-s
 - SHA-256 detects corruption but does not authenticate the file's origin. Import only trusted files.
 
 ### History and recovery
-Show Backup Folder… opens `~/Library/Application Support/Ultimate Lotus 2 Recomp/Backups`. Normal exit attempts a backup of changed settings. Recent valid duplicates are skipped. No automatic deletion; a crash may prevent the exit backup. For a second copy, manually copy backups to a private Google Drive folder and verify sync before deleting any local copy. Automatic cloud sync, conflict handling, retention and full personal-data export are pending.
+Show Backup Folder… opens `~/Library/Application Support/Ultimate Lotus 2 Recomp/Backups/Qualification-IE11-Visual`. Normal exit attempts a backup of changed settings. Recent valid duplicates are skipped. No automatic deletion; a crash may prevent the exit backup. For a second copy, manually copy backups to a private Google Drive folder and verify sync before deleting any local copy. Automatic cloud sync, conflict handling, retention and full personal-data export are pending.
 
 ### Save States — in development
 Race Save States is disabled. Neither settings backups nor Showcase captures restore a race. Planned: F5/F9, save slots with thumbnails, autosave, last-session resume and rewind. A full state requires consistent CPU, RAM, chipset, timing, audio and input, plus game/engine compatibility and trainer metadata. Replay-based checkpoints are being researched: they reconstruct the machine from boot and recorded inputs, validating a state fingerprint; not an instant snapshot and not available in this build. **Do not use F5/F9 to save progress in 0.27.**
