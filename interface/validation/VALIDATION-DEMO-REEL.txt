@@ -1,0 +1,46 @@
+Lotus II Amiga Demoscene Reel — 14 December 2026
+Base: 50401f56485193edcc68d482061097be1edb4f1b (Demoscene UI / Fusion Display D9).
+Original host-side effects: multilayer starfield, sinus copper bars, dot tunnel, coarse plasma and rotating wireframe cubes. Five coordinated lettering/color treatments, continuous original scrolltext. References for historical inspiration only (no copied artwork, source or music):
+https://demozoo.org/productions/10297/
+https://demozoo.org/productions/1913/
+https://demozoo.org/productions/142/
+https://arisamiga.github.io/amiga-bootcamp/17_demoscene/copper_effects/
+Shuffle bag uses each effect once before refilling, no immediate repeat across bags, seeded once per view. Nominal 18 seconds of active animation per scene; host clock is bounded after suspension. Header timer capped at 15 Hz, stopped when hidden/fullscreen, inactive, occluded, other theme, user disabled or Reduce Motion. View menu: Demoscene Effects and Next Demoscene Effect. The preference persists. No alterations to guest CPU, audio, input, display engine, app identity or updater. No claim of zero rendering cost or actual gaming performance.
+Apple M1 Pro macOS 27.3: full native preview-hybrid-check PASS, 57,152 director assertions, three themes x three window sizes, reserved scroller band, all five fixture scenes, AppKit, OSD, D9, Metal, audio and synthetic HID. Generated and inspected five native AppKit synthetic previews, not live gameplay. Real-time header animation performance and physical/manual game interaction require additional validation.
+PASS: update version ordering, bounded feed validation, opt-out and daily check policy
+PASS: missing/invalid private game data rejected
+PASS: private update HTTP path allowlist
+PASS: fourteen procedural mask tiles, neutral RGB averages, swatches, zero strength and pitch policy
+PASS: fixed-clock PAL-to-60 resampling, fractional phase, bounded history, stalls, gaps and reset
+PASS: measured FPS/field rates, reset and pause
+PASS: game settings persistence, defaults, range normalization, invalid data and CPU launch policy
+PASS: Game Archive private storage, missing files, format/size guards, exact bytes and separate cover/manual slots
+PASS: native archive PDFKit / ImageIO synthetic decode
+PASS: Interface Studio ten pages, three persisted themes, original control bindings, CRT masks, deferred timing, defaults and close
+PASS: Studio native controller focus, page routing, slider target/action and close
+PASS: native Quick Settings overlay layout, draft adjustment, Apply/Cancel and single close callback
+PASS: Demo Director shuffle bags, no repeats, bounded clock, visibility policy — 57152 assertions
+PASS: Pitlane chrome layout, three window sizes x three themes, pause action labels, bounded FPS text
+PASS: keyboard map, joystick thresholds, diagonal, Fire and opposite-direction neutralization
+PASS: Classic AutoFire naming, v0.20 serialized keys preserved
+PASS: LLAPI 3/3 cadence, manual override, independent ports, toggle reset, GPA USB IDs and adapter-owned turbo
+PASS: v1 profile migration, separate v2 persistence and older-version rollback
+PASS: controller profiles, assignment release guard, primary/alternate, normal/hold/toggle, PAL autofire, neutralization, reconnect and invalid persistence
+PASS: GPA status UI, explicit read callback and adapter turbo ownership
+PASS: AppKit controller editor, physical-input capture, draft, wizard, skip/cancel, alternate, no-device and save
+PASS: Metal presentation on Apple M1 Pro, 307200 BGRA pixels, nearest sampling and letterbox
+PASS: NeoGeo scanlines/CRT, 2464000 pixels, 2x/2.5x/3x, 18% beam, 6% mask, 10% vignette, <=1 channel rounding
+PASS: classic monitor RGB mask, NeoGeo/classic zero-intensity bypass, 4:3 viewport
+PASS: optional Soft Picture edge interpolation, nearest rollback, experimental motion phase and discontinuity reset
+PASS: bidirectional tile motion midpoint 48384/48384, exact endpoints, pair cache, scene-cut fallback and reset
+PASS: D7 motion 48384/48384 midpoint, exact endpoints, scene cut fallback
+PASS: 12 custom masks x three physical pitches, 9216000 GPU pixels, compensation, letterbox, zero strength and no double mask
+PASS: D5 OCS pool, 24 changing frames with two source allocations
+PASS: D8 imported mask in OCS shader, strength bypass, pooled half bloom and EDR Presenter
+PASS: D9 OCS session boundary, black reset, old-generation rejection and fresh frame
+PASS: D1 GPU SDR reference, neutral identity, exact texture reuse/sequence preservation, identical motion pair and odd integer viewport
+PASS: bounded PCM queue, backpressure, flush and stale callback epochs
+PASS: AVAudioEngine offline 4096 stereo frames, 4096 nonzero, channel ratio preserved, max error 0.0
+PASS: Bliss-Box pressure parser and guarded finite rumble packet; no physical device required
+PASS: Bliss-Box read-only report parser, port and VID/PID checks, short/foreign/bootloader reply rejection
+PASS: classic HID signed/unsigned axes, hats (4/8 positions), diagonals, neutral and opposite-direction handling

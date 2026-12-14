@@ -50,6 +50,7 @@ final class LotusPitlaneChrome {
     let header=NSView(), toolbar=NSStackView(), footer=NSStackView()
     let status=NSTextField(labelWithString:"Starting…"), picture=NSTextField(labelWithString:"")
     private let surface=PitlaneHeaderSurface()
+    private let reel=InterfaceDemoReelView()
     private let brand=InterfaceChromeWordmark("LOTUS II"), eyebrow=NSTextField(labelWithString:"ULTIMATE  /  AMIGA 1991")
     private let kit=NSTextField(labelWithString:"AMIGARECOMPKIT"), version=NSTextField(labelWithString:"")
     private let help=NSTextField(labelWithString:"F1 Quick  ·  Esc Pause  ·  ⌘, Studio")
@@ -76,22 +77,25 @@ final class LotusPitlaneChrome {
         help.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         let left=NSStackView(views:[eyebrow,brand]);left.orientation = .vertical;left.alignment = .leading;left.spacing = -1
         let right=NSStackView(views:[kit,version]);right.orientation = .vertical;right.alignment = .trailing;right.spacing=5
-        for v in [surface,left,right]{v.translatesAutoresizingMaskIntoConstraints=false;header.addSubview(v)}
-        NSLayoutConstraint.activate([surface.leadingAnchor.constraint(equalTo:header.leadingAnchor),surface.trailingAnchor.constraint(equalTo:header.trailingAnchor),surface.topAnchor.constraint(equalTo:header.topAnchor),surface.bottomAnchor.constraint(equalTo:header.bottomAnchor),left.leadingAnchor.constraint(equalTo:header.leadingAnchor,constant:18),left.centerYAnchor.constraint(equalTo:header.centerYAnchor),right.trailingAnchor.constraint(equalTo:header.trailingAnchor,constant:-17),right.centerYAnchor.constraint(equalTo:header.centerYAnchor),right.leadingAnchor.constraint(greaterThanOrEqualTo:left.trailingAnchor,constant:16)])
-        header.heightAnchor.constraint(equalToConstant:68).isActive=true
+        kit.font=NSFont(name:"AvenirNext-HeavyItalic",size:15) ?? .systemFont(ofSize:15,weight:.heavy)
+        for v in [surface,reel,left,right]{v.translatesAutoresizingMaskIntoConstraints=false;header.addSubview(v)}
+        NSLayoutConstraint.activate([surface.leadingAnchor.constraint(equalTo:header.leadingAnchor),surface.trailingAnchor.constraint(equalTo:header.trailingAnchor),surface.topAnchor.constraint(equalTo:header.topAnchor),surface.bottomAnchor.constraint(equalTo:header.bottomAnchor),reel.leadingAnchor.constraint(equalTo:header.leadingAnchor),reel.trailingAnchor.constraint(equalTo:header.trailingAnchor),reel.topAnchor.constraint(equalTo:header.topAnchor),reel.bottomAnchor.constraint(equalTo:header.bottomAnchor),left.leadingAnchor.constraint(equalTo:header.leadingAnchor,constant:18),left.topAnchor.constraint(equalTo:header.topAnchor,constant:3),left.bottomAnchor.constraint(lessThanOrEqualTo:header.bottomAnchor,constant:-20),right.trailingAnchor.constraint(equalTo:header.trailingAnchor,constant:-17),right.centerYAnchor.constraint(equalTo:left.centerYAnchor),right.bottomAnchor.constraint(lessThanOrEqualTo:header.bottomAnchor,constant:-20),right.leadingAnchor.constraint(greaterThanOrEqualTo:left.trailingAnchor,constant:16)])
+        header.heightAnchor.constraint(equalToConstant:84).isActive=true
         toolbar.orientation = .horizontal;toolbar.alignment = .centerY;toolbar.spacing=8
         for b in buttons{toolbar.addArrangedSubview(b)}
         toolbar.addArrangedSubview(NSView());toolbar.addArrangedSubview(backend)
-        toolbar.heightAnchor.constraint(equalToConstant:34).isActive=true
+        toolbar.heightAnchor.constraint(equalToConstant:32).isActive=true
         footer.orientation = .horizontal;footer.alignment = .centerY;footer.spacing=10
         footer.edgeInsets=NSEdgeInsets(top:3,left:9,bottom:3,right:9)
         footer.wantsLayer=true;footer.layer?.cornerRadius=6
         for v in [status,NSView(),help,picture]{footer.addArrangedSubview(v)}
-        footer.heightAnchor.constraint(equalToConstant:28).isActive=true
+        footer.heightAnchor.constraint(equalToConstant:26).isActive=true
+        reel.sceneChanged={[weak self] scene in self?.brand.scene=scene}
+        brand.scene=reel.scene
         apply(theme)
     }
     func apply(_ value:InterfaceTheme){
-        theme=value;let p=value.palette;surface.theme=value;brand.theme=value
+        theme=value;let p=value.palette;surface.theme=value;brand.theme=value;reel.isHidden=value != .demoscene;reel.theme=value;reel.sync()
         root?.wantsLayer=true;root?.layer?.backgroundColor=Self.color(p.background).cgColor
         eyebrow.textColor=Self.color(p.accent);kit.textColor=Self.color(p.accent);version.textColor=Self.color(p.muted)
         backend.textColor=Self.color(p.accent);help.textColor=Self.color(p.muted);picture.textColor=Self.color(p.muted);status.textColor=Self.color(p.ink)
@@ -105,6 +109,12 @@ final class LotusPitlaneChrome {
         footer.layer?.borderWidth=value == .demoscene ? 0.8:0
         footer.layer?.borderColor=Self.color(0x6256A0).withAlphaComponent(0.65).cgColor
     }
+    func setDemoEffects(_ enabled:Bool){reel.enabled=enabled}
+    func nextDemo(){reel.next()}
+    func syncDemoEffects(){reel.sync()}
+    func stopDemoEffects(){reel.stop()}
+    func previewDemo(scene:InterfaceDemoScene,phase:Double){reel.fixture(scene:scene,phase:phase)}
+    var demoAnimating:Bool{reel.animating}
     func setPaused(_ value:Bool){
         pause.title=value ? "Resume":"Pause"
         pause.image=NSImage(systemSymbolName:value ? "play.fill":"pause.fill",accessibilityDescription:pause.title)
@@ -130,7 +140,7 @@ final class LotusPitlaneChrome {
     }
     static func constraints(root:NSView,game:NSView,chrome:LotusPitlaneChrome)->[NSLayoutConstraint]{
         let h=chrome.header,t=chrome.toolbar,f=chrome.footer
-        return [h.topAnchor.constraint(equalTo:root.topAnchor,constant:10),h.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:14),h.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-14),t.leadingAnchor.constraint(equalTo:h.leadingAnchor),t.trailingAnchor.constraint(equalTo:h.trailingAnchor),t.topAnchor.constraint(equalTo:h.bottomAnchor,constant:6),game.leadingAnchor.constraint(equalTo:h.leadingAnchor),game.trailingAnchor.constraint(equalTo:h.trailingAnchor),game.topAnchor.constraint(equalTo:t.bottomAnchor,constant:6),f.leadingAnchor.constraint(equalTo:h.leadingAnchor),f.trailingAnchor.constraint(equalTo:h.trailingAnchor),f.topAnchor.constraint(equalTo:game.bottomAnchor,constant:6),f.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-10)]
+        return [h.topAnchor.constraint(equalTo:root.topAnchor,constant:8),h.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:14),h.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-14),t.leadingAnchor.constraint(equalTo:h.leadingAnchor),t.trailingAnchor.constraint(equalTo:h.trailingAnchor),t.topAnchor.constraint(equalTo:h.bottomAnchor,constant:4),game.leadingAnchor.constraint(equalTo:h.leadingAnchor),game.trailingAnchor.constraint(equalTo:h.trailingAnchor),game.topAnchor.constraint(equalTo:t.bottomAnchor,constant:4),f.leadingAnchor.constraint(equalTo:h.leadingAnchor),f.trailingAnchor.constraint(equalTo:h.trailingAnchor),f.topAnchor.constraint(equalTo:game.bottomAnchor,constant:4),f.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-8)]
     }
     static func selfTest(){
         _=NSApplication.shared
@@ -144,12 +154,18 @@ final class LotusPitlaneChrome {
             precondition(game.frame.height>size.height*0.60 && !c.header.hasAmbiguousLayout && !c.toolbar.hasAmbiguousLayout && !c.footer.hasAmbiguousLayout)
             c.setPaused(true);root.layoutSubtreeIfNeeded();precondition(b[3].title=="Resume");c.setPaused(false);precondition(b[3].title=="Pause")
             for button in b{precondition(button.frame.width>=button.intrinsicContentSize.width-2)}
+            // Scroll strip has its own 19 points, never under a logo or version label.
+            let mark=c.brand.convert(c.brand.bounds,to:c.header)
+            let ver=c.version.convert(c.version.bounds,to:c.header)
+            precondition(mark.minY>=19 && ver.minY>=19)
+            for scene in InterfaceDemoScene.allCases{c.previewDemo(scene:scene,phase:3);precondition(!c.demoAnimating)}
             c.apply(.classic);precondition(c.theme == .classic)
         }}
         precondition(rateText(120,50).contains("120 FPS") && rateText(120,50).contains("50 Hz"))
         precondition(rateText(.nan,50).contains("—") && rateText(10001,50).contains("—"))
         precondition(motionReading(interpolated:10,repeated:20,stamp:1,now:2).value.contains("20.0 /s"))
         precondition(motionReading(interpolated:10,repeated:20,stamp:1,now:5).origin == .unavailable)
+        InterfaceDemoDirector.selfTest()
         print("PASS: Pitlane chrome layout, three window sizes x three themes, pause action labels, bounded FPS text")
     }
 }

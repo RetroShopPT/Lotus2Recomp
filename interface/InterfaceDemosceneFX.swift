@@ -42,10 +42,16 @@ final class InterfaceCopperRule:NSView {
 final class InterfaceChromeWordmark:NSView {
     let title:String
     var theme=InterfaceTheme.motorsport {didSet{needsDisplay=true}}
-    private let outline:CGPath
+    var scene=InterfaceDemoScene.stars {didSet{if oldValue != scene{needsDisplay=true}}}
+    private let outlines:[CGPath]
     init(_ title:String){
         self.title=title
-        let nsFont=NSFont(name:"AvenirNext-HeavyItalic",size:42) ?? .systemFont(ofSize:42,weight:.black)
+        let names=["AvenirNext-HeavyItalic","HelveticaNeue-CondensedBlack","AvenirNext-DemiBoldItalic","Menlo-Bold","AvenirNext-HeavyItalic"]
+        outlines=names.map{Self.makeOutline(title,fontName:$0)}
+        super.init(frame:.zero);setAccessibilityLabel(title)
+    }
+    private static func makeOutline(_ title:String,fontName:String)->CGPath{
+        let nsFont=NSFont(name:fontName,size:42) ?? .systemFont(ofSize:42,weight:.black)
         let font=CTFontCreateWithName(nsFont.fontName as CFString,42,nil)
         let chars=Array(title.utf16)
         var glyphs=[CGGlyph](repeating:0,count:chars.count), advances=[CGSize](repeating:.zero,count:chars.count)
@@ -58,13 +64,13 @@ final class InterfaceChromeWordmark:NSView {
                 x += advances[i].width
             }
         }
-        outline=path
-        super.init(frame:.zero);setAccessibilityLabel(title)
+        return path
     }
     required init?(coder:NSCoder){fatalError("init(coder:) is not supported")}
-    override var intrinsicContentSize:NSSize{NSSize(width:222,height:41)}
+    override var intrinsicContentSize:NSSize{NSSize(width:268,height:43)}
     override func draw(_ dirtyRect:NSRect){
         guard let context=NSGraphicsContext.current?.cgContext else{return}
+        let outline=outlines[theme == .demoscene ? scene.rawValue:0]
         let box=outline.boundingBoxOfPath,area=bounds.insetBy(dx:4,dy:4)
         guard !box.isEmpty,box.width.isFinite,box.height.isFinite,area.width>0,area.height>0 else{return}
         let scale=min(area.width/box.width,area.height/box.height)
@@ -80,11 +86,17 @@ final class InterfaceChromeWordmark:NSView {
         context.saveGState();context.translateBy(x:1.5,y:-1.7)
         context.setFillColor(InterfaceDemosceneFX.color(0x29184B).cgColor);context.addPath(path);context.fillPath();context.restoreGState()
         context.saveGState();context.setLineJoin(.round);context.setLineWidth(1.7)
-        context.setStrokeColor(InterfaceDemosceneFX.color(0x9B62FF).cgColor)
+        context.setStrokeColor(InterfaceDemosceneFX.color(scene.accent).cgColor)
         context.setShadow(offset:.zero,blur:4,color:InterfaceDemosceneFX.color(0x29BDFF).withAlphaComponent(0.65).cgColor)
         context.addPath(path);context.strokePath();context.restoreGState()
         context.saveGState();context.addPath(path);context.clip()
-        InterfaceDemosceneFX.gradient(context,rect:target,colors:[0x3577E9,0xD6FCFF,0x78BAFF,0x203D87,0xD3E5FF,0xFFFFFF],locations:[0,0.13,0.42,0.49,0.76,1])
+        let metals:[[UInt32]]=[
+            [0x3577E9,0xD6FCFF,0x78BAFF,0x203D87,0xD3E5FF,0xFFFFFF],
+            [0x9A4112,0xFFED88,0xFFBA46,0x793A13,0xFFF0A3,0xFFFFFF],
+            [0x7049CC,0xF5E9FF,0xA991FF,0x3B2468,0xE2CCFF,0xFFFFFF],
+            [0x922C8E,0xFFD0F0,0xFF83DA,0x5E245A,0xF6D0FF,0xFFFFFF],
+            [0x1B9A96,0xD5FFF4,0x79F0C9,0x174C53,0xB4FFEA,0xFFFFFF]]
+        InterfaceDemosceneFX.gradient(context,rect:target,colors:metals[scene.rawValue],locations:[0,0.13,0.42,0.49,0.76,1])
         context.restoreGState()
         context.setLineWidth(0.35);context.setStrokeColor(InterfaceDemosceneFX.color(0xF2E6FF).cgColor);context.addPath(path);context.strokePath()
     }

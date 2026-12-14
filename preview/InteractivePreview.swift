@@ -98,6 +98,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var resumeAfterConfiguration=false
     private var pictureLabel:NSTextField?
     private var pitlane:LotusPitlaneChrome?
+    private var demoEffectsMenu:NSMenuItem?
+    private var demoEffectsEnabled:Bool{defaults.object(forKey:"InterfaceEngine.DemoReel.v1") as? Bool ?? true}
     private var pitlaneStatusTime:Double = -.infinity
     private var dashboardRasterRate:Double?
     private var dashboardInterpolation:Double?
@@ -160,7 +162,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let theme=InterfaceTheme.load(defaults,fallback:LotusInterfaceProfile.make(hybridAvailable:PreviewBuild.hybridAvailable).initialTheme)
         let backend=(activeEngine == .hybrid ? "NEO68K / HYBRID":"MUSASHI")+"  ·  "+activeVideo.shortName
         let chrome=LotusPitlaneChrome(root:root,theme:theme,build:PreviewBuild.version+"  ·  ARM64 / METAL",backendTitle:backend,buttons:[studio,quick,dashboard,pause,full],pause:pause)
-        pitlane=chrome;statusLabel=chrome.status;pictureLabel=chrome.picture
+        pitlane=chrome;chrome.setDemoEffects(demoEffectsEnabled);statusLabel=chrome.status;pictureLabel=chrome.picture
         chromeViews=[chrome.header,chrome.toolbar,chrome.footer]
         for v in chromeViews+[game!] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
         windowedConstraints=LotusPitlaneChrome.constraints(root:root,game:game,chrome:chrome)
@@ -194,7 +196,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             #endif
         }
         applyConfiguration(configuration,persist:false)
-        window.makeKeyAndOrderFront(nil);window.makeFirstResponder(game)
+        window.makeKeyAndOrderFront(nil);window.makeFirstResponder(game);pitlane?.syncDemoEffects()
         NSApp.activate(ignoringOtherApps:true)
         if let p=initialPath {open(p)}
         else {
@@ -237,6 +239,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         dashboard.keyEquivalentModifierMask=[.command,.control];dashboard.target=self;view.addItem(dashboard)
         let fps=NSMenuItem(title:"Show FPS Counter",action:#selector(toggleFPSCounter),keyEquivalent:"")
         fps.target=self;fps.state=configuration.fpsVisible ? .on:.off;view.addItem(fps);fpsMenu=fps
+        let demo=NSMenuItem(title:"Demoscene Effects",action:#selector(toggleDemoEffects),keyEquivalent:"")
+        demo.target=self;demo.state=demoEffectsEnabled ? .on:.off;view.addItem(demo);demoEffectsMenu=demo
+        let next=NSMenuItem(title:"Next Demoscene Effect",action:#selector(nextDemoEffect),keyEquivalent:"")
+        next.target=self;view.addItem(next)
         NSApp.mainMenu=main
     }
     @objc private func showAbout(){
@@ -326,6 +332,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.preferredFramesPerSecond=configuration.preferredFPS(screenMaximum:window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60,activeVideo:activeVideo)
         presenter.presentationFPS=game.preferredFramesPerSecond
     }
+    @objc private func toggleDemoEffects(){
+        let value = !demoEffectsEnabled
+        defaults.set(value,forKey:"InterfaceEngine.DemoReel.v1");demoEffectsMenu?.state=value ? .on:.off
+        pitlane?.setDemoEffects(value)
+    }
+    @objc private func nextDemoEffect(){pitlane?.nextDemo()}
     @objc private func toggleFPSCounter(){
         guard quickOverlay==nil else{return}
         var value=configuration;value.showFPS = !value.fpsVisible
@@ -465,6 +477,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         #endif
         NSLayoutConstraint.deactivate(enabled ? windowedConstraints:fullscreenConstraints)
         for view in chromeViews {view.isHidden=enabled}
+        pitlane?.syncDemoEffects()
         NSLayoutConstraint.activate(enabled ? fullscreenConstraints:windowedConstraints)
         window.contentView?.layoutSubtreeIfNeeded()
         window.makeFirstResponder(game)
@@ -849,7 +862,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
     func windowDidChangeScreen(_ notification:Notification){d8ForcedSDR=false;if game != nil{updatePresentationRate()}}
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}
-    func windowWillClose(_ notification:Notification) {closing=true;closeQuickSettings(allowResume:false);mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
+    func windowWillClose(_ notification:Notification) {pitlane?.stopDemoEffects();closing=true;closeQuickSettings(allowResume:false);mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
 }
 @main struct PreviewMain {
