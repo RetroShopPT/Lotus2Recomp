@@ -1,0 +1,48 @@
+# AmigaRecompKit Interface Engine 0.2.0 — Lotus II IE-02
+
+14 December 2026 · experimental source patch, NOT a compiled macOS build.
+
+## Base and scope
+Combined patch against `RetroShopPT/Lotus2Recomp` main 0.26 commit `8fca5e4d5ae2a3c894ad887a386a1918c7032f95` (17 original blobs verified). Supersedes IE-01 as a separate source candidate; the cumulative patch applies to pinned 0.26. Retains UI-01, host high-refresh and raster telemetry from NEO68K 0.28, and five rebased GPA input/HID changes from `53d973e283cc3aa08aefcb0d51ff058405b57d25`.
+
+- Ten Studio pages; Motorsport, Demoscene and Classic themes; IE-02-specific app identifier and preferences. Update channels disabled, including explicit Sparkle installation probes. No release-feed changes. No ROM/ADF, copyrighted scans, music, keys or binary game data included.
+- The Game Archive now has Showcase, Press 1991, and Manual & Covers sections. Native PDFKit manual/review reader offers page number, previous/next, fit, zoom, single/facing/continuous pages, document-specific saved position. Cover reader uses ImageIO and zoomable local display, format/dimension/size guards. All user-supplied media remain local, separate from source, with explicit import and links; no automatic downloads.
+- Showcase: original vector artwork, smooth moving starfield, road perspective and text scroller, four chapters over 24 seconds (title, credits, selected period press, technology). Play, pause, next; respects Reduce Motion, no background animation outside the active panel, no music.
+- Real visual demo: explicitly select Capture gameplay, return to the game and play normally. Up to 12 seconds of valid existing RGBA guest frames are sampled at up to 8 samples/s, maximum 96 frames (23.44 MiB pixel data). Reopen the Showcase and play a silent looping preview of those real frames or erase it. No disk writes, synthetic inputs, savestate, automatic driving or guest clock manipulation. Frame sample rate is not the game's FPS; clips may be shorter when there are missed samples. Capture stops on pausing, opening settings, errors, or time limit. No prerecorded game footage is included; an external longplay reference is also provided.
+- Press: twelve 1991 entries, original ratings and issue/page details from Lemon Amiga / Amiga Magazine Rack, without mixing re-releases or later reviews. Original scale preserved (ACE 790/1000). Each has archive/index navigation and a separate optional private PDF slot with native reading. Indexed archive references are not guaranteed to resolve; missing scan entries link to the index. No scan redistribution or claim of permission.
+- CPU Turbo/Auto and 68010 research remain isolated; the CPU scheduler is not changed. The new SAGA/PaulaHD/CPU scheduler packages are NOT merged. GamerPro native USB diagnostics remain explicit and paused; physical hardware and motors not verified. Native gameplay mapping preserved. Studio controller navigation is opt-in and limited to the main panel; physical input, native reader/dialog navigation and controller-mapping editor navigation remain pending.
+
+## Interface Engine 0.2.0
+
+The new `interface/InterfaceEngine.swift` is Foundation-only and game-independent. It exposes validated UI profiles, stable page identifiers, ten Control-number shortcuts, navigation transitions, reusable palette tokens and theme preferences, and a typed source-capability catalogue. `preview/LotusInterfaceProfile.swift` supplies the Lotus name, page order, theme labels, and six engine descriptors. The AppKit configuration window now uses those models rather than defining its own page table or theme data. It still owns game-specific control rendering, archive, showcase and existing callbacks. The About screen lists NEO68K, Controller, Display, Audio, Chipset, and Interface Engine with explicit candidate/experimental/compatibility states. It does not imply newer SAGA, PaulaHD, Turbo or 68010 modules are merged. The header includes the Interface Engine version. Classic selected-state background was darkened slightly to meet 4.5:1 contrast for palette foregrounds. No change to the guest, timing, HID protocol, rendering, audio or archive implementation relative to INT-02. The new Foundation-only InterfaceInteraction.swift implements normalized commands, release-to-arm, direction-only repeat, focus/reconnect guards, release gate and bounded attract playlist. The AppKit adapter reads the first sample from the currently selected input backend at 30 Hz, only when enabled and when the main panel is focused, visible, and not modal. No new vendor commands are issued.
+
+Run the portable suite in `interface/validation`. All 814,687 new assertions and the earlier 66,189 assertions passed in the recovered source snapshot; 17 Swift files parsed. This does not prove a second actual game has been ported or the macOS UI has been built.
+
+## New IE-02 controls and attract loop
+Enable Controller navigation in Play using mouse or keyboard once (saved in the isolated candidate defaults). The first sampled device controls the Studio: D-pad/stick up/down changes the selected page, A or raw HID button 1 enters page controls, up/down moves focus, left/right adjusts sliders in 5% increments and changes enabled popup/segment selections, A activates a focused button, B or raw HID button 2 goes back to pages or returns to the game. Theme selector is included in focus order. Focus is highlighted; dialogs/readers and the controller mapping editor still use their native navigation. Rebuilding a page clears the focused control to avoid stale index activation. There is no controller-only invocation from game-only fullscreen yet. Hold-to-repeat applies to directions only; chords, reconnect, focus changes and clock discontinuities require a neutral sample. The game input gate prevents still-held raw controller inputs being passed to gameplay until all sampled devices are neutral; keyboard gameplay remains independent. Controller hardware and actual focus/layout remain unverified.
+
+Attract loop is explicitly started in Showcase. It alternates 24 seconds of original Demoscene, 24 seconds of all twelve press reviews (2 seconds each), then an optional silent local capture (up to 12 seconds). It loops in the visible panel only, respects Reduce Motion, and Next steps through intro scenes, press entries or captured frames manually. No automatic driving, guest clock changes, downloads or copyrighted assets are bundled. Playlist is cached in the host view. This is not an idle trigger for the entire game.
+
+## Validate the experimental branch
+Use a clean checkout of this branch. Existing build dependencies and private game data are required for native smoke tests.
+
+```sh
+./interface/validation/check_portable.sh .
+make preview-hybrid-check
+make preview-hybrid-app
+```
+
+The portable suite and syntax checks are not a macOS build. Native AppKit/PDFKit/ImageIO/Metal/IOKit validation, visual layout, pause/resume, real gameplay and physical controller tests remain pending. Preserve the stable application and update channels. No game assets or private scans are included.
+
+## Historical references
+- Review index and credits: https://www.lemonamiga.com/game/lotus-turbo-challenge-2
+- Press cross-reference: https://retrodelights.co.uk/games/lotus-turbo-challenge-2/
+- Review transcriptions: https://www.amigareviews.leveluphost.com/lotus2.htm
+- Swedish review: https://vujeramiga.com/en/games/lotus-2
+- Manual (42 pages, EN/DE/FR/IT): https://openretro.org/amiga/lotus-turbo-challenge-2/docs
+- Front cover: https://www.gamesdatabase.org/media/commodore-amiga/artwork-box/lotus-turbo-challenge-2
+- Back cover: https://www.gamesdatabase.org/media/commodore-amiga/artwork-box-back/lotus-turbo-challenge-2
+- Longplay indexed by Lemon Amiga: https://www.youtube.com/watch?v=oLQiwjGrEjE
+
+## Validation and provenance
+Source candidate IE-02 was prepared in a partial recovery snapshot with the 17 exact upstream blobs. The cumulative source changes are based on upstream commit `8fca5e4d5ae2a3c894ad887a386a1918c7032f95`. See `VALIDATION.txt` under `interface/validation` for the recorded portable checks. This is not a native application release. No claim is made that the newer experimental CPU, audio or chipset research has been merged.

@@ -7,6 +7,7 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
     private let sampler:()->[AmigaControllerSample],saved:(AmigaControllerProfiles)->Void,closed:()->Void
     private let hidFire:Int
     private let diagnose:((AmigaControllerSample)->String)?
+    private let pressure:((AmigaControllerSample)->String)?,rumble:((AmigaControllerSample)->String)?
     private let adapterInfo=NSTextField(labelWithString:"")
     private let adapterControls=NSStackView()
     private var adapterReports:[String:String]=[:]
@@ -17,8 +18,8 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
     private var timer:Timer?
     private let devices=NSPopUpButton(),rows=NSStackView(),live=NSTextField(labelWithString:"Connect a controller"),prompt=NSTextField(labelWithString:"Select a controller.")
     private var labels:[NSButton]=[]
-    init(profiles:AmigaControllerProfiles,hidFire:Int,sampler:@escaping()->[AmigaControllerSample],saved:@escaping(AmigaControllerProfiles)->Void,diagnose:((AmigaControllerSample)->String)?=nil,closed:@escaping()->Void){
-        draft=profiles;self.hidFire=hidFire;self.sampler=sampler;self.saved=saved;self.diagnose=diagnose;self.closed=closed
+    init(profiles:AmigaControllerProfiles,hidFire:Int,sampler:@escaping()->[AmigaControllerSample],saved:@escaping(AmigaControllerProfiles)->Void,diagnose:((AmigaControllerSample)->String)?=nil,pressure:((AmigaControllerSample)->String)?=nil,rumble:((AmigaControllerSample)->String)?=nil,closed:@escaping()->Void){
+        draft=profiles;self.hidFire=hidFire;self.sampler=sampler;self.saved=saved;self.diagnose=diagnose;self.pressure=pressure;self.rumble=rumble;self.closed=closed
         let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:940,height:555),styleMask:[.titled,.closable,.utilityWindow],backing:.buffered,defer:false)
         panel.title="AmigaRecompKit — Controller Mapping";panel.isReleasedWhenClosed=false
         super.init(window:panel);panel.delegate=self;AmigaDemosceneTheme.apply(panel)
@@ -80,7 +81,12 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
             read.isEnabled=diagnose != nil
             let owner=NSButton(checkboxWithTitle:"Adapter turbo only (disable host macros)",target:self,action:#selector(ownerChanged(_:)))
             owner.state=p.adapterManagedTurbo==true ? .on:.off
-            adapterControls.addArrangedSubview(read);adapterControls.addArrangedSubview(owner)
+            adapterControls.addArrangedSubview(read)
+            let pressureButton=NSButton(title:"Pressure snapshot",target:self,action:#selector(readPressure))
+            pressureButton.isEnabled=pressure != nil
+            let rumbleButton=NSButton(title:"Rumble test",target:self,action:#selector(testRumble))
+            rumbleButton.isEnabled=rumble != nil
+            adapterControls.addArrangedSubview(pressureButton);adapterControls.addArrangedSubview(rumbleButton);adapterControls.addArrangedSubview(owner)
             adapterInfo.stringValue=adapterReports[sample.connection] ?? "Bliss-Box USB port "+String(port)+" • status not read; use HID mode"
         }
         let bypass=p.adapterManagedTurbo==true && sample.blissBoxPort != nil
@@ -175,6 +181,14 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
         let result=diagnose(sample);adapterReports[sample.connection]=result
         adapterInfo.stringValue=result
     }
+    @objc private func readPressure(){
+        guard let sample=current,sample.blissBoxPort != nil,let pressure=pressure else{return}
+        cancelAssign();tester.reset();adapterInfo.stringValue=pressure(sample)
+    }
+    @objc private func testRumble(){
+        guard let sample=current,sample.blissBoxPort != nil,let rumble=rumble else{return}
+        cancelAssign();tester.reset();adapterInfo.stringValue=rumble(sample)
+    }
     @objc private func durationChanged(_ p:NSPopUpButton){edit(p.tag){$0.holdMs=Self.holdChoices[p.indexOfSelectedItem]}}
     @objc private func resetModel(){guard let sample=current else{return};draft.models.removeValue(forKey:sample.model);cancelAssign();tester.reset();render()}
     @objc private func cancel(){window?.close()}
@@ -204,10 +218,17 @@ final class AmigaControllerMappingWindow:NSWindowController,NSWindowDelegate {
         precondition(absent.current==nil && absent.devices.numberOfItems==1 && !absent.devices.isEnabled)
         absent.cancel();precondition(!cancelledSave)
         let gpa=AmigaControllerSample(model:"HID:16D0:0D04",connection:"GPA",name:"GPA.1",buttons:0,directions:0,gameController:false)
-        var calls=0,gpaSaved:AmigaControllerProfiles?
-        let adapter=AmigaControllerMappingWindow(profiles:AmigaControllerProfiles(),hidFire:0,sampler:{[gpa]},saved:{gpaSaved=$0},diagnose:{_ in calls+=1;return "GPA-class • FW 4.86 • type 07"},closed:{})
+        var calls=0,pressureCalls=0,rumbleCalls=0,gpaSaved:AmigaControllerProfiles?
+        let adapter=AmigaControllerMappingWindow(profiles:AmigaControllerProfiles(),hidFire:0,sampler:{[gpa]},saved:{gpaSaved=$0},diagnose:{_ in calls+=1;return "GPA-class • FW 4.86 • type 07"},pressure:{_ in pressureCalls+=1;return "Pressure snapshot"},rumble:{_ in rumbleCalls+=1;return "Rumble submitted"},closed:{})
         precondition(!adapter.adapterInfo.isHidden && calls==0)
         adapter.readAdapter();precondition(calls==1 && adapter.adapterInfo.stringValue.contains("4.86"))
+        precondition(pressureCalls==0 && rumbleCalls==0)
+        adapter.readPressure();precondition(pressureCalls==1 && adapter.adapterInfo.stringValue=="Pressure snapshot")
+        adapter.testRumble();precondition(rumbleCalls==1 && adapter.adapterInfo.stringValue=="Rumble submitted")
+        precondition(BlissBoxNativeInfo.name(27)=="SNES" && BlissBoxNativeInfo.name(255)=="Unknown type")
+        precondition(BlissBoxNativeInfo.pressureText(Array(repeating:255,count:12)).contains("R2:255"))
+        precondition(BlissBoxNativeInfo.pressureText([])=="Pressure unavailable")
+
         let owner=NSButton();owner.state = .on;adapter.ownerChanged(owner)
         adapter.save();precondition(gpaSaved?.models[gpa.model]?.adapterManagedTurbo==true)
         print("PASS: GPA status UI, explicit read callback and adapter turbo ownership")

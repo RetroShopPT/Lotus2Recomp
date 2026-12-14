@@ -1,0 +1,31 @@
+import Foundation
+
+// Game adapter: retain the INT-02 page IDs and shortcuts exactly.
+enum LotusInterfaceProfile {
+    static let pages: [InterfacePage] = [
+        .init(5, "Play", "Race setup and quick access"),
+        .init(1, "Display", "Timing, presentation and picture"),
+        .init(2, "CRT Studio", "Live phosphor and shadow mask gallery"),
+        .init(3, "Audio", "Paula output and host volume"),
+        .init(4, "Controllers", "Input backend and joystick mapping"),
+        .init(0, "NEO68K", "CPU backend and diagnostic information"),
+        .init(6, "Enhancements", "Optional host-side picture and motion processing"),
+        .init(7, "Updates", "Existing source and private update channels"),
+        .init(9, "Game Archive", "Demoscene showcase, 1991 press and original scans"),
+        .init(8, "About", "AmigaRecompKit engines, build information and credits")
+    ]
+    static func make(hybridAvailable: Bool) -> InterfaceProfile {
+        // These are static build capabilities. Actual backend is shown separately.
+        let modules: [InterfaceModule] = [
+            .init("cpu", "NEO68K", hybridAvailable ? "68K → ARM64 hybrid with Musashi fallback. Turbo and 68010 research are not integrated in this candidate." : "Musashi compatibility backend. Native hybrid is unavailable in this build.", hybridAvailable ? .experimental : .compatibility),
+            .init("controller", "Controller Engine", "GameController, USB HID, assign, AutoFire and explicit paused GamerPro diagnostics. Rumble requires physical validation.", .experimental),
+            .init("display", "Display Engine", "Metal, CRT, shadow masks, ProMotion presentation and optional Smooth Motion. No claim of additional game simulation FPS.", .candidate),
+            .init("audio", "Audio Engine", "Original Paula PCM and host audio output. PaulaHD Acoustic is a separate, not-yet-merged module.", .candidate),
+            .init("chipset", "Chipset Engine", "Existing Copper, Blitter, CIA and DMA research path. SAGA Enhanced is not merged into this candidate.", .experimental),
+            .init("interface", InterfaceEngine.name, "Reusable navigation, themes, shortcuts, opt-in controller input and attract playlist. Interface Studio hosts the Lotus Demoscene, archive and game controls.", .candidate)
+        ]
+        // Fixed source literals are covered by the portable profile test.
+        return try! InterfaceProfile(gameTitle:"Ultimate Lotus 2",pages:pages,initialPageID:5,
+                     initialTheme:.motorsport,themeTitles:[.motorsport:"Lotus Motorsport",.classic:"Classic 1991"],modules:modules)
+    }
+}

@@ -199,10 +199,12 @@ final class Presenter {
     private var history=[Field]()
     private var flowCache:(older:UInt64,newer:UInt64,forward:MTLTexture,backward:MTLTexture)?
     private(set) var compensatedPairs=0
+    private(set) var neoCounters=NEOFrameCounters()
+    private var neoSequence:UInt64?,neoEpoch:UInt64=0
     private var previous:MTLTexture?
     private var transitionStart:Double?
     private var lastSequence:UInt64?
-    func resetMotion(){transitionStart=nil;lastSequence=nil;previous=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil}
+    func resetMotion(){transitionStart=nil;lastSequence=nil;previous=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil;neoSequence=nil;neoEpoch &+= 1;neoCounters.resetHistory()}
     var motionInterval:Double=0.020
     static func motionPhase(elapsed:Double,interval:Double=0.020)->Float {Float(max(0,min(1,elapsed/max(0.001,interval))))}
 
@@ -251,6 +253,8 @@ final class Presenter {
             previous=image;transitionStart=ProcessInfo.processInfo.systemUptime
         }else{previous=nil;transitionStart=nil}
         image=t;lastSequence=smoothMotion ? sequence:nil
+        neoSequence=sequence
+        if let seq=sequence{neoCounters.sourceFrame(sequence:seq,pixels:data)}else{neoCounters.resetHistory()}
         if enhancedMotion && smoothMotion,let seq=sequence{
             if let last=timeline.fields.last,seq != last && (last==UInt64.max || seq != last+1){flowCache=nil}
             timeline.push(seq,now:ProcessInfo.processInfo.systemUptime)
@@ -278,13 +282,14 @@ final class Presenter {
         guard width>0,height>0,let cmd=queue.makeCommandBuffer() else {throw PreviewError.command}
         var current=image,prior=previous ?? image,phase=transitionStart.map{Self.motionPhase(elapsed:ProcessInfo.processInfo.systemUptime-$0,interval:motionInterval)} ?? 1
         var motion=false,forward=emptyFlow,backward=emptyFlow
+        var presentedSequence=neoSequence
         if enhancedMotion && smoothMotion{
             phase=1
             if let selection=timeline.select(now:ProcessInfo.processInfo.systemUptime),
                let older=history.first(where:{$0.sequence==selection.older}),
                let newer=history.first(where:{$0.sequence==selection.newer}) {
                 current=newer.texture;prior=older.texture
-                phase=Float(selection.phase)
+                phase=Float(selection.phase);presentedSequence=phase==0 ? older.sequence:newer.sequence
                 if let p=testPhase,history.count>=2{
                     let a=history[history.count-2],b=history[history.count-1]
                     current=b.texture;prior=a.texture;phase=Float(max(0,min(1,p)))
@@ -320,12 +325,15 @@ final class Presenter {
         e.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
         e.endEncoding()
         if let drawable=present{
+            let sequence=presentedSequence,generation=neoEpoch
+            // Intermediate blend/motion submissions, not proven novel pixels.
+            let synthetic=smoothMotion && phase>0 && phase<1
             inFlight+=1
             cmd.present(drawable)
             cmd.addCompletedHandler{[weak self] result in
                 let ok=result.status == .completed
                 DispatchQueue.main.async{
-                    if let self=self{self.inFlight-=1;if !ok{self.flowCache=nil}}
+                    if let self=self{self.inFlight-=1;if !ok{self.flowCache=nil}else if self.neoEpoch==generation{self.neoCounters.presented(sequence:sequence,interpolated:synthetic)}}
                     completion?(ok)
                 }
             }

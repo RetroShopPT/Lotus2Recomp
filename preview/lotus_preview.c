@@ -147,7 +147,7 @@ static void observe_display(void *opaque,unsigned reg,uint16_t value){
 }
 static void finish_frame(void){
  if(display_frame==UINT64_MAX)return;
- if(rows==200){memcpy(latest_rgb,working_rgb,sizeof latest_rgb);status.valid_frames++;status.valid_image=1;}
+ if(rows==200){if(status.valid_image&&memcmp(latest_rgb,working_rgb,sizeof latest_rgb))status.changed_rasters++;memcpy(latest_rgb,working_rgb,sizeof latest_rgb);status.valid_frames++;status.valid_image=1;}
  else{memset(latest_rgb,0,sizeof latest_rgb);status.invalid_frames++;status.valid_image=0;}
  has_image=1;
 }
