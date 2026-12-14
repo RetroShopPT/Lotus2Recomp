@@ -231,3 +231,13 @@ display-d8-check: | $(BUILD)
 display-d9-check: | $(BUILD)
 	$(SWIFTC) -swift-version 5 -O -framework Metal preview/DisplayD7.swift display-tests/DisplayD9Test.swift -o $(BUILD)/display-d9-test
 	$(BUILD)/display-d9-test
+
+.PHONY: display-d10-check
+display-d10-check: | $(BUILD)
+	$(SWIFTC) -swift-version 5 -O -framework Metal preview/DisplayD7.swift display-tests/DisplayD10Test.swift -o $(BUILD)/display-d10-test
+	$(BUILD)/display-d10-test
+
+.PHONY: display-d11-check
+display-d11-check: | $(BUILD)
+	$(SWIFTC) -swift-version 5 -O -framework Metal preview/DisplayD7.swift display-tests/DisplayD11Test.swift -o $(BUILD)/display-d11-test
+	$(BUILD)/display-d11-test

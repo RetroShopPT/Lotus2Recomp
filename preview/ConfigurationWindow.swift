@@ -676,7 +676,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Rounded corners",toneSlider(display.cornerRadius,0,0.25,#selector(cornersChanged(_:))))
             row("Phosphor glow (SDR)",slider(display.phosphorGlow,#selector(phosphorGlowChanged(_:))))
             note("Adaptive queue uses recent Metal completion times and pressure, not physical scanout latency. Edge filters are optional and applied after SDR grading.")
-            note("D7 / D8 / D9 OUTPUT  •  RESTART GAME TO APPLY")
+            note("D7–D11 OUTPUT  •  RESTART GAME TO APPLY")
             row("HDR / EDR (experimental)",toggle(display.d7EDR,#selector(d7EDRChanged(_:))))
             row("CRT Bloom (experimental)",slider(display.d7Bloom,#selector(d7BloomChanged(_:))))
             row("Bloom radius",pop(["1 px","2 px","3 px","4 px"],display.d7Radius-1,#selector(d7RadiusChanged(_:))))
@@ -685,6 +685,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Half-resolution Bloom",toggle(display.d8HalfBloom,#selector(d8HalfBloomChanged(_:))))
             row("Reuse HDR/Bloom scratch textures",toggle(display.d8ReuseScratch,#selector(d8ReuseScratchChanged(_:))))
             row("Adaptive Bloom (GPU budget)",toggle(display.d9AdaptiveBloom,#selector(d9AdaptiveBloomChanged(_:))))
+            row("Realtime Protection (guest cadence)",toggle(display.d10RealtimeProtection,#selector(d10RealtimeProtectionChanged(_:))))
             note("These options apply next launch. EDR falls back to SDR; half-resolution Bloom is faster but not identical to full resolution. Scratch reuse is bounded and completion-pinned. Adaptive Bloom can temporarily reduce the selected Bloom quality without changing the saved setting. Pacing measures drawable presentation, not input latency. Reset Display Enhancements restores the original defaults.")
             row("Display Engine",NSButton(title:"Reset Display Enhancements",target:self,action:#selector(resetDisplayEngine)))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
@@ -810,6 +811,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func d8HalfBloomChanged(_ s:NSButton){editDisplay{$0.d8HalfBloom=s.state == .on}}
     @objc private func d8ReuseScratchChanged(_ s:NSButton){editDisplay{$0.d8ReuseScratch=s.state == .on}}
     @objc private func d9AdaptiveBloomChanged(_ s:NSButton){editDisplay{$0.d9AdaptiveBloom=s.state == .on}}
+    @objc private func d10RealtimeProtectionChanged(_ s:NSButton){editDisplay{$0.d10RealtimeProtection=s.state == .on}}
     @objc private func displayTelemetryChanged(_ s:NSButton){editDisplay{$0.telemetry=s.state == .on}}
     @objc private func gainChanged(_ s:NSSlider){editDisplay{$0.tone.gain=s.doubleValue}}
     @objc private func contrastChanged(_ s:NSSlider){editDisplay{$0.tone.contrast=s.doubleValue}}
@@ -996,9 +998,11 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(state.displayOptions.d8HalfBloom && state.displayOptions.d8ReuseScratch)
         toggle(#selector(d9AdaptiveBloomChanged(_:)),true)
         precondition(state.displayOptions.d9AdaptiveBloom)
-        // Twenty-five edits plus the explicit reset callback.
-        panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+26)
-        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==51)
+        toggle(#selector(d10RealtimeProtectionChanged(_:)),true)
+        precondition(state.displayOptions.d10RealtimeProtection)
+        // Twenty-six edits plus the explicit reset callback.
+        panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+27)
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==52)
         precondition(InterfaceTheme.load(testDefaults) == .classic)
         precondition(panel.footerStatus.stringValue.contains("LIVE SETTINGS"))
         panel.window?.close()

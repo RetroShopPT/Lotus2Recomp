@@ -175,3 +175,94 @@ Native M1 Pro qualification: preview-hybrid-check passed before and after the fi
 Four accelerated private race smokes of the actual linked Hybrid executable compared both Original backends with qualification/ark-consumer/check-preview.py. In PAL: 3128 fields, 2008 valid, 391 presentations, 2998058 stereo PCM frames, 2283572 nonzero frames, zero errors/drops, 48369142 native dispatches / 48369906 fetched; both paths PCM FNV-1a 64-bit hash 1d55728b099dbb93. In NTSC Force: 3600 fields, 2266 valid, 450 presentations, 2877389 PCM frames, 2228220 nonzero frames, zero errors/drops, 46248738 native / 46249614 fetched; both paths hash 9de910c35001987b. Shared drain and detach verified in both runs. These are hash/counter matches for the tested sequences, not exhaustive bitwise state proof, a measured speedup, stable 120 Hz, physical sound quality or manual 1P/2P qualification. Final dashboard-only revision rebuilt and passed native and packaged reader checks; the parity runs preceded that label/metric change.
 
 Next: qualify the current kit CPU and Controller Dev 7, advanced Paula HD 0.9 route and processing in this same application, consolidate Demoscene UI, save-state/trainer adapters and single updater identity. Low disk headroom (approximately 1.8 GiB at packaging) limits additional concurrent builds. Preserve private recovery copies and do not touch other active worktrees.
+
+## INT-03 + Display D10 — coordinated realtime protection (14 December 2026)
+
+Based on INT-03 + D9 fd64142682edcf09a051c51e9cd3107541ca7931,
+Lotus D10 d0c6bd57ad75f257b27bfb1d34318d8d0534f341 and reusable kit D10
+9e5f5df8eb0f6fa5339c3ec78ce016c94d83df07. This isolated reference
+branch is intentionally not INT-05 or the newer Interface qualification
+branches. Reconciled host settings and capture hook, preserving IE04,
+D7/D8/D9 controls and profiles. New launch-only Realtime Protection
+option defaults off; its governor coordinates host presentation effects
+and requested refresh without changing guest timing. See
+DISPLAY-ENGINE-D10.md for tier policies. No installed version or feed change.
+
+M1 Pro native: D10 policy suite, display-engine-check (including 49,248
+NEON cases and preference migration/isolation), preview-hybrid-check
+(Studio with 52 final reset callbacks, Quick Settings, update policy,
+Metal, audio offline and HID) and reusable kit D7/D8/D9/D10 plus RTG
+Metal regressions PASS. Offscreen tests retain original quality.
+Existing Musashi/AOT profile and Sparkle 2.10.1 used.
+
+Private realtime race, same requested settings and sequence as previous
+D9 heavy test: enhanced, Lanczos3, EDR, full bloom 0.45, motion, adaptive
+queue/spatial/bloom flags, reuse, requested 120 Hz and D10 protection.
+Exit 0. Frame 3122, valid 2002, input flags 31, 7109 completed draws,
+render/core PCM errors/rejections 0, PCM 2992307, native 48279153 /
+fetched 48279917. Recent draw rate 114.26/s, fields 48.71/s; governor
+last field sample 49.72/s, 62 windows, zero tier changes, requested
+and effective 120 Hz throughout. Main draw p90 5.16 ms, worker p90
+3.14 ms, handoff p90 0.04 ms (120 recent samples each). Recent valid
+presentation p50/p95 8.33/8.33 ms, 35 late gaps, 937 zero timestamps,
+1670 measured intervals. Zero timestamps are unavailable evidence,
+not measured drops. Scratch 7109 hits, 2 allocations, 0 refused.
+Motion pairs 488. Prior D9 heavy run had 69.86 draws/s and 34.54
+fields/s with exit 8. Different runs, not a simultaneous controlled
+benchmark; do not attribute the entire improvement to D10.
+The governor did not need to exercise live degradation in this race;
+degradation/recovery is covered by policy tests, not yet live stress
+qualification. Physical sustained 120 Hz, HDR, manual 1P/2P, Trilogy
+transition, iPadOS and integration into the latest INT-05 remain open.
+Do not promote this isolated candidate to a separate release.
+
+## IE12 + Display D11 — guarded recovery qualification (14 December 2026)
+
+Based on IE12 Visual Studio a4e209de50d9e17c73c89b7ee8a005599050e635,
+with D10 reference integration 597f01aabe6ff5c3945a5cae1c4c08ab4a335c70,
+Lotus D11 71c614d2f603d2496b97958eac929613cad12c13 and reusable kit D11
+930cd4a2db22fd496b2b70dc7b56be717e70da48. Retain the INT-05 shared Original
+audio, IE12 modal/visual library, settings backup, offline manuals and
+existing release policy. ARK runtime pin beffb9dd39a9e358ecddec8a1fb5ff1c72ac48b4,
+Musashi 313ebf1, private 8725-site AOT profile. The older INT-05 ARK pin
+was rejected by the source gate; using the exact IE12 pin resolved it.
+No changes to the earlier integration branches or installed application.
+
+Native M1 Pro: display-engine-check, display-d11-check, standalone
+D7/D10/OCS and kit RTG/D7/D8/D9/D10/D11 checks PASS. Full
+preview-hybrid-check with ARK passed, including IE12 localized routes,
+visual library/backup schema, Studio preferences and reset, IE06 F1,
+Metal, offline audio, input/HID and updater checks. D11 failed-recovery
+backoff 12/24/48 windows and timestamp coverage are qualified by policy
+tests. No claim of live repeated failed recovery. D11 maintains the D10
+launch-only preference; no new public release or manual revision.
+
+Private actual realtime race with ARK Original, Lanczos3, EDR, full
+bloom 0.45, motion, reuse, adaptive options, D10 protection and requested
+120 Hz. Explicit test-only --d11-host-stress injects 36 ms main-thread
+draw stalls for eight seconds starting at guest frame 1000, guarded
+to realtime race diagnostics (not normal launches). 110 stalls, stress
+ended at frame 1180. Observed requested -> efficient -> protect ->
+efficient -> requested; two downgrades and two recoveries. Final race
+exit 0, frame 3122, valid 2002, input flags 31, draws 5352, zero render
+errors, core PCM drops or rejects, PCM 2992307, native 48279153 /
+fetched 48279917. Final recent draws/s 111.24 and fields/s 49.62, governor
+last 50.17 fields/s. Final effective/requested 120 Hz, 66 measured
+windows. Main draw p90 5.21 ms, worker 3.20 ms, handoff 4.11 ms.
+The deliberate contention is a host scheduling probe, not GPU-only
+stress or a controlled A/B benchmark. Another independent qualification
+process overlapped part of the early run.
+
+Final presentation generation: 1386 submissions, 1384 observed callbacks,
+all with zero timestamps, two unobserved, zero valid intervals; no
+physical presentation rate can be inferred. Synthetic MetalKit
+120 Hz probe with depth 2: 377/377 accepted timestamps (100% coverage),
+376 intervals, p50 8.33 ms, p95 16.67 ms, 28 late gaps, zero GPU errors.
+Not qualified against the p95 <12.5 ms criterion, despite full
+coverage. Missing timestamps are not proven dropped frames.
+
+Next: investigate compositor/EDR presentation callbacks separately from
+command completions, repeat controlled real-display tests, coordinate
+this source with the collection and latest shared runtime/audio
+integration, and qualify actual manual 1P/2P, Trilogy and iPadOS.
+No stable merge, installed application or Sparkle feed change.

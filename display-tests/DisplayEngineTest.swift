@@ -97,7 +97,14 @@ import Foundation
         precondition(!badD9.d9AdaptiveBloom && badD9.d8HalfBloom)
         c7.displayEngine=d7;CRTProfile.clean.apply(to:&c7)
         precondition(c7.displayOptions.d9AdaptiveBloom)
-        print("PASS: D7/D8/D9 saved preferences, migration, malformed fields, bounds and CRT-profile isolation")
+        precondition(!d7.d10RealtimeProtection)
+        d7.d10RealtimeProtection=true
+        let savedD10=try JSONDecoder().decode(DisplayEngineOptions.self,from:JSONEncoder().encode(d7));precondition(savedD10==d7)
+        let badD10=try JSONDecoder().decode(DisplayEngineOptions.self,from:Data(#"{"d10RealtimeProtection":"bad","d9AdaptiveBloom":true}"#.utf8))
+        precondition(!badD10.d10RealtimeProtection && badD10.d9AdaptiveBloom)
+        c7.displayEngine=d7;CRTProfile.clean.apply(to:&c7)
+        precondition(c7.displayOptions.d10RealtimeProtection)
+        print("PASS: D7/D8/D9/D10 saved preferences, migration, malformed fields, bounds and CRT-profile isolation")
         print("PASS: legacy preference migration, complete round-trip, isolated normalization and malformed enhancement recovery")
         for mode in CRTMask.allCases {
             let tile=mode.tileRGBA
