@@ -45,3 +45,13 @@ See [ARK INT-07](collection/ARK-INT07.md) for shared supervisor integration, nat
 ## INT-08 Original media resources
 
 See [ARK INT-08](collection/ARK-INT08.md) for native Metal and offline AVAudioEngine ownership, actual worker/media parity, retirement and package qualification.
+
+## MG-03B — continuous reference preview and manual edition 0.1.3
+
+2026-12-14. Isolated branch from the verified INT-07 host at 72d461a1cb6dbcba83d6c28cdb1a1967eead36ba, keeping the pinned shared ARK Session Engine and Musashi reference backend. The recovered private Lotus II ADF matches the original exact SHA-256. No original game data was committed or bundled.
+
+LivePreview.swift implements a main-thread keyboard snapshot for two ports and one-outstanding-request nominal 50 fields/s PAL scheduling without a catch-up queue. Opposed directions cancel; pause/focus loss/help neutralize held keys, autorepeat cannot re-arm a neutralized key, and the worker serial queue and shared generation gate are retained. The collection shows the latest valid raster through AppKit; drains PCM without playback. The host preview is experimental, not a Metal renderer or a complete native recompilation.
+
+Native M1 Pro qualification using check-ark.sh exited 0. Existing synthetic catalog/protocol/fault tests passed; the new live-control gate passed. Four actual reference sessions alternated PAL/NTSC twice, reproducing matching full payload/counter trace hashes within each mode (1280 fields each; PAL 109 valid image batches / 1226827 PCM frames, NTSC 100 / 1023071). The actual AppKit timer test reached boot field 1280, paused at 1380, resumed to 1400 and drained 115015 PCM frames during live requests; verified no field advancement while paused after the in-flight request drained, neutral keys, valid raster and clean worker stop. Keyboard state was programmatically exercised; no manual physical keyboard race or two-player race, display-rate measurement, audible audio or actual inter-title switch is claimed. Existing linker alignment warning only.
+
+Seven complete eight-chapter manual editions updated to 0.1.3, retaining matching technical examples. English-only source documentation; private translated manuals are included at packaging. Lotus I and III remain pending authorized reference versions and adapters. Main, previous app builds, Sparkle and MiSTer storage untouched.

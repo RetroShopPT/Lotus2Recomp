@@ -10,14 +10,14 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
 SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
-ARK_SESSION_PIN = "db3ee9de741af4ee4bc0d48bc9bf5383ff35a7ec"
+ARK_SESSION_PIN = "06b331cbbcc6be3c9149feec2c6f81f94a6dac14"
 
 
 def check_document(path, locale):
@@ -106,7 +106,7 @@ def main():
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "2",
+            "CFBundleVersion": "3",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
@@ -119,7 +119,7 @@ def main():
         run("swiftc", "-swift-version", "5", "-O", "-framework", "AppKit", "-framework", "Metal", "-framework", "AVFoundation",
             "-import-objc-header", ark / "runtime" / "ark_session.h",
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
-            COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionTests.swift",
+            COLLECTION / "CollectionWindow.swift", COLLECTION / "LivePreview.swift", COLLECTION / "CollectionTests.swift",
             SOURCES / "main.swift", ark / "runtime/apple/ARKOriginalMedia.swift", ark / "display-engine/DisplayD7.swift", session, "-o", executable)
         run("codesign", "--force", "--sign", "-", stage)
         run("codesign", "--verify", "--deep", "--strict", stage)

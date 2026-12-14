@@ -1,6 +1,6 @@
 # Collection host and embedded user manual
 
-Edition 0.1.2 — MG-03A development application.
+Edition 0.1.3 — MG-03B development application.
 
 ## Documentation policy
 
@@ -24,9 +24,10 @@ prebuilt Musashi at revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd:
 
 ```sh
 python3 trilogy/manual-reader/package.py \
-  --localizations /path/to/private/manuals/0.1.2 \
+  --localizations /path/to/private/manuals/0.1.3 \
+  --ark-source /path/to/AmigaRecompKit \
   --musashi /path/to/musashi \
-  --output 'build/Ultimate Lotus Trilogy - Development 0.1.2.app'
+  --output 'build/Ultimate Lotus Trilogy - Development 0.1.3.app'
 ```
 
 The private directory supplies pt-PT.md, es.md, fr.md, de.md, it.md and ja.md.
@@ -46,7 +47,11 @@ Choose a lawful supported ADF, then Start Reference Session. The supervisor
 validates exact size/hash, prepares a private read-only temporary copy
 before stopping the active guest and starts one worker. Advance 8 Fields
 or Run Boot Probe shows the last valid diagnostic raster and drained PCM
-counts; no live audio is played. Stop Session terminates the child. A
+counts. Run Live Preview schedules single PAL field requests, nominally
+50/s, with no accumulated requests after a stall. P1 uses arrows/Space,
+P2 WASD/F (physical key positions). Escape, Pause, focus loss and opening
+Help pause and neutralize keys. Resume only after the in-flight request
+finishes. No live audio is played. Stop Session terminates the child. A
 failed shutdown blocks replacement. Collection > Show Collection returns
 to the catalog.
 
@@ -69,7 +74,7 @@ automatic resource acquisition or arbitrary adapter loading.
 
 This is a local ad-hoc-signed development app, not a playable or
 notarized Trilogy release. Lotus I and III remain unavailable.
-Real-time Metal, audio playback, game input, actual inter-title switching,
+Real-time Metal, audio playback, physical controllers, actual inter-title switching,
 save states and Sparkle remain separate integration milestones. The
 existing Lotus II application and update feed stay untouched.
 
@@ -83,8 +88,10 @@ Native collection initial controls and image conversion were tested.
 Real subprocess fixtures qualified switching, preflight preservation,
 stale generations, malformed and truncated responses, timeouts and
 shutdown failure/recovery. The actual bundled Lotus II worker rejected
-synthetic invalid media. The authorized reference ADF was absent at this
-checkpoint, so no new game execution or real inter-title switch is claimed.
+synthetic invalid media. The exact authorized reference was recovered. Native qualification reran
+four actual PAL/NTSC sessions and exercised the live AppKit timer, pause,
+resume and clean stop through field 1400. Actual inter-title switching
+and manual physical play remain unqualified.
 No independent native-speaker review or manual visual audit of all
 languages was performed. See [validation](../VALIDATION.md) and
 [reference research](../collection/REFERENCE-RESEARCH.md).
@@ -96,3 +103,7 @@ The collection package now links the qualified Session Engine source. Supply `--
 ## INT-08 build supplement
 
 The collection also links the pinned shared Original media source and Display D7. See [native media qualification](../collection/ARK-INT08.md). The seven private manual editions remain 0.1.2; no installed app was replaced.
+
+The shared Session Engine pin and headless reproduction command are in
+[ARK-INT07.md](../collection/ARK-INT07.md). MG-03B extends that gate; use
+the 0.1.3 private manual directory.
