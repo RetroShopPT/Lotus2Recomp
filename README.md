@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+**[Monica HD Engine · local 0.36.1](qualification/monica-hd/README.md)** · Open Display Studio D16 with Shift-Command-D. Look for the small CRT mark on Display and CRT Studio. The [English manual](docs/manual/Manual-EN.md) covers the editor.
+
 **[Progressive 0.36 engine checkpoint](qualification/progressive-036/README.md)** · C14 guarded CPU batching and NC13 OCS primitives in the existing host calendar. No rollout.
 
 **[Progressive 0.35 development checkpoint](qualification/progressive-035/README.md)** · Display Studio D16 merged with 0.34. Six-language manual revision, future CPU/chipset preflight and staged qualification. No rollout.

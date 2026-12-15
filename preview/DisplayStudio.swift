@@ -2,6 +2,45 @@ import Cocoa
 import Metal
 import MetalFX
 
+// Public display name. Configuration keys and stable profile IDs are independent.
+enum MonicaHD {
+    static let name = "Monica HD Engine"
+    static let revision = "D16"
+    static let studio = "Display Studio"
+    static let caption = studio + "   /   " + revision
+    static let title = name + "  ·  " + studio + " " + revision
+    // A small CRT, a stepped phosphor M and an RGB foot. Drawing in points
+    // keeps the symbol sharp on both 1x and Retina backing stores.
+    static var logo:NSImage {
+        let image=NSImage(size:NSSize(width:24,height:24),flipped:true){ _ in
+            func box(_ x:CGFloat,_ y:CGFloat,_ w:CGFloat,_ h:CGFloat,_ r:CGFloat,_ rgb:Int){
+                StudioInk.rgb(rgb).setFill()
+                let rect=NSRect(x:x,y:y,width:w,height:h)
+                NSBezierPath(roundedRect:rect,xRadius:r,yRadius:r).fill()
+            }
+            box(0,1,24,19,4,0x101931)
+            box(1,2,22,17,3,0x61ebd6)
+            box(2,3,20,15,2,0x10233c)
+            box(3,4,18,13,2,0x091329)
+            let steps=[(5,6,3,10),(16,6,3,10),(8,7,2,4),(14,7,2,4),
+                       (10,9,1,4),(13,9,1,4),(11,11,2,3)]
+            for (x,y,w,h) in steps {
+                for row in y..<(y+h) {
+                    let shade=row<9 ? 0xf0fffb:(row<12 ? 0x64ffe1:(row<14 ? 0x35d7fb:0x858dff))
+                    box(CGFloat(x),CGFloat(row),CGFloat(w),1,0,shade)
+                }
+            }
+            box(5,20,14,4,2,0x101931)
+            box(6,21,4,2,1,0xff538e)
+            box(10,21,4,2,1,0x54f5ce)
+            box(14,21,4,2,1,0x839aff)
+            return true
+        }
+        image.isTemplate=false
+        return image
+    }
+}
+
 enum StudioInk {
     static func rgb(_ hex:Int) -> NSColor {
         NSColor(srgbRed:CGFloat(hex >> 16)/255, green:CGFloat((hex >> 8)&255)/255,
@@ -281,11 +320,10 @@ final class DisplayStudioView: NSView {
         let side=NSView();side.wantsLayer=true;side.layer?.backgroundColor=StudioInk.panel.cgColor
         side.layer?.cornerRadius=15;add(side,552,74,306,439)
         let mark=NSImageView()
-        mark.image=NSImage(systemSymbolName:"display",accessibilityDescription:"Display")
-        mark.symbolConfiguration=NSImage.SymbolConfiguration(pointSize:25,weight:.medium)
-        mark.contentTintColor=StudioInk.cyan;add(mark,22,17,34,32)
-        label("Display Studio",67,14,199,24,StudioInk.white,true)
-        label("D16",260,22,51,13,StudioInk.cyan,true)
+        mark.image=MonicaHD.logo;mark.imageScaling = .scaleProportionallyUpOrDown
+        mark.setAccessibilityElement(false);add(mark,22,14,36,36)
+        label(MonicaHD.name,67,7,277,23,StudioInk.white,true)
+        label(MonicaHD.caption,68,35,245,12,StudioInk.cyan,true)
         label("",351,14,506,12,StudioInk.white,true,hardware);hardware.alignment = .right
         label("",323,34,534,12,StudioInk.soft,false,display);display.alignment = .right
         label("SDR",22,77,66,12,StudioInk.cyan,true,rangeTitle)

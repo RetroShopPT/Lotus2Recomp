@@ -1,8 +1,8 @@
 # Ultimate Lotus 2 — User manual
 
-**Manual edition:** 0.36 | 15 December 2026
+**Manual edition:** 0.36.1 | 15 December 2026
 
-Private test package 0.36: Display D16, IE17.1, Paula HD Engine RC7 and Controller Dev 13. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.36.1: Monica HD Engine D16, IE17.1, Paula HD Engine RC7 and Controller Dev 13. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 The C14 CPU revision uses guarded micro-operation batches under the existing Timing T3/RC1 profiles. NC13 supplies the shared OCS Copper decoder, Blitter, CIA input and raster primitives. The original Lotus host calendar and Paula RC7 are retained; the NC13 slot DMA scheduler, AGA and SAGA are not active guest paths. Physical cycle accuracy remains unverified.
 
@@ -35,7 +35,7 @@ The qualification package has an ad hoc signature and is not notarised. Use only
 | Help > User Manual… | Built-in manual |
 | Command-Q | Quit |
 
-F5/F9 for save and restore are planned, not available in 0.36. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
+F5/F9 for save and restore are planned, not available in 0.36.1. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
 
 The new Demoscene pause overlay is shown over the frozen game image when Escape pauses the guest. PAUSING means the current worker request is still settling; wait for PAUSED before pressing Escape again. The overlay follows the shared UI language, consumes no input itself, and does not change guest timing. Audio is suspended, queued host PCM is flushed, and held controls are neutralized. Fresh Escape resumes only after the worker boundary. F1 and Studio retain their own input ownership.
 
@@ -69,9 +69,11 @@ Open Interface Studio > Play > Max Performance… to review the Mac renderer and
 
 Interface Studio > Play > Setup Wizard… also offers Max Performance alongside Optimal Performance (60 FPS presentation, sharp nearest pixels, no CRT mask/bloom/interpolation), Balanced (60 FPS, classic monitor, bilinear, subtle PVM grille), Authentic CRT (60 FPS, 4:3 classic monitor, Fine Slot mask, integer scaling, original motion) or Enhanced CRT (Auto presentation, bicubic, Fine Slot, half-resolution bloom and Smooth Motion). Balanced is the recommended starting profile. Review the description and press Apply Profile, or Cancel to leave settings untouched. All profiles enable bounded texture reuse and D10 protection; advanced launch-only effects require quitting and reopening. The wizard changes visual preferences only, preserving CPU, guest timing, volume, controllers and named profiles. These are deterministic starting points, not hardware benchmarks or promises of FPS.
 
-## 4. Picture and Display Engine D16
+## 4. Picture and Monica HD Engine D16
 
 ### Display Studio D16
+
+Choose View → Monica HD Engine… or press Shift-Command-D during play. The game pauses and Display Studio D16 opens. Drag the divider to compare your picture with the draft. Press Command-G for the six CRT profiles. Apply or cancel, then close Interface Studio to return to the game. If you had already paused, the game stays paused.
 
 Pause and choose Open Display Studio… on the Display or CRT Studio page (Shift-Command-D). Choose Sunset or Test card and drag the divider to compare your settings on the left with the draft on the right. Use 2× or 4× to inspect the pixels. Try any of the six looks, then adjust the scanlines, mask, pitch or filter. Revert restores your starting settings. Cancel closes without saving. Apply updates only the picture.
 
@@ -128,7 +130,7 @@ Direct EDR (no bloom) is a new D12 launch-only option, default off. It uses a di
 
 Changing CPU or video timing offers Restart Now or Later. Later saves your choice and leaves the race running on the current profile when you return to play. Restart Now starts a new game. Leave the checkpoint box selected to keep the previous race. If saving fails, the app stays open.
 
-NEO68K 68000 Timing T3 is the experimental default in 0.36. A first-time upgrade from before 0.30 selects T3 once. If you have already run 0.30, your CPU preference is kept. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
+NEO68K 68000 Timing T3 is the experimental default in 0.36.1. A first-time upgrade from before 0.30 selects T3 once. If you have already run 0.30, your CPU preference is kept. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
 
 Musashi 68010 and Musashi 68020 are experimental guest CPU options. They use the existing 24-bit board mapping, chipset and PAL/NTSC clocks. Instruction timing can change the pace of the game. Neither emulates an entire A1200. Use Timing T3 for the default 68000 experience. The launch flags are `--cpu-68010` and `--cpu-68020`.
 

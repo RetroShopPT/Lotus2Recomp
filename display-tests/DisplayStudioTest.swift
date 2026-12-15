@@ -245,6 +245,34 @@ import MetalFX
         precondition(v.draft.optics==nil && v.draft.mask==mask)
         v.testRevert();wait(v);precondition(v.draft == .clean)
         v.monitors.testChoose(StudioMonitor.arcade.rawValue);wait(v)
+        let icon=MonicaHD.logo
+        precondition(icon.size==NSSize(width:24,height:24) && !icon.isTemplate)
+        for scale in [1,2] {
+            let dimension=24*scale
+            let bitmap=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:dimension,pixelsHigh:dimension,
+                bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,
+                bytesPerRow:0,bitsPerPixel:0)!
+            bitmap.size=icon.size
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current=NSGraphicsContext(bitmapImageRep:bitmap)
+            icon.draw(in:NSRect(origin:.zero,size:icon.size))
+            NSGraphicsContext.restoreGraphicsState()
+            var brightest:CGFloat=0, filled=0
+            for y in 0..<dimension { for x in 0..<dimension {
+                if let c=bitmap.colorAt(x:x,y:y),c.alphaComponent>0.8 {
+                    filled+=1;brightest=max(brightest,c.greenComponent)
+                }
+            }}
+            precondition(brightest>0.9 && filled>340*scale*scale && filled<540*scale*scale)
+        }
+        print("PASS Monica HD Engine native logo at 1x and 2x")
+        let labels=v.subviews.compactMap{$0 as? NSTextField}
+        precondition(MonicaHD.name=="Monica HD Engine" && MonicaHD.revision=="D16")
+        for text in [MonicaHD.name,MonicaHD.caption] {
+            let fields=labels.filter{$0.stringValue==text}
+            precondition(fields.count==1 && fields[0].fittingSize.width<=fields[0].frame.width)
+        }
+        print("PASS Monica HD Engine identity, studio caption and title bounds")
         try snapshot(v,"Display-Studio-D16-Gallery")
         v.monitors.testChoose(StudioMonitor.longGlow.rawValue)
         v.monitors.testMotion();wait(v)

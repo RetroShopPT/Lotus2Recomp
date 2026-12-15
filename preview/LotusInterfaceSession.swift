@@ -81,7 +81,7 @@ struct LotusInterfaceSession {
         let audioDetail = "Original Paula PCM and master volume/mute. Shared Paula HD 0.9 is an optional qualification path, not enabled in this app."
         #endif
         let features: [InterfaceFeature: InterfaceFeatureStatus] = [
-            .display: .init(.available, detail: "Metal D12 renderer and host picture settings; advanced D7–D12 options apply at next launch."),
+            .display: .init(.available, detail: "Monica HD Engine · Display Studio D16. Open from View with ⇧⌘D. Advanced timing settings apply at next launch."),
             .audio: .init(.available, detail: audioDetail),
             .controllers: .init(.experimental, detail: "Existing USB HID/GameController mapping and opt-in OSD navigation. Dev 10 feedback review is available; analog driving and dynamic feedback are not wired to this guest."),
             .saveBackup: .init(backupAvailable ? .available : .unavailable, detail: backupAvailable ? "Settings backups and validated restore; no race progress. Use the private qualification folder." : "Settings backup actions are unavailable in this session."),

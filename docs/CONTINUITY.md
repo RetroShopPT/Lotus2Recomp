@@ -331,3 +331,7 @@ Native, portable and eight packaged accelerated race checks now pass, with PCM h
 See [engine checkpoint](../qualification/progressive-036/README.md). C14 guarded batching and NC13 OCS primitives are wired into the existing host. Boundary and PRIME remain single-step to preserve replay counters. Full slot DMA and AGA/SAGA remain separate. Sparkle untouched.
 
 All 60 independent checkpoint comparisons, eight packaged races and six native manuals passed. The source and disk-free app archive are verified on the private Drive. No update-feed changes.
+
+## 15 December 2026 · Monica HD Engine · 0.36.1
+
+The [local integration record](../qualification/monica-hd/README.md) starts at 0.36 `88708f955c7c521250a84395b23581446a829816` and pins [the INT-11 editor and logo](https://github.com/RetroShopPT/AmigaRecompKit/commit/3f321b1759a76ed3f4b41645665968ec1ceb4888). The new View command reuses Display Studio's guarded Apply path. The preferences mark passed all three themes. Six private offline manuals and local installation were verified. Preserve the existing feed and verify signed delivery independently before release.

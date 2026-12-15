@@ -355,14 +355,20 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let button=NSButton(title:"Open Display Studio…",target:self,action:#selector(openDisplayStudio))
         button.keyEquivalent="d";button.keyEquivalentModifierMask=[.command,.shift]
         button.toolTip="Compare scanlines and masks in Metal before applying. Shift-Command-D"
-        row("CRT preview",button)
+        row(MonicaHD.name,button,monicaLogo:true)
+    }
+    func openMonicaHDFromMenu() {
+        guard !closingStudio,let parent=window,parent.attachedSheet==nil,visualSheet==nil,
+              readVisual != nil,applyVisual != nil else{return}
+        openHostPage(1)
+        openDisplayStudio()
     }
     @objc private func openDisplayStudio() {
         guard !closingStudio,let parent=window,parent.attachedSheet==nil,visualSheet==nil,
               let read=readVisual,let apply=applyVisual,let original=read() else{return}
         let view=DisplayStudioView(profile:CRTProfile.capture(original))
         let sheet=NSWindow(contentRect:view.bounds,styleMask:[.titled],backing:.buffered,defer:false)
-        sheet.title="Display Studio";sheet.isReleasedWhenClosed=false
+        sheet.title=MonicaHD.title;sheet.isReleasedWhenClosed=false
         sheet.contentView=view;visualSheet=sheet
         invalidateVisualSheet={ [weak view] in view?.invalidate() }
         view.onApply={ [weak self,weak sheet] profile in
@@ -594,11 +600,22 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let t=NSTextField(wrappingLabelWithString:s);t.font=NSFont.systemFont(ofSize:12);t.textColor=studioTheme.muted
         t.maximumNumberOfLines=6;return t
     }
-    private func row(_ title:String,_ control:NSView) {
+    private func row(_ title:String,_ control:NSView,monicaLogo:Bool=false) {
         let label=NSTextField(labelWithString:title);label.font=NSFont.systemFont(ofSize:13,weight:.medium)
         label.textColor=studioTheme.ink
         control.setAccessibilityLabel(title)
         var views:[NSView]=[label,NSView(),control]
+        if monicaLogo {
+            let mark=NSImageView(image:MonicaHD.logo)
+            mark.identifier=NSUserInterfaceItemIdentifier("MonicaHD.Logo")
+            mark.imageScaling = .scaleProportionallyDown
+            mark.widthAnchor.constraint(equalToConstant:24).isActive=true
+            mark.heightAnchor.constraint(equalToConstant:24).isActive=true
+            mark.setAccessibilityElement(false)
+            mark.toolTip=MonicaHD.title
+            views.insert(mark,at:0)
+            control.setAccessibilityLabel(MonicaHD.name+" · Open Display Studio")
+        }
         if let slider=control as? NSSlider{
             let value=NSTextField(labelWithString:String(format:"%.0f%%",slider.doubleValue*100))
             value.font=NSFont.monospacedDigitSystemFont(ofSize:11,weight:.medium);value.textColor=studioTheme.muted
@@ -765,7 +782,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Realtime Protection (guest cadence)",toggle(display.d10RealtimeProtection,#selector(d10RealtimeProtectionChanged(_:))))
             row("Direct EDR (no bloom)",toggle(display.d12DirectEDR,#selector(d12DirectEDRChanged(_:))))
             note("These options apply next launch. EDR falls back to SDR; half-resolution Bloom is faster but not identical to full resolution. Scratch reuse is bounded and completion-pinned. Adaptive Bloom can temporarily reduce the selected Bloom quality without changing the saved setting. Realtime Protection coordinates host refresh, motion, spatial quality and Bloom when guest cadence falls; it does not change guest timing or saved quality. Direct EDR is experimental and uses one pass only when EDR is active without bloom. Pacing measures drawable presentation, not input latency. Reset Display Enhancements restores the original defaults.")
-            row("Display Engine",NSButton(title:"Reset Display Enhancements",target:self,action:#selector(resetDisplayEngine)))
+            row(MonicaHD.name,NSButton(title:"Reset Display Enhancements",target:self,action:#selector(resetDisplayEngine)))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
             note("ProMotion Enhanced requests the available screen refresh and preserves guest timing. Smooth Motion is optional. Raster changes are not game simulation ticks; interpolated draws are not native game FPS. Force changes the experimental chipset timing.")
         case 2:
@@ -1226,6 +1243,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         StudioLook.slot.applying(to:CRTProfile.capture(live)).apply(to:&scoped)
         precondition(scoped.selectedMask == .rgbSlot && scoped.displayOptions.d7EDR && scoped.displayOptions.d10RealtimeProtection)
         precondition(scoped.engine==live.engine && scoped.volume==live.volume && scoped.video==live.video && scoped.crtProfiles==live.crtProfiles)
+        let monicaItem=PreviewApp.monicaMenuItem(target:nil)
+        precondition(monicaItem.title=="Monica HD Engine…" && monicaItem.keyEquivalent=="d")
+        precondition(monicaItem.keyEquivalentModifierMask==[.command,.shift])
+        precondition(monicaItem.action.map{NSStringFromSelector($0)}=="showMonicaHD")
+        precondition(MonicaHD.title=="Monica HD Engine  ·  Display Studio D16")
+        print("PASS Monica HD Engine View menu, keyboard equivalent and editor title")
         print("PASS D15 Display Studio routes and appearance-only CRT profile")
         let monitor=StudioMonitor.television.applying(to:CRTProfile.capture(live))
         monitor.apply(to:&scoped)
@@ -1237,6 +1260,10 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         print("PASS D16 monitor optics preserved through host configuration without altering playback")
         tab(8)
         let labels=controls(panel.contents).compactMap{($0 as? NSTextField)?.stringValue}
+        for title in [MonicaHD.name,"Paula HD Engine","NeoChipset","NEO68K"] {
+            precondition(labels.contains(where:{$0.hasPrefix(title+"  /  ")}))
+        }
+        print("PASS Monica HD Engine and dashboard names with original page IDs")
         for feature in features {
             precondition(labels.contains(feature.feature.title+"  /  "+feature.status.access.rawValue))
         }
@@ -1257,6 +1284,23 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         for theme in InterfaceTheme.allCases{
             let control=panel.themeControl!;control.selectItem(at:InterfaceTheme.allCases.firstIndex(of:theme)!)
             panel.themeChanged(control);precondition(InterfaceTheme.load(testDefaults)==theme)
+            for pageID in [1,2] {
+                tab(pageID)
+                let icons=controls(panel.contents).compactMap{$0 as? NSImageView}.filter{$0.identifier?.rawValue=="MonicaHD.Logo"}
+                precondition(icons.count==1 && icons[0].image?.size==NSSize(width:24,height:24))
+                precondition(icons[0].frame.size==NSSize(width:24,height:24))
+                if let dir=ProcessInfo.processInfo.environment["LOTUS_MONICA_PROOF_DIR"] {
+                    let root=panel.rootView
+                    root.layoutSubtreeIfNeeded();root.displayIfNeeded()
+                    let rep=root.bitmapImageRepForCachingDisplay(in:root.bounds)!
+                    root.cacheDisplay(in:root.bounds,to:rep)
+                    let data=rep.representation(using:.png,properties:[:])!
+                    let leaf="Monica-HD-Preferences-\(theme.rawValue)-\(pageID).png"
+                    try! data.write(to:URL(fileURLWithPath:dir).appendingPathComponent(leaf),options:.atomic)
+                }
+            }
+            print("PASS Monica HD Engine 24 pt preference logo on Display and CRT Studio",theme.rawValue)
+            tab(8)
         }
         tab(9);precondition(panel.showcase != nil)
         panel.archiveSection=1;panel.render()

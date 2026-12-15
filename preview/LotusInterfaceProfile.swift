@@ -5,7 +5,7 @@ enum LotusInterfaceProfile {
     static let dashboardDestinations = ["cpu":0,"controller":4,"display":1,"audio":3,"chipset":1,"interface":5]
     static let pages: [InterfacePage] = [
         .init(5, "Play", "Race setup and quick access"),
-        .init(1, "Display", "Timing, presentation and picture"),
+        .init(1, "Display", "Monica HD Engine · Timing, presentation and picture"),
         .init(2, "CRT Studio", "Live phosphor and shadow mask gallery"),
         .init(3, "Audio", "Paula HD, output and recording"),
         .init(4, "Controllers", "Input backend and joystick mapping"),
@@ -33,11 +33,11 @@ enum LotusInterfaceProfile {
         let chipsetDetail = "Existing Copper, Blitter, CIA and DMA research path. OCS remains the effective guest renderer."
         #endif
         let modules: [InterfaceModule] = [
-            .init("cpu", "CPU Engine", hybridAvailable ? "68K → ARM64 hybrid with Musashi fallback. Turbo and 68010 research are not integrated in this candidate." : cpuRevision + "NEO68K 68000 Timing T3 is the default when linked. Classic RC1, Musashi 68000 and experimental Musashi 68010/68020 are available in the progressive build. Physical timing remains unverified.", hybridAvailable ? .experimental : .compatibility),
+            .init("cpu", "NEO68K", hybridAvailable ? "68K → ARM64 hybrid with Musashi fallback. Turbo and 68010 research are not integrated in this candidate." : cpuRevision + "NEO68K 68000 Timing T3 is the default when linked. Classic RC1, Musashi 68000 and experimental Musashi 68010/68020 are available in the progressive build. Physical timing remains unverified.", hybridAvailable ? .experimental : .compatibility),
             .init("controller", "Controller Engine", "GameController, USB HID, assign, AutoFire and explicit paused GamerPro diagnostics. Rumble requires physical validation.", .experimental),
-            .init("display", "Display Engine", "Metal, Display Studio D16, optional EDR, coordinated realtime protection, adaptive bloom and spatial quality, bounded scratch reuse and session boundaries, CRT profiles, 18 mask modes, optional texture pool/NEON comparison, ProMotion presentation and Smooth Motion. No claim of additional game simulation FPS.", .candidate),
-            .init("audio", "Audio Engine", audioDetail, .candidate),
-            .init("chipset", "Chipset Engine", chipsetDetail, .experimental),
+            .init("display", "Monica HD Engine", "Display Studio D16 on Metal. Six CRT monitors, 18 mask choices, scanlines, curvature, RGB convergence and phosphor persistence. Open from View with ⇧⌘D. Optional EDR and ProMotion presentation.", .candidate),
+            .init("audio", "Paula HD Engine", audioDetail, .candidate),
+            .init("chipset", "NeoChipset", chipsetDetail, .experimental),
             .init("interface", InterfaceEngine.name, "IE17 shares CPU selection, Setup Wizard and Max Performance with the optional Paula HD editor. Studio also hosts themes, Quick Settings, controller navigation and Game Archive.", .candidate)
         ]
         // Fixed source literals are covered by the portable profile test.

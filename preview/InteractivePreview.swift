@@ -58,10 +58,10 @@ private enum PreviewBuild {
     static let updatesAllowed=true
     static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.36 Hybrid — Qualification"
+    static let version="0.36.1 Hybrid — Qualification"
     static let hybridAvailable=true
     #else
-    static let version="0.36 — Test"
+    static let version="0.36.1 — Monica HD Engine"
     static let hybridAvailable=false
     #endif
 }
@@ -436,6 +436,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         full.keyEquivalentModifierMask=[.command,.control];full.target=self;view.addItem(full)
         let quick=NSMenuItem(title:"Quick Settings…",action:#selector(toggleQuickSettings),keyEquivalent:"o")
         quick.keyEquivalentModifierMask=[.command,.control];quick.target=self;view.addItem(quick)
+        view.addItem(Self.monicaMenuItem(target:self))
         let fps=NSMenuItem(title:"Show FPS Counter",action:#selector(toggleFPSCounter),keyEquivalent:"")
         fps.target=self;fps.state=configuration.fpsVisible ? .on:.off;view.addItem(fps);fpsMenu=fps
         #if PAULA_HD_RC2
@@ -1003,6 +1004,20 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         #else
         return nil
         #endif
+    }
+    static func monicaMenuItem(target:AnyObject?) -> NSMenuItem {
+        let item=NSMenuItem(title:MonicaHD.name+"…",action:#selector(showMonicaHD),keyEquivalent:"d")
+        item.target=target
+        item.keyEquivalentModifierMask=[.command,.shift]
+        item.toolTip="Pause and compare CRT profiles in Display Studio"
+        return item
+    }
+    @objc private func showMonicaHD(){
+        guard ready,!closing,manualViewer==nil,quickOverlay==nil,mappingPanel==nil,
+              window.attachedSheet==nil,configurationPanel?.window?.attachedSheet==nil else{return}
+        // Share the settings controller's pause, validation and resume path.
+        showConfiguration()
+        configurationPanel?.openMonicaHDFromMenu()
     }
     @objc private func showConfiguration(){
         guard ready,!closing,manualViewer==nil,quickOverlay==nil,window.attachedSheet==nil else{return}
