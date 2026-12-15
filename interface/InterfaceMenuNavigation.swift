@@ -133,29 +133,41 @@ public struct InterfaceMenuNavigator: Equatable {
         guard let id=focusedID, let index=snapshot.items.firstIndex(where:{$0.id==id && $0.enabled}) else { return .none }
         if command == .confirm { return request(for:id).map { .request($0) } ?? .none }
         let items=snapshot.items
+        guard let target=InterfaceGridFocus.move(from:index,enabled:items.map(\.enabled),columns:columns,command:command) else { return .none }
+        focusedID=items[target].id
+        return .moved(items[target].id)
+    }
+}
+
+/// Shared directional geometry; no dependency on a menu's ID type.
+enum InterfaceGridFocus {
+    static func move(from index: Int, enabled: [Bool], columns requested: Int,
+                     command: InterfaceMenuCommand, maximumColumns: Int = InterfaceMenuLayout.maxColumns) -> Int? {
+        guard enabled.indices.contains(index), enabled[index] else { return nil }
+        let columns=max(1,min(max(1,min(12,maximumColumns)),requested))
         let row=index/columns, column=index%columns
         var target: Int?
         switch command {
         case .next,.previous:
-            let candidates=items.indices.filter { items[$0].enabled }
+            let candidates=enabled.indices.filter { enabled[$0] }
             if let i=candidates.firstIndex(of:index), candidates.count>1 {
                 target=candidates[(i+(command == .next ? 1 : candidates.count-1))%candidates.count]
             }
         case .left,.right:
-            let first=row*columns, last=min(items.count,(row+1)*columns)
+            let first=row*columns, last=min(enabled.count,(row+1)*columns)
             if command == .left {
-                target=(first..<index).reversed().first { items[$0].enabled }
+                target=(first..<index).reversed().first { enabled[$0] }
             } else {
-                target=((index+1)..<last).first { items[$0].enabled }
+                target=((index+1)..<last).first { enabled[$0] }
             }
         case .up,.down:
-            let rowCount=(items.count+columns-1)/columns
+            let rowCount=(enabled.count+columns-1)/columns
             let step=command == .up ? -1 : 1
             var candidate=row+step
             while candidate>=0 && candidate<rowCount {
-                let first=candidate*columns, last=min(items.count,first+columns)
+                let first=candidate*columns, last=min(enabled.count,first+columns)
                 // Closest enabled column, leftmost for a tie; skip empty rows.
-                target=(first..<last).filter { items[$0].enabled }.min {
+                target=(first..<last).filter { enabled[$0] }.min {
                     let a=abs($0%columns-column), b=abs($1%columns-column)
                     return a==b ? $0<$1 : a<b
                 }
@@ -164,9 +176,8 @@ public struct InterfaceMenuNavigator: Equatable {
             }
         case .confirm,.back: break
         }
-        guard let target=target, target != index else { return .none }
-        focusedID=items[target].id
-        return .moved(items[target].id)
+        guard let target=target, target != index else { return nil }
+        return target
     }
 }
 

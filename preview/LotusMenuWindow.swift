@@ -27,6 +27,7 @@ import SwiftUI
         func title(_ p:InterfacePage)->String {
             let i=InterfaceLanguage.allCases.firstIndex(of:language) ?? 0
             switch p.id {
+            case 0:return InterfaceStudioText.cpu.text(language)
             case 1:return InterfaceText.display.text(language)
             case 2:return InterfaceText.shadowMasks.text(language)
             case 3:return InterfaceText.audio.text(language)
@@ -85,7 +86,7 @@ import SwiftUI
         config.volume=0.1
         stale.submit(old){calls+=1}
         precondition(calls==1 && stale.finish()==nil)
-        print("PASS: native IE12 Studio menu localized routes, one-shot completion, stale host rejection")
+        print("PASS: native IE17 Studio menu localized routes, one-shot completion, stale host rejection")
     }
 }
 

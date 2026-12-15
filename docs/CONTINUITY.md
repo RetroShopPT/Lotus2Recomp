@@ -170,3 +170,22 @@ six offline manuals and a Sparkle installation on a disposable 0.30 app passed.
 D10 reduced the 120 Hz target to 60 Hz twice. The hidden-window 60 Hz control
 failed once and passed on repeat. Foreground testing, extended driving,
 listening and two-player verification remain open. No new game data is shipped.
+
+## 2026-12-15 · Interface Engine IE17 · Progressive development branch
+
+The branch `experimental/interface-engine-ie17` is based on 0.31
+(`78316b4`). It consumes [AmigaRecompKit IE17](https://github.com/RetroShopPT/AmigaRecompKit/commit/b78df3035f324c0bd3efddf5ecb3059da58d2653)
+from `integration/interface-engine-ie17`. All 23 shared files match the
+recorded commit. Keep the existing RC6 and Timing T3 runtime pins.
+
+The Audio page shares the live Paula HD model. Play and Engine Dashboard
+open the same display wizard. The CPU picker retains the 68000 Timing T3
+default and keeps the optional Musashi 68010 and 68020 restart-only.
+The Dashboard displays the shared version. The installed app, update feed,
+release branches and original private data were left alone.
+
+[IE17 validation](INTERFACE-IE17.md) covers the host and portable suites,
+eight accelerated races with the 0.31 PCM hashes, muted pause and resume,
+capture, device readback and HRTF HQ. Repeat foreground cadence and listening
+checks with a physical output change, full-screen input and a longer race
+before considering a separate release.

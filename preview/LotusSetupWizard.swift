@@ -1,80 +1,64 @@
 import Cocoa
 
-// Use the game's actual display and renderer, even if the Studio is on a
-// different monitor. Auto follows display changes after applying the profile.
-struct LotusSetupHost {
-    let metalDevice:String
-    let maximumFPS:Int
-    let neon:Bool
-    var cap:Int { maximumFPS > 0 ? maximumFPS : 60 }
-    static let fallback=Self(metalDevice:"Metal",maximumFPS:60,neon:false)
-    var summary:String {
+// This adapter is the only place that converts an IE17 picture proposal
+// into the renderer's native options. A fresh baseline drops stale HDR/bloom.
+extension InterfaceDisplayPlan {
+    func applying(to current: AmigaGameConfiguration) -> AmigaGameConfiguration {
+        var v = current
+        var o = DisplayEngineOptions.standard
+        o.exactTextureReuse = exactTextureReuse
+        o.texturePool = texturePool
+        o.d8ReuseScratch = true
+        o.d10RealtimeProtection = realtimeProtection
+        v.aspect43 = true
+        v.presentationFPS = automaticRefresh ? 0 : 60
+        v.promotionEnhanced = automaticRefresh
+        v.softPicture = false
+        v.smoothMotion = smoothMotion
+        v.maskPitch = 0
+        v.maskCompensation = true
+        v.displayMode = (mask == .off ? CRTMode.pixel : CRTMode.monitor).rawValue
+        v.intensity = intensity
+        v.maskStrength = maskStrength
+        switch mask {
+        case .off: v.shadowMask = CRTMask.off.rawValue
+        case .fine: v.shadowMask = CRTMask.fine.rawValue
+        case .fineSlot: v.shadowMask = CRTMask.fineSlot.rawValue
+        }
+        switch filter {
+        case .nearest: o.scaleFilter = .nearest
+        case .bilinear: o.scaleFilter = .bilinear
+        case .bicubic: o.scaleFilter = .bicubic
+        }
+        o.phosphorGlow = glow
+        o.integerScaling = integerScaling
+        o.neonCompare = neonCompare
+        o.adaptiveQueue = adaptiveQueue
+        o.d7Bloom = bloom
+        if preset == .enhancedCRT {
+            o.adaptiveQuality = true
+            o.optimizedSampling = true
+            o.d8HalfBloom = true
+            o.d7Motion = true
+        }
+        v.displayEngine = o
+        v.normalize()
+        return v
+    }
+}
+
+extension InterfaceSetupHost {
+    var summary: String {
         "\(metalDevice)  •  \(cap) Hz  •  " + (neon ? "ARM64 NEON" : "Standard comparison")
     }
 }
 
-// Visual presets never set a CPU, guest clock, controller or audio preference.
-enum LotusSetupPreset: Int, CaseIterable {
-    case performance, balanced, authenticCRT, enhancedCRT, maxPerformance
-    var title:String {
-        switch self{
-        case .performance:return "Optimal Performance"
-        case .maxPerformance:return "Max Performance"
-        case .balanced:return "Balanced (Recommended)"
-        case .authenticCRT:return "Authentic CRT"
-        case .enhancedCRT:return "Enhanced CRT"
-        }
+extension InterfaceSetupPreset {
+    func applying(to current: AmigaGameConfiguration, host: InterfaceSetupHost = .fallback,
+                  interpolate: Bool = false) -> AmigaGameConfiguration {
+        plan(host: host, interpolate: interpolate).applying(to: current)
     }
-    var detail:String {
-        switch self{
-        case .maxPerformance:return "Auto refresh • Pixel Perfect • Metal texture reuse • Adaptive queue • Realtime Protection. No CRT mask or bloom."
-        case .performance:return "60 FPS presentation • Pixel Perfect • Nearest • No mask, bloom or interpolation. Low rendering overhead."
-        case .balanced:return "60 FPS presentation • Classic monitor • Bilinear • Subtle PVM grille. Moderate rendering overhead."
-        case .authenticCRT:return "60 FPS presentation • 4:3 classic monitor • Fine Slot mask • Original motion. Restrained phosphor styling."
-        case .enhancedCRT:return "Auto presentation • 4:3 classic monitor • Bicubic • Fine Slot mask • Optional half-resolution bloom and Smooth Motion on restart."
-        }
-    }
-    func applying(to current:AmigaGameConfiguration,host:LotusSetupHost = .fallback,interpolate:Bool=false)->AmigaGameConfiguration{
-        var v=current
-        // Explicit visual baseline prevents old HDR/bloom/quality settings
-        // from leaking into the performance preset.
-        var o=DisplayEngineOptions.standard
-        o.exactTextureReuse=true;o.texturePool=true
-        o.d8ReuseScratch=true;o.d10RealtimeProtection=true
-        v.aspect43=true;v.presentationFPS=60
-        v.promotionEnhanced=false;v.softPicture=false;v.smoothMotion=false
-        v.maskPitch=0;v.maskCompensation=true
-        switch self{
-        case .performance,.maxPerformance:
-            v.displayMode=CRTMode.pixel.rawValue;v.intensity=0
-            v.shadowMask=CRTMask.off.rawValue;v.maskStrength=0
-            o.scaleFilter = .nearest
-            if self == .maxPerformance {
-                v.presentationFPS=0
-                v.promotionEnhanced=true
-                v.smoothMotion=interpolate && host.cap > 60
-                o.neonCompare=host.neon
-                o.adaptiveQueue=true
-            }
-        case .balanced:
-            v.displayMode=CRTMode.monitor.rawValue;v.intensity=0.45
-            v.shadowMask=CRTMask.fine.rawValue;v.maskStrength=0.25
-            o.scaleFilter = .bilinear
-        case .authenticCRT:
-            v.displayMode=CRTMode.monitor.rawValue;v.intensity=0.7
-            v.shadowMask=CRTMask.fineSlot.rawValue;v.maskStrength=0.45
-            o.scaleFilter = .bilinear;o.phosphorGlow=0.10
-            o.integerScaling=true
-        case .enhancedCRT:
-            v.displayMode=CRTMode.monitor.rawValue;v.intensity=0.7
-            v.shadowMask=CRTMask.fineSlot.rawValue;v.maskStrength=0.4
-            o.scaleFilter = .bicubic;o.phosphorGlow=0.15
-            o.adaptiveQuality=true;o.optimizedSampling=true
-            o.d7Bloom=0.18;o.d8HalfBloom=true;o.d7Motion=true
-            v.presentationFPS=0;v.promotionEnhanced=true;v.smoothMotion=true
-        }
-        v.displayEngine=o;v.normalize();return v
-    }
+
     static func selfTest(){
         var original=AmigaGameConfiguration()
         original.engine = .musashi;original.selectVideo(.ntsc)
@@ -100,7 +84,7 @@ enum LotusSetupPreset: Int, CaseIterable {
         precondition(enhanced.displayOptions.d8HalfBloom && enhanced.motionEnabled && enhanced.fpsLimit==0)
         for hz in [0,50,60,90,120,144,165,240] {
             for neon in [false,true] {
-                let host=LotusSetupHost(metalDevice:"Test",maximumFPS:hz,neon:neon)
+                let host=InterfaceSetupHost(metalDevice:"Test",maximumFPS:hz,neon:neon)
                 for motion in [false,true] {
                     let r=maxPerformance.applying(to:original,host:host,interpolate:motion)
                     precondition(r.presentationFPS==0 && r.promotionEnabled && r.preferredFPS(screenMaximum:hz)==host.cap)
@@ -115,71 +99,5 @@ enum LotusSetupPreset: Int, CaseIterable {
             }
         }
         print("PASS: five Setup Wizard profiles, 32 Max Performance cases, CPU, timing, audio and input preservation")
-    }
-}
-
-// Native single-sheet wizard: select a goal, review actual proposed values,
-// apply or cancel. The existing Studio owns pause and the settings lifecycle.
-final class LotusSetupWizardView:NSView {
-    private let picker=NSPopUpButton(frame:.zero,pullsDown:false)
-    private let summary=NSTextField(wrappingLabelWithString:"")
-    private let hardware=NSTextField(labelWithString:"")
-    private let motion=NSButton(checkboxWithTitle:"Smooth Motion on high-refresh displays",target:nil,action:nil)
-    private var host=LotusSetupHost.fallback
-    func configure(_ host:LotusSetupHost, selected:LotusSetupPreset){
-        self.host=host
-        hardware.stringValue=host.summary
-        picker.selectItem(at:selected.rawValue)
-        motion.state = .off
-        refresh()
-    }
-    func proposal(for value:AmigaGameConfiguration)->AmigaGameConfiguration{
-        selection.applying(to:value,host:host,interpolate:motion.state == .on)
-    }
-    var selection:LotusSetupPreset{LotusSetupPreset(rawValue:picker.indexOfSelectedItem) ?? .balanced}
-    override init(frame:NSRect){
-        super.init(frame:frame)
-        picker.addItems(withTitles:LotusSetupPreset.allCases.map(\.title))
-        picker.selectItem(at:LotusSetupPreset.balanced.rawValue)
-        picker.target=self;picker.action=#selector(refresh)
-        picker.setAccessibilityLabel("Setup profile")
-        summary.maximumNumberOfLines=0;summary.font=NSFont.systemFont(ofSize:13)
-        let label=NSTextField(labelWithString:"CHOOSE YOUR VISUAL PROFILE")
-        label.font=NSFont.monospacedSystemFont(ofSize:13,weight:.semibold)
-        hardware.textColor = .systemTeal
-        hardware.font=NSFont.monospacedSystemFont(ofSize:12,weight:.semibold)
-        hardware.lineBreakMode = .byTruncatingMiddle
-        let advice=NSTextField(wrappingLabelWithString:"CPU, game timing, audio, controllers and saved profiles stay unchanged. Restart to finish applying advanced output settings. Refresh targets are display requests.")
-        advice.font=NSFont.systemFont(ofSize:12);advice.textColor = .secondaryLabelColor
-        advice.maximumNumberOfLines=0
-        let stack=NSStackView(views:[label,picker,hardware,summary,motion,advice])
-        stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=12
-        stack.translatesAutoresizingMaskIntoConstraints=false;addSubview(stack)
-        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo:leadingAnchor),stack.trailingAnchor.constraint(equalTo:trailingAnchor),stack.topAnchor.constraint(equalTo:topAnchor),stack.bottomAnchor.constraint(lessThanOrEqualTo:bottomAnchor),
-            hardware.widthAnchor.constraint(equalTo:stack.widthAnchor),picker.widthAnchor.constraint(equalTo:stack.widthAnchor),summary.widthAnchor.constraint(equalTo:stack.widthAnchor),advice.widthAnchor.constraint(equalTo:stack.widthAnchor)])
-        refresh()
-    }
-    required init?(coder:NSCoder){fatalError("init(coder:) is not supported")}
-    @objc private func refresh(){
-        let maxMode=selection == .maxPerformance
-        summary.stringValue=selection.detail
-        hardware.isHidden = !maxMode
-        motion.isHidden = !maxMode || host.cap<=60
-        motion.toolTip="Add interpolated frames at the cost of extra GPU work. Leave off for minimum processing."
-    }
-    static func selfTest(){
-        let view=LotusSetupWizardView(frame:NSRect(x:0,y:0,width:440,height:225))
-        precondition(view.selection == .balanced)
-        for preset in LotusSetupPreset.allCases{
-            view.picker.selectItem(at:preset.rawValue);view.refresh()
-            precondition(view.selection==preset && view.summary.stringValue==preset.detail)
-        }
-        view.configure(.init(metalDevice:"M1 Pro",maximumFPS:120,neon:true),selected:.maxPerformance)
-        precondition(view.selection == .maxPerformance && !view.motion.isHidden && view.hardware.stringValue.contains("120 Hz"))
-        view.motion.state = .on
-        precondition(view.proposal(for:AmigaGameConfiguration()).motionEnabled)
-        view.configure(.fallback,selected:.maxPerformance)
-        precondition(view.motion.isHidden && !view.proposal(for:AmigaGameConfiguration()).motionEnabled)
-        print("PASS: native Setup Wizard picker, direct Max entry, screen review and motion opt-in")
     }
 }

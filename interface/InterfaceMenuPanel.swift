@@ -10,16 +10,21 @@ public struct InterfaceMenuPanel: View {
     private let title: String
     private let language: InterfaceLanguage
     private let theme: InterfaceTheme
+    private let presentation: InterfacePresentation
+    private let preview: ((InterfaceMenuItem) -> Image?)?
     private let submit: (InterfaceMenuRequest) -> Void
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.sizeCategory) private var sizeCategory
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(navigator: Binding<InterfaceMenuNavigator>, title: String? = nil,
                 language: InterfaceLanguage = .english, theme: InterfaceTheme = .demoscene,
+                presentation: InterfacePresentation = .init(),
+                preview: ((InterfaceMenuItem) -> Image?)? = nil,
                 submit: @escaping (InterfaceMenuRequest) -> Void) {
-        _navigator=navigator; self.language=language
+        _navigator=navigator; self.language=language; self.preview=preview
         self.title=title ?? InterfaceText.menu.text(language)
-        self.theme=theme; self.submit=submit
+        self.theme=theme; self.presentation=presentation; self.submit=submit
     }
     private var accent: Color {
         let rgb=theme.palette.accent
@@ -28,19 +33,17 @@ public struct InterfaceMenuPanel: View {
     }
     public var body: some View {
         GeometryReader { geometry in
-            let columns=InterfaceMenuLayout.columns(contentWidth:Double(geometry.size.width-24),largeText:sizeCategory.isAccessibilityCategory)
+            let columns=presentation.columns(contentWidth:Double(geometry.size.width)-2*presentation.padding-4,largeText:sizeCategory.isAccessibilityCategory)
             let snapshot=navigator.snapshot
-            VStack(alignment:.leading,spacing:12) {
-                Text(title).font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
-                Capsule().fill(LinearGradient(colors:theme == .demoscene ? [accent,.purple,.pink,accent] : [accent,accent],startPoint:.leading,endPoint:.trailing))
-                    .frame(height:3).accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:presentation.spacing) {
+                InterfacePresentationHeader(title:title,language:language,presentation:presentation,theme:theme,accent:accent)
                 if snapshot.items.isEmpty {
                     Text(InterfaceText.emptyMenu.text(language)).foregroundStyle(.secondary)
                         .frame(maxWidth:.infinity,maxHeight:.infinity)
                 } else {
                     ScrollViewReader { reader in
                         ScrollView {
-                            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:12,alignment:.topLeading),count:navigator.columns),spacing:12) {
+                            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:presentation.spacing,alignment:.topLeading),count:navigator.columns),spacing:presentation.spacing) {
                                 ForEach(snapshot.items) { item in
                                     tile(item,snapshot:snapshot).id(item.id)
                                 }
@@ -62,7 +65,8 @@ public struct InterfaceMenuPanel: View {
                         if case .request(let request)=navigator.handle(.back) { submit(request) }
                     }
                 }
-            }.padding(12)
+                if presentation.mode == .bigPicture { InterfaceNavigationLegend(language:language) }
+            }.padding(presentation.padding)
              .task(id:columns) {
                  if !Task.isCancelled { navigator.resize(columns:columns) }
              }
@@ -76,8 +80,14 @@ public struct InterfaceMenuPanel: View {
             submit(request)
         } label: {
             VStack(alignment:.leading,spacing:7) {
+                if let image = preview?(item) {
+                    image.resizable().interpolation(.none).scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: presentation.previewHeight)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .accessibilityHidden(true)
+                }
                 HStack(alignment:.firstTextBaseline) {
-                    Text(item.title).font(.headline)
+                    Text(item.title).font(presentation.mode == .bigPicture ? .title3.weight(.bold) : .headline)
                     Spacer(minLength:4)
                     Image(systemName:!item.enabled ? "lock" : selected ? "checkmark.circle.fill" : "chevron.right")
                         .foregroundStyle(selected ? accent : Color.secondary)
@@ -87,12 +97,13 @@ public struct InterfaceMenuPanel: View {
                     Text(item.detail).font(.subheadline).foregroundStyle(.secondary)
                         .fixedSize(horizontal:false,vertical:true)
                 }
-            }.padding(12).frame(maxWidth:.infinity,minHeight:84,alignment:.leading)
+            }.padding(presentation.padding).frame(maxWidth:.infinity,minHeight:presentation.minimumTileHeight,alignment:.leading)
              .background(.regularMaterial,in:RoundedRectangle(cornerRadius:10))
-             .overlay(RoundedRectangle(cornerRadius:10).stroke(selected ? accent : Color.secondary.opacity(0.25),lineWidth:selected ? 2 : 1))
+             .overlay(RoundedRectangle(cornerRadius:10).stroke(selected ? accent : Color.secondary.opacity(0.25),lineWidth:selected ? presentation.focusWidth : 1))
              .contentShape(RoundedRectangle(cornerRadius:10))
         }.buttonStyle(.plain).disabled(!item.enabled)
          .accessibilityAddTraits(selected ? .isSelected : [])
+         .animation(presentation.allowsMotion(reduceMotion:reduceMotion) ? .easeOut(duration:presentation.motionDuration) : nil,value:selected)
     }
 }
 #endif

@@ -9,6 +9,7 @@ private final class InterfaceQuickDocument: NSView {
 final class InterfaceQuickOverlay: NSView {
     private var draftMenu: InterfaceQuickMenu
     private let palette: InterfacePalette
+    private let theme: InterfaceTheme
     private let finishAction: (InterfaceQuickMenu?) -> Void
     private let sampler: (() -> (id: String, mask: UInt8)?)?
     private var finished=false
@@ -24,7 +25,7 @@ final class InterfaceQuickOverlay: NSView {
     }
     init(menu:InterfaceQuickMenu,theme:InterfaceTheme,sampler:(()->(id:String,mask:UInt8)?)?=nil,
          finished:@escaping(InterfaceQuickMenu?)->Void) {
-        self.draftMenu=menu;palette=theme.palette;self.sampler=sampler;finishAction=finished
+        self.draftMenu=menu;self.theme=theme;palette=theme.palette;self.sampler=sampler;finishAction=finished
         super.init(frame:.zero)
         wantsLayer=true;layer?.backgroundColor=NSColor.black.withAlphaComponent(0.76).cgColor
         card.wantsLayer=true;card.layer?.cornerRadius=12;card.layer?.backgroundColor=color(palette.background).cgColor
@@ -47,7 +48,7 @@ final class InterfaceQuickOverlay: NSView {
     private func makeContents(){
         let title=label("QUICK SETTINGS",size:22,weight:.heavy,mono:true);title.textColor=color(palette.accent)
         let subtitle=label("INTERFACE ENGINE \(InterfaceEngine.version)  /  GAME PAUSED",size:10,weight:.semibold,mono:true);subtitle.textColor=color(palette.muted)
-        let rule=NSView();rule.wantsLayer=true;rule.layer?.backgroundColor=color(palette.accent).cgColor
+        let rule=InterfaceCopperRule();rule.theme=theme
         rule.heightAnchor.constraint(equalToConstant:2).isActive=true
         let help=label("↑↓ select   ←→ adjust   A / Return select   B / Esc cancel",size:11,mono:true);help.textColor=color(palette.muted)
         list.orientation = .vertical;list.alignment = .leading;list.spacing=4

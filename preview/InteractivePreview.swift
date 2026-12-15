@@ -99,6 +99,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var configuration:AmigaGameConfiguration
     private var configurationPanel:AmigaConfigurationWindow?
     private var studioVisualScope:UUID?
+    private var studioAudioEditor:UUID?
     private var manualViewer:LotusManualWindow?
     private var quickOverlay:InterfaceQuickOverlay?
     private let pauseOverlay=InterfacePauseOverlay(frame:.zero)
@@ -815,11 +816,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         return interfaceHost.actionTicket(for:action)
     }
     private func openStudioFeature(_ action:LotusStudioAction,ticket:InterfaceActionTicket){
-        guard ready,!closing,paused,!gameOnly,configurationPanel != nil,mappingPanel==nil,
+        guard ready,!closing,paused,let panel=configurationPanel,panel.window?.attachedSheet==nil,mappingPanel==nil,
               quickOverlay==nil,manualViewer==nil,window.attachedSheet==nil,
               synchronizeInterfaceSupport(),interfaceHost.canOpen(action,ticket:ticket) else{return}
         // A page route stays within Studio: no pause ownership transfer or modal tool.
-        if let pageID=action.pageID{configurationPanel?.openHostPage(pageID);return}
+        if let pageID=action.pageID{panel.openHostPage(pageID);return}
+        if action == .setupWizard {panel.openSetupWizard();return}
+        if action == .maxPerformance {panel.openMaxPerformance();return}
+        guard !gameOnly else{return}
         // Closing Studio must not resume gameplay while transitioning to another modal tool.
         resumeAfterConfiguration=false
         configurationPanel?.close()
@@ -829,19 +833,26 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         case .restoreBackup:restoreSettingsBackup()
         case .backupFolder:showBackupFolder()
         case .userManual:openUserManual()
-        case .displaySettings,.audioSettings,.controllerSettings:break // handled above
+        case .displaySettings,.audioSettings,.controllerSettings,.cpuSettings,.setupWizard,.maxPerformance:break // handled above
         }
     }
-    private func makePaulaEditor(scope:UUID)->NSView? {
+    @MainActor private func makePaulaEditor(scope:UUID)->NSView? {
         #if PAULA_HD_RC2
         guard studioVisualScope==scope,!smoke,!audioSmoke else{return nil}
         refreshAudioMenu();refreshPaulaOutputs();syncStudioCapture()
-        return LotusPaulaControls.host(model:studioModel){[weak self] action in
-            guard let self=self,self.studioVisualScope==scope,self.ready,self.paused,!self.closing,
+        let editor=UUID()
+        studioAudioEditor=editor
+        let supported=Set(InterfacePaulaAction.allCases)
+        return InterfacePaulaControls.host(model:studioModel,supported:supported,
+            language:LotusInterfacePreferences.language(defaults)){[weak self] action in
+            guard let self=self,self.studioVisualScope==scope,self.studioAudioEditor==editor,self.ready,self.paused,!self.closing,
                   let panel=self.configurationPanel,panel.audioPageActive,panel.window?.attachedSheet==nil,
                   self.window.attachedSheet==nil,self.mappingPanel==nil,self.manualViewer==nil,self.quickOverlay==nil else{return}
             guard !self.busy else{self.studioModel.status="Finishing the current frame. Try again when paused.";return}
             guard !self.studioExportInFlight else{self.studioModel.status="Finishing export…";return}
+            let state=InterfacePaulaControls.state(model:self.studioModel,supported:supported,
+                paused:self.paused,exporting:self.studioExportInFlight)
+            guard action.allowed(in:state) else{return}
             switch action {
             case .original,.spatial:
                 self.changePaulaProfile(spatial:action == .spatial,fromAudioPage:true)
@@ -915,13 +926,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             makeAudioControls:{[weak self] in self?.makePaulaEditor(scope:scope)},
             setupHost:{[weak self] in
                 guard let self=self else{return .fallback}
-                return LotusSetupHost(metalDevice:self.presenter.device.name,
+                return InterfaceSetupHost(metalDevice:self.presenter.device.name,
                     maximumFPS:self.window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60,
                     neon:DisplayTextureHistory.neonAvailable)
             },
             closed:{[weak self] in
                 guard let self=self else{return}
-                self.studioVisualScope=nil;self.mappingPanel?.close();self.configurationPanel=nil;self.studioReturnGate.begin()
+                self.studioVisualScope=nil;self.studioAudioEditor=nil;self.mappingPanel?.close();self.configurationPanel=nil;self.studioReturnGate.begin()
                 if !self.closing && self.resumeAfterConfiguration && self.paused {self.togglePause()}
                 if !self.closing {self.window.makeKeyAndOrderFront(nil);self.window.makeFirstResponder(self.game)}
             })
@@ -1644,8 +1655,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let automated=smoke||audioSmoke
             var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.loadForProgressiveLaunch(defaults,neoAvailable:lotus_preview_neo68k_available() != 0)
             if automated && args.contains("--max-performance") {
-                let host=LotusSetupHost(metalDevice:presenter.device.name,maximumFPS:NSScreen.main?.maximumFramesPerSecond ?? 60,neon:DisplayTextureHistory.neonAvailable)
-                config=LotusSetupPreset.maxPerformance.applying(to:config,host:host)
+                let host=InterfaceSetupHost(metalDevice:presenter.device.name,maximumFPS:NSScreen.main?.maximumFramesPerSecond ?? 60,neon:DisplayTextureHistory.neonAvailable)
+                config=InterfaceSetupPreset.maxPerformance.applying(to:config,host:host)
                 print("MAX_PERFORMANCE \(host.summary) adaptiveQueue=\(config.displayOptions.adaptiveQueue) protection=\(config.displayOptions.d10RealtimeProtection)")
             }
             let timingFlags=["--pal","--ntsc-force","--ntsc-enhanced"].filter{args.contains($0)}

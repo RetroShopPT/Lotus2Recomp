@@ -1,3 +1,15 @@
+# Interface Engine IE17 — shared Studio controls (0.17.0 candidate)
+
+[Integration and validation](../docs/INTERFACE-IE17.md) · [Source checksums](IE17.sha256) · [AmigaRecompKit b78df30](https://github.com/RetroShopPT/AmigaRecompKit/commit/b78df3035f324c0bd3efddf5ecb3059da58d2653)
+
+The Studio and Dashboard share the RC6 audio controls, a five-profile
+setup wizard, a direct Max Performance review and a CPU picker. The host
+keeps the existing page IDs, shortcuts and CPU preferences. Use
+`make interface-ie17-check` to validate the 23 shared files. The earlier
+integration notes below describe their respective historical branches.
+
+---
+
 # Interface Engine IE08 — INT-04 source consolidation (0.8.0)
 
 The native dashboard and F1 overlay use the exact-action scoped IE08 host

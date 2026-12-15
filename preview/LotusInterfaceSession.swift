@@ -1,14 +1,29 @@
 import Foundation
 
-/// Main-thread adapter between the native Lotus host and the shared IE08 coordinator.
+/// Main-thread adapter between the native Lotus host and the shared IE17 coordinator.
 /// The actual preview remains responsible for pausing, applying settings and input safety.
 enum LotusStudioAction: String, CaseIterable {
     case displaySettings, audioSettings, controllerSettings
     case createBackup, restoreBackup, backupFolder, userManual
 
+    case cpuSettings, setupWizard, maxPerformance
+
+    var studioRoute: InterfaceStudioRoute? {
+        switch self {
+        case .cpuSettings: return .cpuEngine
+        case .maxPerformance: return .maxPerformance
+        case .setupWizard: return .setupWizard
+        #if PAULA_HD_RC2
+        case .audioSettings: return .paulaHD
+        #endif
+        default: return nil
+        }
+    }
+
     var feature: InterfaceFeature {
         switch self {
-        case .displaySettings: return .display
+        case .displaySettings, .maxPerformance, .setupWizard: return .display
+        case .cpuSettings: return .performance
         case .audioSettings: return .audio
         case .controllerSettings: return .controllers
         case .createBackup, .restoreBackup, .backupFolder: return .saveBackup
@@ -19,6 +34,7 @@ enum LotusStudioAction: String, CaseIterable {
     /// The existing Studio page IDs are stable; modal actions have no page.
     var pageID: Int? {
         switch self {
+        case .cpuSettings: return 0
         case .displaySettings: return 1
         case .audioSettings: return 3
         case .controllerSettings: return 4
@@ -26,10 +42,13 @@ enum LotusStudioAction: String, CaseIterable {
         }
     }
 
-    var title: String {
+    func title(in language: InterfaceLanguage) -> String {
         switch self {
+        case .cpuSettings: return InterfaceStudioText.cpu.text(language)
+        case .setupWizard: return InterfaceStudioText.setup.text(language) + "…"
+        case .maxPerformance: return InterfaceStudioText.maximum.text(language) + "…"
         case .displaySettings: return "Open Display Settings"
-        case .audioSettings: return "Open Audio Settings"
+        case .audioSettings: return studioRoute == .paulaHD ? "Paula HD" : InterfaceText.audio.text(language)
         case .controllerSettings: return "Open Controller Settings"
         case .createBackup: return "Create Settings Backup"
         case .restoreBackup: return "Restore Settings Backup…"
@@ -70,7 +89,7 @@ struct LotusInterfaceSession {
             .trainers: .init(.unavailable, detail: "No qualified game-specific trainer patches."),
             .gameLibrary: .init(.unavailable, detail: "Single-title host; Trilogy is a separate candidate."),
             .help: .init(manualAvailable ? .available : .unavailable, detail: manualAvailable ? "Validated offline manual catalogue; select an included language." : "No valid offline manual catalogue in this build."),
-            .performance: .init(.readOnly, detail: "Entry snapshot from host counters, not a physical latency measurement.")
+            .performance: .init(.available, detail: "CPU selection takes effect at next launch. Metrics are read-only snapshots from Studio entry.")
         ]
         let rows = settings.menu.initialRows.map { row in
             InterfaceHostSetting(row.id == "volume" || row.id == "mute" ? .audio : .display, row)
@@ -104,9 +123,16 @@ struct LotusInterfaceSession {
         return synchronize(LotusQuickSettings(configuration: configuration, activeVideo: video, pictureNames: pictureNames))
     }
 
-    func actionTicket(for action: LotusStudioAction) -> InterfaceActionTicket? { host.actionTicket(for: action.feature, actionID: action.rawValue) }
+    private static let offered = Set(LotusStudioAction.allCases.compactMap { $0.studioRoute })
+
+    func actionTicket(for action: LotusStudioAction) -> InterfaceActionTicket? {
+        if let route = action.studioRoute { return route.ticket(in: host, offered: Self.offered) }
+        return host.actionTicket(for: action.feature, actionID: action.rawValue)
+    }
+
     func canOpen(_ action: LotusStudioAction, ticket: InterfaceActionTicket) -> Bool {
-        host.canOpen(ticket, feature: action.feature, actionID: action.rawValue)
+        if let route = action.studioRoute { return route.accepts(ticket, in: host, offered: Self.offered) }
+        return host.canOpen(ticket, feature: action.feature, actionID: action.rawValue)
     }
 
     mutating func begin(configuration: AmigaGameConfiguration, video: AmigaVideoStandard,
@@ -212,19 +238,24 @@ struct LotusInterfaceSession {
         precondition(!host.canOpen(.restoreBackup,ticket:backup) && !host.canOpen(.backupFolder,ticket:backup))
         let restore=host.actionTicket(for:.restoreBackup)!
         precondition(host.canOpen(.restoreBackup,ticket:restore) && !host.canOpen(.createBackup,ticket:restore))
-        for action in [LotusStudioAction.displaySettings, .audioSettings, .controllerSettings] {
+        for action in [LotusStudioAction.displaySettings, .audioSettings, .controllerSettings, .cpuSettings] {
             let ticket=host.actionTicket(for:action)!
             precondition(host.canOpen(action,ticket:ticket) && action.pageID != nil)
         }
+        let maxTicket = host.actionTicket(for:.maxPerformance)!
+        precondition(host.canOpen(.maxPerformance,ticket:maxTicket))
+        precondition(!host.canOpen(.setupWizard,ticket:maxTicket) && !host.canOpen(.displaySettings,ticket:maxTicket))
+        precondition(LotusStudioAction.cpuSettings.pageID == 0 && LotusStudioAction.audioSettings.pageID == 3)
         precondition(!host.canOpen(.userManual,ticket:backup))
         precondition(host.synchronize(configuration:current,video:.pal,pictureNames:names,manualAvailable:false,backupAvailable:true))
         precondition(!host.canOpen(.userManual,ticket:help) && !host.canOpen(.createBackup,ticket:backup))
+        precondition(!host.canOpen(.maxPerformance,ticket:maxTicket))
         let newBackup=host.actionTicket(for:.createBackup)!
         precondition(host.canOpen(.createBackup,ticket:newBackup) && host.actionTicket(for:.userManual)==nil)
         let stale = host.begin(configuration: current, video: .pal, pictureNames: names)!
         host.close()
         host.start(configuration: current, video: .pal, pictureNames: names)
         precondition(host.prepare(stale, edited: stale.settings.menu, current: current) == nil)
-        print("PASS: real Lotus IE08 adapter — scoped F1 draft, stale callbacks, readback, preserved guest/input/D9 preferences and capability snapshot and exact Studio action routing")
+        print("PASS: real Lotus IE17 adapter — scoped F1 draft, stale callbacks, readback, preserved guest/input/D9 preferences and capability snapshot and exact Studio action routing")
     }
 }

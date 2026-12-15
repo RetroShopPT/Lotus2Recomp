@@ -98,6 +98,12 @@ public struct InterfaceVisualLibrary: Equatable, Codable {
         else { throw Failure.duplicateName }
         return name
     }
+    /// Shared availability for the desktop and controller capture buttons.
+    public func canCapture(catalogs: [InterfaceVisualCatalog]) -> Bool {
+        profiles.count < Self.maxProfiles && !catalogs.isEmpty &&
+        Self.catalogMap(catalogs) != nil &&
+        catalogs.allSatisfy { $0.option($0.selectedID)?.available == true }
+    }
     /// Capture authoritative selections only. The caller must not substitute
     /// optimistic draft state or claim these IDs capture every display parameter.
     @discardableResult public mutating func capture(name: String,

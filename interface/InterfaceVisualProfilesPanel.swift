@@ -44,9 +44,7 @@ public struct InterfaceVisualProfilesPanel: View {
         Binding(get:{ inputScope==scope ? input : "" },set:{ inputScope=scope; input=$0 })
     }
     private var captureAllowed: Bool {
-        !catalogs.isEmpty && Set(catalogs.map(\.kind)).count==catalogs.count &&
-        catalogs.allSatisfy{ $0.option($0.selectedID)?.available==true } &&
-        library.profiles.count<InterfaceVisualLibrary.maxProfiles
+        library.canCapture(catalogs: catalogs)
     }
     private struct RemovalCandidate { let id: UUID; let scope: UUID }
     private var removalCandidate: RemovalCandidate? {
