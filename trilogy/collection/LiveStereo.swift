@@ -36,6 +36,9 @@ final class LiveStereo {
     private var selected: Route?
     private var graph: ARKRealtimeStereo?
     private var nextCheck = 0.0
+    private let routeWorker = DispatchQueue(label: "trilogy.audio.output-check", qos: .utility)
+    private var checking: Ticket?
+    private var activity: NSObjectProtocol?
     private(set) var ticket: Ticket?
     private(set) var totals = Totals()
     private(set) var problem: String?
@@ -44,11 +47,13 @@ final class LiveStereo {
     var retired: Bool { graph == nil }
     var blocked: Bool { graph != nil && ticket == nil }
     var pending: Int { graph?.pending ?? 0 }
+    var livePadding: UInt64 { graph?.statistics.missing ?? 0 }
     var label: String {
         if blocked { return "Retry Stop Session" }
         if let message = problem { return message }
         guard armed else { return "Muted" }
         guard let output = graph else { return "Ready" }
+        if output.started && livePadding > 0 { return "Gaps · \(livePadding) frames" }
         return output.started ? "Stereo · \(pending) queued" : "Filling · \(pending)/\(policy.prefillFrames)"
     }
 
@@ -76,6 +81,9 @@ final class LiveStereo {
     // Pulled data can still be in the OS or device buffer.
     @discardableResult func close(disarm: Bool = false) -> Bool {
         ticket = nil
+        checking = nil
+        if let activity = activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
         if disarm { selected = nil }
         guard let output = graph else { return true }
         guard output.stop(), output.closed else {
@@ -104,14 +112,40 @@ final class LiveStereo {
         do {
             graph = try ARKRealtimeStereo(mode: audit == nil ? .physicalDefault : .offlineQualification)
             ticket = Ticket(generation: generation)
-            nextCheck = 0
+            if !isOffline {
+                activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                    reason: "Live stereo rendering")
+            }
+            nextCheck = ProcessInfo.processInfo.systemUptime + 0.25
+            if isOffline { nextCheck = 0 }
         } catch { fail("Audio unavailable") }
     }
 
     func checkRoute(now: Double) {
-        guard ticket != nil, now >= nextCheck else { return }
+        guard let owner = ticket, checking == nil, now >= nextCheck else { return }
         nextCheck = now + 0.25
-        if readRoute() != selected { fail("Output changed") }
+        if isOffline {
+            if readRoute() != selected { fail("Output changed") }
+            return
+        }
+        // Reading device properties can block the caller for several fields.
+        // Never let an old query affect an owner that resumed in the meantime.
+        checking = owner
+        let query = readRoute
+        routeWorker.async { [weak self] in
+            let current = query()
+            DispatchQueue.main.async { [weak self] in self?.finishRoute(current, for: owner) }
+        }
+    }
+
+    func finishRoute(_ route: Route?, for owner: Ticket) {
+        guard owner == ticket, checking == owner else { return }
+        checking = nil
+        if route != selected { fail("Output changed") }
+    }
+
+    deinit {
+        if let activity = activity { ProcessInfo.processInfo.endActivity(activity) }
     }
 
     // The correction affects only the next host wake-up. Never issue a

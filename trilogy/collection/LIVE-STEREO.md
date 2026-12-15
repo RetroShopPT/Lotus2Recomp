@@ -1,6 +1,6 @@
 # Live Stereo for the collection
 
-Development edition 0.1.6 combines [IE15](IE15-STEREO.md) and MG-03C. Both parents build on the IE14, D12 and pause overlay work at `e0ef4c74684f03567109efee59817169faad6b84`. It keeps the original reference worker and adds a host output path for the PCM the worker already returns. See the [user manual](../MANUAL.md) for the controls.
+Development edition 0.1.7 extends [IE15](IE15-STEREO.md) and MG-03C. Both parents build on the IE14, D12 and pause overlay work at `e0ef4c74684f03567109efee59817169faad6b84`. It keeps the original reference worker and adds a host output path for the PCM the worker already returns. See the [user manual](../MANUAL.md) for the controls.
 
 ## Operating the preview
 
@@ -11,7 +11,7 @@ Development edition 0.1.6 combines [IE15](IE15-STEREO.md) and MG-03C. Both paren
 
 ## Ownership and timing
 
-The build checks the shared sources against AmigaRecompKit `75b037226912f610f1f7ce156a0d0e4808f67a51`. The host uses ARKRealtimeStereo, its preallocated single-producer/single-consumer queue, the Paula HD RC6 fixed PAL thresholds and read-only route queries. The physical path follows the default output. It does not choose a device, write system settings, record sound, resample guest data in the worker or enable the adaptive, spatial or equalizer modes.
+The build checks the shared sources against AmigaRecompKit `114ca5b42d7f786a7df0377936c57d7fa2617c16`. The host uses ARKRealtimeStereo, its preallocated single-producer/single-consumer queue, the Paula HD RC6 fixed PAL thresholds and read-only route queries. The physical path follows the default output. It does not choose a device, write system settings, record sound, resample guest data in the worker or enable the adaptive, spatial or equalizer modes.
 
 Only the live preview sends a single field at a time to the app's audio path. The AppKit owner tags each request with the current worker generation and a fresh identifier for that graph. A late reply cannot feed a graph opened after a pause or stop. On shutdown the owner invalidates the ticket first and calls stop before switching the worker. A failed close blocks replacement and quit until recovery. The existing GPU completion barrier remains in place.
 
@@ -22,17 +22,17 @@ Only the live preview sends a single field at a time to the app's audio path. Th
 | Fixed target | 2,880 frames |
 | Maximum queued | 5,760 frames |
 | Clock correction | At most 0.25 ms either way per host request |
-| Default output check | Before opening, before playback and every 250 ms on the live timer |
+| Default output check | Before opening, before playback and asynchronously at most once per 250 ms while running |
 
 The queue can cross the start threshold by a packet. Above target the host delays its next request slightly. Below target it requests slightly earlier. The existing one-request limit remains in force. A short render fills the rest of the callback with silence. An invalid or oversized packet, a full queue, a detected output change or a failed start disables audio. Pause, check the selected output and re-enable manually. Output polling can miss transient changes and cannot prevent sound already delivered to the operating system from playing.
 
 ## Repeat the checks
 
-Use a native Apple Silicon Mac with the pinned kit, prebuilt Musashi and the private 0.1.6 manual directory. The supplied reference stays local. Run from the repository root.
+Use a native Apple Silicon Mac with the pinned kit, prebuilt Musashi and the private 0.1.7 manual directory. The supplied reference stays local. Run from the repository root.
 
 ```sh
 sh trilogy/collection/check-ark.sh /path/to/AmigaRecompKit \
-  /path/to/musashi /private/lotus2.adf /private/manuals/0.1.6-IE15-Stereo
+  /path/to/musashi /private/lotus2.adf /private/manuals/0.1.7-MG03D
 ```
 
 The offline tests inject a synthetic route and use AVAudioEngine manual rendering. The real worker test checks both Float32 channels against the corresponding signed 16-bit source values, without writing the samples to disk. Offline rendering drains available samples on demand, so this test does not measure continuous hardware operation. The fixture covers prefill, a paused partially filled queue, stale graph and worker tickets, a rate change, device replacement, queue exhaustion, failed rendering and recovery.
@@ -53,3 +53,9 @@ xcrun swiftc -swift-version 5 -O -framework AVFoundation -framework CoreAudio \
     build/ark-stereo-qualification/ark_stereo_queue.o -o build/stereo-clock
 build/stereo-clock
 ```
+
+## MG-03D output checks
+
+The live timer no longer waits for repeated device queries. A single background query per graph can be outstanding. Results must match the graph ticket before they can mute playback. Startup still checks the selected route. Gaps reports the number of frames the callback filled with silence in the current graph. The count resets when a new graph starts. A stopped output can have both pending frames and padding from earlier short pulls.
+
+Use the [separate zero-sample check](LIVE-GAMEPADS.md) to test the default output without playing game audio. It does not run as part of packaging or ordinary self-tests. See the [validation record](../VALIDATION.md) for limitations under load.

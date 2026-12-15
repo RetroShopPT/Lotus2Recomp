@@ -16,7 +16,7 @@ if arguments.contains("--self-test") {
         try MainActor.assumeIsolated {
             try collectionSelfTest(library: library, fixture: URL(fileURLWithPath: arguments[index + 1]), bundledWorker: worker)
         }
-        print("PASS MG-03C / D12 / IE15 collection and seven offline manuals")
+        print("PASS MG-03D / D12 / IE15 collection and seven offline manuals")
         exit(0)
     } catch {
         fputs("FAIL \(error.localizedDescription)\n", stderr)

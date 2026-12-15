@@ -3,7 +3,7 @@ import AppKit
 // Reusable offline help component. Localized content is supplied by the bundle,
 // not committed to the English-only source repository.
 struct ManualEdition {
-    static let version = "0.1.6"
+    static let version = "0.1.7"
     static let locales = ["en", "pt-PT", "es", "fr", "de", "it", "ja"]
     let locale: String
     let body: String
@@ -99,7 +99,7 @@ final class ManualWindowController: NSWindowController {
         let title = NSTextField(labelWithString: "ULTIMATE LOTUS TRILOGY")
         title.font = .systemFont(ofSize: 21, weight: .heavy)
         title.textColor = .systemTeal
-        let subtitle = NSTextField(labelWithString: "DEVELOPMENT  /  OFFLINE HELP  /  MG-03C  /  IE15")
+        let subtitle = NSTextField(labelWithString: "DEVELOPMENT  /  OFFLINE HELP  /  MG-03D  /  IE15")
         subtitle.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
         subtitle.textColor = .secondaryLabelColor
 
@@ -186,30 +186,33 @@ final class ManualWindowController: NSWindowController {
     @objc private func languageChanged() {
         let index = language.indexOfSelectedItem
         guard ManualEdition.locales.indices.contains(index) else { return }
-        let preserveStereo = pointsToStereo
-        if select(ManualEdition.locales[index]), preserveStereo { locateStereo() }
+        let previous = selectedControl
+        if select(ManualEdition.locales[index]), let previous = previous { locateControl(previous) }
     }
 
-    private var pointsToStereo: Bool {
+    private var selectedControl: String? {
         let selection = textView.selectedRange()
         let body = textView.string as NSString
-        return chapters.indexOfSelectedItem == 2 && selection.length == 11 &&
-            NSMaxRange(selection) <= body.length && body.substring(with: selection) == "Live Stereo"
+        guard chapters.indexOfSelectedItem == 2, selection.location != NSNotFound,
+              NSMaxRange(selection) <= body.length else { return nil }
+        let word = body.substring(with: selection)
+        return ["Live Stereo", "Gamepads + Keys"].contains(word) ? word : nil
     }
 
-    // Match the exact control name within the usage chapter in any edition.
-    @discardableResult func locateStereo() -> Bool {
+    @discardableResult func locateStereo() -> Bool { locateControl("Live Stereo") }
+
+    @discardableResult func locateControl(_ name: String) -> Bool {
         guard let doc = manualDocument, doc.chapters.count == 8 else { return false }
         let start = NSMaxRange(doc.chapters[2].range)
         let end = doc.chapters[3].range.location
         guard start < end else { return false }
-        let range = (textView.string as NSString).range(of: "Live Stereo", options: [],
+        let range = (textView.string as NSString).range(of: name, options: [],
             range: NSRange(location: start, length: end - start))
         guard range.location != NSNotFound else { return false }
         chapters.selectItem(at: 2)
         textView.setSelectedRange(range)
         textView.scrollRangeToVisible(range)
-        return pointsToStereo
+        return selectedControl == name
     }
 
     @objc private func chapterChanged() {
@@ -291,10 +294,11 @@ func selfTest(_ library: ManualLibrary) throws {
         try require(controller.select(locale), "Select: " + locale)
         try require(controller.currentLocale == locale, "Selected language: " + locale)
         try require(defaults.string(forKey: "ManualLanguage") == locale, "Stored language: " + locale)
+        try require(controller.locateControl("Gamepads + Keys"), "Gamepads help in chapter 3 for " + locale)
         try require(controller.locateStereo(), "Live Stereo help in chapter 3 for " + locale)
         try require(controller.find("Musashi"), "Search: " + locale)
         try require(!controller.find("NOT_A_MANUAL_MATCH_23987"), "No-match search")
-        print("PASS \(locale): 8 chapters, Live Stereo help, render, search, preference")
+        print("PASS \(locale): 8 chapters, gamepad and Live Stereo help, render, search, preference")
     }
     let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false)

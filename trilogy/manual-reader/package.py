@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
@@ -18,7 +18,7 @@ SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
 INTERFACE = ROOT / "trilogy" / "interface"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
-ARK_SESSION_PIN = "75b037226912f610f1f7ce156a0d0e4808f67a51"
+ARK_SESSION_PIN = "114ca5b42d7f786a7df0377936c57d7fa2617c16"
 
 
 def check_document(path, locale):
@@ -42,6 +42,10 @@ def check_document(path, locale):
         raise ValueError(f"{locale}: missing playback or recovery instructions")
     if "IE15" not in chapters[3] or "macOS" not in chapters[3]:
         raise ValueError(f"{locale}: missing keyboard and controller instructions")
+    if any(field not in chapters[2] for field in ("Gamepads + Keys", "Gamepads swapped", "Copper")):
+        raise ValueError(f"{locale}: missing gameplay or pause instructions")
+    if any(field not in chapters[7] for field in ("Release controls", "Gaps")):
+        raise ValueError(f"{locale}: missing input or output recovery instructions")
     return data, blocks
 
 
@@ -63,12 +67,13 @@ def main():
     musashi = args.musashi.resolve()
     ark = args.ark_source.resolve()
     if subprocess.run(["git", "-C", str(ark), "diff", "--quiet", ARK_SESSION_PIN, "--",
+                       "macos/ControllerMapping.swift", "macos/ControllerEngine/ControllerEngineRouting.swift",
                        "runtime/ark_session.c", "runtime/ark_session.h", "interface-engine/InterfacePauseOverlay.swift",
                        "runtime/ark_stereo_queue.c", "runtime/ark_stereo_queue.h", "runtime/apple/ARKNative.h",
                        "runtime/apple/ARKRealtimeStereo.swift",
                        "audio/paula_hd/apple/PaulaAdaptiveBuffer.swift",
                        "audio/paula_hd/apple/PaulaAudioRoutes.swift"]).returncode != 0:
-        parser.error("ARK session, interface or audio sources differ from the qualified pin")
+        parser.error("ARK session, controller, interface or audio sources differ from the qualified pin")
 
     if subprocess.check_output(["git", "-C", str(musashi), "rev-parse", "HEAD"], text=True).strip() != MUSASHI_PIN:
         parser.error("Musashi checkout does not match the pinned commit")
@@ -118,7 +123,7 @@ def main():
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "6",
+            "CFBundleVersion": "7",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
@@ -137,6 +142,8 @@ def main():
             "-import-objc-header", ark / "runtime/apple/ARKNative.h",
             ark / "runtime/apple/ARKRealtimeStereo.swift", ark / "audio/paula_hd/apple/PaulaAdaptiveBuffer.swift",
             ark / "audio/paula_hd/apple/PaulaAudioRoutes.swift",
+            ark / "macos/ControllerMapping.swift", ark / "macos/ControllerEngine/ControllerEngineRouting.swift",
+            COLLECTION / "LiveGamepads.swift", COLLECTION / "LiveGamepadTests.swift",
             COLLECTION / "LiveStereo.swift", COLLECTION / "LiveStereoTests.swift", stereo,
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionDisplayView.swift",
