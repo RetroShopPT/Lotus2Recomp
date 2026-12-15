@@ -75,3 +75,18 @@ The AppKit timer ran from field 1,280 to pause at 1,380 and resumed to 1,400. Tw
 A deterministic ten-minute timing model used 200 polls/s and a repeating 115,015 frames per 120 fields. At simulated consumption rates of 47,995, 48,000 and 48,005 frames/s, bounded host timing correction kept the queue between 1,637 and 2,875 frames after startup. The model consumed zero padding. With fixed 20 ms requests the same model needed 41,329, 44,329 and 47,328 padding frames respectively. This simulation assumes prompt worker replies. It cannot predict scheduling stalls, headphone latency or audible continuity on a Mac.
 
 The arm64 development bundle passed deep strict ad-hoc signature verification. All seven private build inputs matched the bundled SHA-256 manifest and had eight chapters, offline search, direct stereo help and two matching technical examples. A stale edition, empty chapter and missing playback or recovery instructions failed the packaging check. The application contains no reference image or fixture. The Mac SDK reported deprecation warnings for existing audio APIs. The linker also reported the existing section alignment adjustment. No physical listening test, manual translation review by native speakers, physical controller validation or release was performed.
+
+## Copper pause panel, 15 December 2026
+
+MG-03C, D12 and IE14 with [AmigaRecompKit 114ca5b](https://github.com/RetroShopPT/AmigaRecompKit/commit/114ca5b42d7f786a7df0377936c57d7fa2617c16). The shared interface suite passed including 224 native bitmap renders. Run the two [collection checks](collection/PAUSE-OVERLAY.md) on an Apple Silicon Mac with the pinned sources and private inputs.
+
+The collection test intentionally pauses during a request. An additional Escape during that boundary and repeated key events must leave the session paused. The test checks the panel's position above the renderer, frame bounds, final submitted field, neutral controls on both ports, frozen counter, retired audio, explicit resume and replacement. The diagnostic uses local AppKit events with a temporary Portuguese preference domain.
+
+| Presentation | Boot field | Paused field | Field after resume | Matched stereo frames | Late frames excluded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | 1104 | 1205 | 1225 | 115015 | 958 |
+| Big Picture | 1280 | 1382 | 1402 | 115974 | 958 |
+
+Field counts depend on host scheduling. Each run also passed four alternating 1,280-field PAL and NTSC reference sessions, the paused Metal settings transaction, stale raster rejection, worker restart and clean shutdown. The signed arm64 development package passed strict verification. All seven manual editions matched their SHA-256 manifest and passed the reader tests.
+
+The build still emits the existing linker alignment and audio API deprecation warnings. Testing used offline PCM and local event objects. Physical keyboard delivery, listening, controllers and display latency remain unverified. Next, check a physical Escape key and the last visible frame on a TV with speakers. The installed application and update feed remain unchanged.

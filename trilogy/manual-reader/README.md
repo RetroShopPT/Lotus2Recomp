@@ -1,6 +1,6 @@
 # Collection host and embedded user manual
 
-Edition 0.1.5 — MG-03C development application.
+Edition 0.1.5 — MG-03C development application with the Copper pause panel.
 
 ## Documentation policy
 
@@ -21,7 +21,7 @@ gate checks structure and version, not independent linguistic quality.
 
 On an Apple Silicon Mac with Xcode Command Line Tools, Python 3 and
 prebuilt Musashi at revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd,
-use AmigaRecompKit revision 75b037226912f610f1f7ce156a0d0e4808f67a51.
+use AmigaRecompKit revision 114ca5b42d7f786a7df0377936c57d7fa2617c16.
 The following command creates a new local app.
 
 ```sh
@@ -125,4 +125,4 @@ The 0.1.4 qualification package reconciles the D12 collection and IE13 recovery 
 
 ## Pause overlay build supplement
 
-The collection links the shared pinned `InterfacePauseOverlay.swift` source. Escape pauses and, after the outstanding request is complete, Escape resumes. See [pause overlay qualification](../collection/PAUSE-OVERLAY.md). Edition 0.1.5 covers the overlay and stereo lifecycle in all seven manuals.
+The collection links the shared pinned `InterfacePauseOverlay.swift` source. Escape pauses and, after the outstanding request is complete, Escape resumes. See [pause overlay qualification](../collection/PAUSE-OVERLAY.md). The Copper build uses updated chapter 3 instructions in all seven editions. The private manuals are in the signed app’s Contents/Resources/Manuals directory. Set TRILOGY_BIG_PICTURE=1 for the large presentation in the native collection test.

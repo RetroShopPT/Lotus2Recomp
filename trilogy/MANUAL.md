@@ -34,7 +34,7 @@ Select Lotus II, choose Select Reference ADF… and click Start Reference Sessio
 
 To hear the original mix, tick Live Stereo before starting or resuming Run Live Preview. Each new session starts muted. The app uses the Mac’s default stereo output and leaves system volume and device settings alone. Untick to mute at any time. Help > Live Stereo opens these instructions offline.
 
-Run Live Preview requests one PAL field at a time, nominally 50 per second. Use the arrow keys and Space for port 1, and WASD and F for port 2 (physical key positions). Opposite directions cancel. Escape or Pause Live Preview freezes the preview, releases the keys and discards queued audio. The overlay shows the last image as the current request finishes. When paused, press Escape again or click Run Live Preview. Press the controls again after resuming. Opening Help or leaving the window also pauses playback. Returning to the window does not resume it. Use Stop Session before choosing another title.
+Run Live Preview requests one PAL field at a time, nominally 50 per second. Use the arrow keys and Space for port 1, and WASD and F for port 2 (physical key positions). Opposite directions cancel. Escape or Pause Live Preview freezes the preview, releases the keys and discards queued audio. The pause panel keeps the last valid image visible. Wait until the ESC key appears, then press Escape again or click Run Live Preview. Holding Escape down does not resume play. Choose Big Picture before starting for a larger panel when space allows. Press the controls again after resuming. Opening Help or leaving the window also pauses playback. Returning to the window does not resume it. Use Stop Session before choosing another title.
 
 ## 4. Game settings and personal data
 

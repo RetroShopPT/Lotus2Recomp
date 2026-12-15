@@ -50,7 +50,16 @@ import CryptoKit
         print("PASS native shared Session Engine in AppKit collection host, four real sessions and clean stop")
         let audit = StereoAudit()
         let output = LiveStereo(readRoute: { .init(id: 1, rate: 48000) }, audit: audit.verify)
-        let window = CollectionWindow(library: library, worker: worker, stereo: output)
+        // Exercise the alternate pause presentation without changing the player's preferences.
+        let suite = "Trilogy.PauseTest." + UUID().uuidString
+        guard let defaults = UserDefaults(suiteName: suite) else { throw CollectionError.invalidResource }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let large = ProcessInfo.processInfo.environment["TRILOGY_BIG_PICTURE"] == "1"
+        let mode: InterfacePresentationMode = large ? .bigPicture : .standard
+        defaults.set(mode.rawValue, forKey: "InterfaceEngine.Presentation.v1")
+        defaults.set(InterfaceLanguage.portuguese.rawValue, forKey: "InterfaceEngine.Language.v1")
+        print("Testing Portuguese pause overlay in " + mode.rawValue)
+        let window = CollectionWindow(library: library, worker: worker, defaults: defaults, stereo: output)
         try window.testLiveReference(reference, audit: audit)
     }
 }

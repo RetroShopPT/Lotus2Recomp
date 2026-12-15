@@ -11,7 +11,7 @@ Development edition 0.1.5, MG-03C. This branch builds on the IE14, D12 and pause
 
 ## Ownership and timing
 
-The build checks the shared sources against AmigaRecompKit `75b037226912f610f1f7ce156a0d0e4808f67a51`. The host uses ARKRealtimeStereo, its preallocated single-producer/single-consumer queue, the Paula HD RC6 fixed PAL thresholds and read-only route queries. The physical path follows the default output. It does not choose a device, write system settings, record sound, resample guest data in the worker or enable the adaptive, spatial or equalizer modes.
+The build checks the shared sources against AmigaRecompKit `114ca5b42d7f786a7df0377936c57d7fa2617c16`. The host uses ARKRealtimeStereo, its preallocated single-producer/single-consumer queue, the Paula HD RC6 fixed PAL thresholds and read-only route queries. The physical path follows the default output. It does not choose a device, write system settings, record sound, resample guest data in the worker or enable the adaptive, spatial or equalizer modes.
 
 Only the live preview sends a single field at a time to the app's audio path. The AppKit owner tags each request with the current worker generation and a fresh identifier for that graph. A late reply cannot feed a graph opened after a pause or stop. On shutdown the owner invalidates the ticket first and calls stop before switching the worker. A failed close blocks replacement and quit until recovery. The existing GPU completion barrier remains in place.
 

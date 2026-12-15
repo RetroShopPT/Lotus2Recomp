@@ -18,7 +18,7 @@ SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
 INTERFACE = ROOT / "trilogy" / "interface"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
-ARK_SESSION_PIN = "75b037226912f610f1f7ce156a0d0e4808f67a51"
+ARK_SESSION_PIN = "114ca5b42d7f786a7df0377936c57d7fa2617c16"
 
 
 def check_document(path, locale):
