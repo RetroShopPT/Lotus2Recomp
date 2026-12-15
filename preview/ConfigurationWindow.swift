@@ -307,7 +307,10 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         if adaptive {
             if panel.appearance != nil { InterfaceDesignStudio.style(panel) }
         } else if panel.appearance?.name != .darkAqua { AmigaDemosceneTheme.apply(panel) }
-        panel.backgroundColor=t.background;rootView.fill=t.background
+        panel.backgroundColor=t.background;rootView.fill=adaptive ? NSColor(name:nil) { appearance in
+            appearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua
+                ? InterfaceDesignStudio.rgb(0x303030) : InterfaceDesignStudio.rgb(0xf1f3f7)
+        } : t.background
         sidebarView.fill=t.sidebar
         pageTitle.textColor=t.ink;pageDetail.textColor=t.muted
         footerStatus.textColor=t.muted;inputHint.textColor=t.accent
@@ -638,6 +641,56 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let t=NSTextField(wrappingLabelWithString:s);t.font=NSFont.systemFont(ofSize:12);t.textColor=chrome.muted
         t.maximumNumberOfLines=6;return t
     }
+    // Each group owns its rows. Editing and keyboard order follow the original controls.
+    private var groupBody: NSStackView?
+    private func section(_ title:String, _ symbol:String, restart:Bool=false) {
+        let card = StudioBackground()
+        card.fill = adaptive ? NSColor(name:nil) { appearance in
+            appearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua
+                ? InterfaceDesignStudio.rgb(0x171820) : .white
+        } : chrome.sidebar
+        card.identifier = NSUserInterfaceItemIdentifier("Studio.Section")
+        card.wantsLayer = true
+        card.layer?.cornerRadius = 13
+        card.layer?.masksToBounds = true
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(stack)
+        contents.addArrangedSubview(card)
+        NSLayoutConstraint.activate([
+            card.widthAnchor.constraint(equalTo:contents.widthAnchor),
+            stack.topAnchor.constraint(equalTo:card.topAnchor,constant:13),
+            stack.bottomAnchor.constraint(equalTo:card.bottomAnchor,constant:-13),
+            stack.leadingAnchor.constraint(equalTo:card.leadingAnchor,constant:16),
+            stack.trailingAnchor.constraint(equalTo:card.trailingAnchor,constant:-16)
+        ])
+        groupBody = stack
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName:symbol,accessibilityDescription:nil)
+        icon.contentTintColor = chrome.accent
+        icon.widthAnchor.constraint(equalToConstant:18).isActive = true
+        let heading = NSTextField(labelWithString:title)
+        heading.font = InterfaceDesignStudio.rounded(16)
+        heading.textColor = chrome.ink
+        let header = NSStackView(views:[icon,heading,NSView()])
+        header.orientation = .horizontal
+        header.spacing = 7
+        if restart {
+            let badge = NSTextField(labelWithString:"NEXT LAUNCH")
+            badge.font = .monospacedSystemFont(ofSize:10,weight:.bold)
+            badge.textColor = chrome.accent
+            header.addArrangedSubview(badge)
+        }
+        appendSetting(header)
+    }
+    private func appendSetting(_ view:NSView) {
+        let parent = groupBody ?? contents
+        parent.addArrangedSubview(view)
+        view.widthAnchor.constraint(equalTo:parent.widthAnchor).isActive = true
+    }
     private func row(_ title:String,_ control:NSView,monicaLogo:Bool=false) {
         let label=NSTextField(labelWithString:title);label.font=NSFont.systemFont(ofSize:13,weight:.medium)
         label.textColor=chrome.ink
@@ -656,14 +709,21 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         }
         if let slider=control as? NSSlider{
             let value=NSTextField(labelWithString:String(format:"%.0f%%",slider.doubleValue*100))
-            value.font=NSFont.monospacedDigitSystemFont(ofSize:11,weight:.medium);value.textColor=chrome.muted
+            value.font=NSFont.monospacedDigitSystemFont(ofSize:11,weight:.medium);value.textColor=chrome.accent
             value.alignment = .right;value.widthAnchor.constraint(equalToConstant:42).isActive=true
             views.append(value);sliderReadouts.append((slider,value))
         }
         let r=NSStackView(views:views);r.orientation = .horizontal;r.alignment = .centerY;r.spacing=10
-        contents.addArrangedSubview(r);r.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+        if groupBody != nil {
+            let separator = NSBox()
+            separator.boxType = .separator
+            appendSetting(separator)
+            r.heightAnchor.constraint(greaterThanOrEqualToConstant:22).isActive = true
+            if let value = control as? NSTextField { value.textColor = chrome.accent }
+        }
+        appendSetting(r)
     }
-    private func note(_ s:String){let t=text(s);contents.addArrangedSubview(t);t.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true}
+    private func note(_ s:String){appendSetting(text(s))}
     private func pop(_ titles:[String],_ index:Int,_ action:Selector)->NSPopUpButton {
         let p=NSPopUpButton(frame:.zero,pullsDown:false);p.addItems(withTitles:titles);p.selectItem(at:index);p.target=self;p.action=action;return p
     }
@@ -759,14 +819,16 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         featureButtons.removeAll()
         controlIndex=nil;clearStudioHighlight();showcase?.pause();showcase=nil
         engineInfo=nil;videoInfo=nil;maskButtons.removeAll();maskInfo=nil;sliderReadouts.removeAll()
+        groupBody = nil
         for v in contents.arrangedSubviews {contents.removeArrangedSubview(v);v.removeFromSuperview()}
         switch page {
         case 0:
+            section("Processor","cpu")
             if let options=cpuOptions() {
                 let language=LotusInterfacePreferences.language(themeDefaults)
                 row(InterfaceStudioText.cpu.text(language),options.picker(language:language,target:self,action:#selector(engineChanged(_:))))
             }
-            let info=text(engineMessage());engineInfo=info;contents.addArrangedSubview(info);info.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+            let info=text(engineMessage());engineInfo=info;appendSetting(info)
             row("Diagnostics",toggle(config.showDiagnostics,#selector(diagnosticsChanged(_:))))
             if AmigaCPUEngine.neoLinked {
                 note("NEO68K 68000 Timing T3 — DEFAULT | EXPERIMENTAL")
@@ -776,12 +838,14 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                 note(hybridAvailable ? "Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet." : "Musashi is the available compatibility engine in this build. CPU selection applies at the next launch.")
             }
         case 1:
+            section("Timing & refresh","timer")
             displayStudioRow()
             row("Video standard",pop(AmigaVideoStandard.allCases.map{$0.title},AmigaVideoStandard.allCases.firstIndex(of:config.video) ?? 0,#selector(videoChanged(_:))))
-            let timing=text(videoMessage());videoInfo=timing;contents.addArrangedSubview(timing);timing.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+            let timing=text(videoMessage());videoInfo=timing;appendSetting(timing)
             row("Frame rate",pop(AmigaGameConfiguration.frameRateTitles,AmigaGameConfiguration.frameRates.firstIndex(of:config.fpsLimit) ?? 0,#selector(fpsChanged(_:))))
             row("ProMotion Enhanced",toggle(config.promotionEnabled,#selector(promotionChanged(_:))))
             row("Show FPS counter",toggle(config.fpsVisible,#selector(fpsCounterChanged(_:))))
+            section("Picture & scaling","photo")
             row("Picture",pop(displayNames,config.displayMode,#selector(pictureChanged(_:))))
             row("CRT intensity",slider(config.intensity,#selector(intensityChanged(_:))))
             row("4:3 aspect ratio",toggle(config.aspect43,#selector(aspectChanged(_:))))
@@ -789,6 +853,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Integer scaling",toggle(display.integerScaling,#selector(integerScaleChanged(_:))))
             row("Spatial filter",pop(DisplayScaleFilter.allCases.map{$0.title},display.scaleFilter.rawValue,#selector(scaleFilterChanged(_:))))
             note("Legacy follows Soft Picture. Explicit filters override it; advanced filters use bilinear when either axis is reduced. Lanczos 3 has the highest GPU cost. Integer scaling changes geometry, not sampling.")
+            section("Metal & performance","speedometer")
             row("Metal queue",pop(["Low latency · 1 frame","Balanced · 2 frames","Adaptive · experimental"],display.adaptiveQueue ? 2:display.queueDepth-1,#selector(queueDepthChanged(_:))))
             row("Exact texture reuse",toggle(display.exactTextureReuse,#selector(textureReuseChanged(_:))))
             row("Metal texture pool (experimental)",toggle(display.texturePool,#selector(texturePoolChanged(_:))))
@@ -799,7 +864,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             note("Adaptive quality can reduce advanced spatial filters using GPU completion times, then cautiously recover. It never changes refresh or the saved filter. Legacy, nearest and bilinear remain fixed. The separable shader is a research alternative, not a guaranteed speedup.")
             row("Display telemetry",toggle(display.telemetry,#selector(displayTelemetryChanged(_:))))
             note("Integer scaling uses whole source rows in physical pixels; 4:3 correction retains its aspect. Small windows fall back to fit. Reuse compares complete pixels; the frame clock is never skipped. Telemetry appears with the FPS counter.")
-            note("SDR PICTURE TUNING  •  100% is neutral")
+            section("SDR picture","sun.max")
+            note("100% is neutral")
             row("Gain",toneSlider(display.tone.gain,0.5,1.5,#selector(gainChanged(_:))))
             row("Contrast",toneSlider(display.tone.contrast,0.5,1.5,#selector(contrastChanged(_:))))
             row("Saturation",toneSlider(display.tone.saturation,0,2,#selector(saturationChanged(_:))))
@@ -808,7 +874,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Rounded corners",toneSlider(display.cornerRadius,0,0.25,#selector(cornersChanged(_:))))
             row("Phosphor glow (SDR)",slider(display.phosphorGlow,#selector(phosphorGlowChanged(_:))))
             note("Adaptive queue uses recent Metal completion times and pressure, not physical scanout latency. Edge filters are optional and applied after SDR grading.")
-            note("D7–D12 OUTPUT  •  RESTART GAME TO APPLY")
+            section("HDR & effects","sparkles",restart:true)
             row("HDR / EDR (experimental)",toggle(display.d7EDR,#selector(d7EDRChanged(_:))))
             row("CRT Bloom (experimental)",slider(display.d7Bloom,#selector(d7BloomChanged(_:))))
             row("Bloom radius",pop(["1 px","2 px","3 px","4 px"],display.d7Radius-1,#selector(d7RadiusChanged(_:))))
@@ -820,10 +886,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Realtime Protection (guest cadence)",toggle(display.d10RealtimeProtection,#selector(d10RealtimeProtectionChanged(_:))))
             row("Direct EDR (no bloom)",toggle(display.d12DirectEDR,#selector(d12DirectEDRChanged(_:))))
             note("These options apply next launch. EDR falls back to SDR; half-resolution Bloom is faster but not identical to full resolution. Scratch reuse is bounded and completion-pinned. Adaptive Bloom can temporarily reduce the selected Bloom quality without changing the saved setting. Realtime Protection coordinates host refresh, motion, spatial quality and Bloom when guest cadence falls; it does not change guest timing or saved quality. Direct EDR is experimental and uses one pass only when EDR is active without bloom. Pacing measures drawable presentation, not input latency. Reset Display Enhancements restores the original defaults.")
+            section("Display actions","rectangle.expand.vertical")
             row(MonicaHD.name,NSButton(title:"Reset Display Enhancements",target:self,action:#selector(resetDisplayEngine)))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
             note("ProMotion Enhanced requests the available screen refresh and preserves guest timing. Smooth Motion is optional. Raster changes are not game simulation ticks; interpolated draws are not native game FPS. Force changes the experimental chipset timing.")
         case 2:
+            section("Visual tools","tv")
             displayStudioRow()
             if readVisual != nil && applyVisual != nil {
                 if #available(macOS 12.0, *) {
@@ -831,7 +899,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                     note("Browse the existing mask, picture and scaling catalogs; compare static mask swatches, save favorites and capture named selection profiles. Apply explicitly. The existing CRT gallery and complete CRT profiles remain separate.")
                 }
             }
-            note("SHADOW MASK COLLECTION  •  select a pattern to preview it on the game image")
+            section("Shadow masks","square.grid.3x3")
+            note("Select a pattern to preview it on the game image.")
             for start in stride(from:0,to:CRTMask.allCases.count,by:5){
                 let items=Array(CRTMask.allCases[start..<min(start+5,CRTMask.allCases.count)])
                 let strip=NSStackView();strip.orientation = .horizontal;strip.spacing=6;strip.distribution = .fillEqually
@@ -843,13 +912,14 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                     b.heightAnchor.constraint(equalToConstant:70).isActive=true
                     strip.addArrangedSubview(b);maskButtons.append(b)
                 }
-                contents.addArrangedSubview(strip);strip.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+                appendSetting(strip)
             }
             let info=text(config.selectedMask.name+" — "+config.selectedMask.detail);maskInfo=info
-            contents.addArrangedSubview(info);info.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+            appendSetting(info)
             row("Mask intensity",slider(config.shadowStrength,#selector(maskStrengthChanged(_:))))
             row("Phosphor pitch",pop(["Auto","Fine · 1 px","Medium · 2 px","Coarse · 3 px"],config.shadowPitch,#selector(maskPitchChanged(_:))))
             row("Brightness compensation",toggle(config.shadowCompensation,#selector(maskCompensationChanged(_:))))
+            section("Saved looks","square.stack")
             row("CRT profiles",NSButton(title:"Save Current Profile…",target:self,action:#selector(saveCRTProfile)))
             let load=NSButton(title:"Load Profile…",target:self,action:#selector(loadCRTProfile));load.isEnabled = !(config.crtProfiles?.entries.isEmpty ?? true)
             row("Saved profiles",load)
@@ -858,8 +928,10 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             note("Profiles contain appearance only: CRT, masks, scaling, color and edge effects. They do not change CPU, timing, audio, refresh, motion or queue settings.")
             note("Patterns are magnified in this gallery. Custom masks replace the built-in color grille, not scanlines or CRT beam. Original keeps the existing filter; Off disables masks. Changes apply immediately.")
         case 3:
+            section("Playback","speaker.wave.2")
             row("Master volume",slider(config.volume,#selector(volumeChanged(_:))))
             row("Mute",toggle(config.muted,#selector(muteChanged(_:))))
+            groupBody = nil
             if let editor=makeAudioControls?(){
                 contents.addArrangedSubview(editor)
                 editor.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
@@ -868,9 +940,11 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                 note("Paula • four channels • 48 kHz stereo. Master volume controls playback.")
             }
         case 4:
+            section("Input & ports","gamecontroller")
             row("Controller backend",pop(["GameController","Classic USB HID"],config.classicHID ? 1:0,#selector(backendChanged(_:))))
             row("Swap controller ports",toggle(config.swapPorts,#selector(swapChanged(_:))))
             row("Default HID Fire",pop(["Any","1","2","3","4"],config.fireButton,#selector(fireChanged(_:))))
+            section("Mapping & diagnostics","slider.horizontal.3")
             if assignmentHost != nil {
                 let pt = LotusInterfacePreferences.language(themeDefaults) == .portuguese
                 row(pt ? "Jogadores" : "Players", NSButton(title: pt ? "Atribuir comandos…" : "Smart Assign…",
@@ -892,6 +966,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             note("GamerPro Advanced / Bliss-Box: choose Classic USB HID and open Controller Mapping. Adapter status, pressure snapshot and finite rumble test are explicit paused diagnostics; support depends on firmware and controller. A USB acknowledgement is not proof of motor response.")
             note("Move: arrows / WASD or D-pad / stick\nFire: Space / Return or gamepad A\nPause: Esc • Interface Studio: Command-,")
         case 5:
+            section("Interface & setup","gearshape")
             note("ULTIMATE LOTUS 2  /  "+buildVersion)
             let language=LotusInterfacePreferences.language(themeDefaults)
             row("Shared UI language",pop(InterfaceLanguage.allCases.map(\.nativeName),InterfaceLanguage.allCases.firstIndex(of:language) ?? 0,#selector(languageChanged(_:))))
@@ -904,10 +979,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row(InterfaceStudioText.setup.text(language),NSButton(title:InterfaceStudioText.preset.text(language)+"…",target:self,action:#selector(openSetupWizard)))
             row("Mac acceleration",NSButton(title:InterfaceStudioText.maximum.text(language)+"…",target:self,action:#selector(openMaxPerformance)))
             note("Review the Mac display target and Metal settings, or choose a classic picture profile in Setup Wizard. Game timing stays unchanged.")
+            section("Current session","waveform")
             row("Active CPU",NSTextField(labelWithString:activeEngine.title))
             row("Active timing",NSTextField(labelWithString:activeVideo.title))
             row("Picture preset",NSTextField(labelWithString:displayNames.indices.contains(config.displayMode) ? displayNames[config.displayMode]:"Default"))
             if studioSampler != nil{row("Controller navigation (opt-in)",toggle(controllerNavigation,#selector(studioNavigationChanged(_:))))}
+            section("Shortcuts","arrow.up.right.square")
             let dashboard=NSButton(title:"Engine Dashboard",target:self,action:#selector(navigate(_:)));dashboard.tag=8
             row("AmigaRecompKit",dashboard)
             row("Showcase",NSButton(title:"Demoscene & Game Archive",target:self,action:#selector(openShowcase)))
@@ -915,8 +992,10 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
             note("Open Interface Studio with Command-comma in a window or full screen. F1 / Control-Command-O opens Quick Settings over the game in either display mode. Control-Command-F exits or enters game-only fullscreen. If the race was already paused, returning preserves that pause.")
         case 6:
+            section("Image processing","wand.and.stars")
             row("Soft Picture",toggle(config.softEnabled,#selector(softChanged(_:))))
             row("Smooth Motion (experimental)",toggle(config.motionEnabled,#selector(motionChanged(_:))))
+            section("SAGA","cpu")
             let saga=NSButton(title:"Graphics Studio — SAGA…",target:self,action:#selector(openSagaGraphics))
             if #available(macOS 12.0, *) {saga.isEnabled=true} else {saga.isEnabled=false}
             row("SAGA Enhanced R4",saga)
@@ -924,6 +1003,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             note("For the research route, individual settings and named profiles are saved on Apply. No experimental feature is enabled by default; the live Display and CRT controls above remain independent.")
             note("These are optional host-side presentation effects. Interpolated frames and display refresh are not new game simulation frames. CPU timing remains under the CPU Engine and Display sections.")
         case 7:
+            section("Software updates","arrow.triangle.2.circlepath")
             row("Installed build",NSTextField(labelWithString:buildVersion))
             let b=NSButton(title:"Check for Updates…",target:self,action:#selector(openUpdates));b.isEnabled=checkUpdates != nil
             row("Update channel",b)
@@ -935,6 +1015,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         default:
             assertionFailure("Unknown Interface Studio page")
         }
+        groupBody = nil
         refreshChrome();refreshStudioFocus();window?.recalculateKeyViewLoop()
     }
     private func cpuOptions() -> InterfaceCPUOptions? {
@@ -1351,6 +1432,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             panel.window?.appearance=NSAppearance(named:mode)
             let root=panel.rootView
             root.layoutSubtreeIfNeeded()
+            let sections=panel.contents.arrangedSubviews.filter{$0.identifier?.rawValue=="Studio.Section"}
+            precondition(sections.count==6 && sections.allSatisfy{$0.frame.height>50})
+            precondition(zip(sections,sections.dropFirst()).allSatisfy{!$0.frame.intersects($1.frame)})
             if let dir=ProcessInfo.processInfo.environment["LOTUS_MONICA_PROOF_DIR"] {
                 let bitmap=root.bitmapImageRepForCachingDisplay(in:root.bounds)!
                 root.cacheDisplay(in:root.bounds,to:bitmap)

@@ -7,8 +7,8 @@ out=$3
 bin="$app/Contents/MacOS/InteractivePreview"
 test -x "$bin"
 test -f "$adf"
-test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Contents/Info.plist")" = 37
-test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.37
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Contents/Info.plist")" = 38
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.38
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")" = com.retroshoppt.ultimatelotus2.progressive
 codesign --verify --deep --strict "$app"
 mkdir -p "$out"

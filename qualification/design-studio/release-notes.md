@@ -1,3 +1,3 @@
-## Ultimate Lotus 2 · Design Studio
+## Ultimate Lotus 2 · Studio preferences
 
-Press Command-comma to open Interface Studio. The new Design Studio theme follows the Mac appearance and adds a landscape header, rounded headings and a pink selection. The original three themes remain available. Shift-Command-D opens Monica HD Engine. Six offline manuals are included. Keep your existing local game data.
+Press Command-comma and choose Display. Six cards separate timing, scaling, Metal performance, SDR, HDR and display actions. Icons, separators and highlighted percentages make settings easier to scan. Next Launch marks deferred effects. CRT, audio, input and setup also use grouped controls. All three previous themes remain available.

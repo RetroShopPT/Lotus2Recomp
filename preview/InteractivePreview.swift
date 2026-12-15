@@ -58,10 +58,10 @@ private enum PreviewBuild {
     static let updatesAllowed=true
     static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.37 Hybrid — Qualification"
+    static let version="0.38 Hybrid — Qualification"
     static let hybridAvailable=true
     #else
-    static let version="0.37 DS01 — Monica HD Engine"
+    static let version="0.38 DS01 — Monica HD Engine"
     static let hybridAvailable=false
     #endif
 }

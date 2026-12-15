@@ -339,3 +339,7 @@ The [local integration record](../qualification/monica-hd/README.md) starts at 0
 ## 15 December 2026 · Ultimate Lotus 2 · Design Studio 0.37
 
 The owner selected the single-title app for the Studio design shared by MiSTer SDCard Studio and Ultimate Controller Studio. Continue on experimental/lotus2-design-studio from Monica HD 868a285. Use [the DS01 build and validation record](../qualification/design-studio/README.md) for private Progressive build 37. Keep Trilogy separate. Preserve the selected update folder, key, local disk and existing settings. Future release builds must increment the build number.
+
+## 15 December 2026 · Ultimate Lotus 2 · Progressive 0.38
+
+The Controller Studio Performance Lab reference informs the center of the preferences window. Preserve the adaptive workspace, grouped cards, icon headings, separators and explicit restart cues. Keep the existing CPU, display, input and update handlers. Continue from experimental/lotus2-design-studio. See [the build record](../qualification/design-studio/README.md) for staging and isolated upgrade checks. Keep release 37 available for recovery.
