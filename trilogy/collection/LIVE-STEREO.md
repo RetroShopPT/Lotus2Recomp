@@ -11,7 +11,7 @@ Development edition 0.1.6 combines [IE15](IE15-STEREO.md) and MG-03C. Both paren
 
 ## Ownership and timing
 
-The build checks the shared sources against AmigaRecompKit `75b037226912f610f1f7ce156a0d0e4808f67a51`. The host uses ARKRealtimeStereo, its preallocated single-producer/single-consumer queue, the Paula HD RC6 fixed PAL thresholds and read-only route queries. The physical path follows the default output. It does not choose a device, write system settings, record sound, resample guest data in the worker or enable the adaptive, spatial or equalizer modes.
+The build checks the shared sources against AmigaRecompKit `46b007d3f18397602141c44b578e6dfb76913715`. The host uses ARKRealtimeStereo, its preallocated single-producer/single-consumer queue, the Paula HD RC6 fixed PAL thresholds and read-only route queries. The physical path follows the default output. It does not choose a device, write system settings, record sound, resample guest data in the worker or enable the adaptive, spatial or equalizer modes.
 
 Only the live preview sends a single field at a time to the app's audio path. The AppKit owner tags each request with the current worker generation and a fresh identifier for that graph. A late reply cannot feed a graph opened after a pause or stop. On shutdown the owner invalidates the ticket first and calls stop before switching the worker. A failed close blocks replacement and quit until recovery. The existing GPU completion barrier remains in place.
 
@@ -32,7 +32,7 @@ Use a native Apple Silicon Mac with the pinned kit, prebuilt Musashi and the pri
 
 ```sh
 sh trilogy/collection/check-ark.sh /path/to/AmigaRecompKit \
-  /path/to/musashi /private/lotus2.adf /private/manuals/0.1.6-IE15-Stereo
+  /path/to/musashi /private/lotus2.adf /private/manuals/0.1.6-Copper
 ```
 
 The offline tests inject a synthetic route and use AVAudioEngine manual rendering. The real worker test checks both Float32 channels against the corresponding signed 16-bit source values, without writing the samples to disk. Offline rendering drains available samples on demand, so this test does not measure continuous hardware operation. The fixture covers prefill, a paused partially filled queue, stale graph and worker tickets, a rate change, device replacement, queue exhaustion, failed rendering and recovery.

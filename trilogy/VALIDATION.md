@@ -89,6 +89,7 @@ A deterministic ten-minute timing model used 200 polls/s and a repeating 115,015
 
 The arm64 development bundle passed deep strict ad-hoc signature verification. All seven private build inputs matched the bundled SHA-256 manifest and had eight chapters, offline search, direct stereo help and two matching technical examples. A stale edition, empty chapter and missing playback or recovery instructions failed the packaging check. The application contains no reference image or fixture. The Mac SDK reported deprecation warnings for existing audio APIs. The linker also reported the existing section alignment adjustment. No physical listening test, manual translation review by native speakers, physical controller validation or release was performed.
 
+
 ## Trilogy 0.1.6 — combined IE15 and MG-03C
 
 15 December 2026 on an Apple Silicon Mac. [Sources, controls and reproducible checks](collection/IE15-STEREO.md).
@@ -102,3 +103,33 @@ The arm64 development bundle passed deep strict ad-hoc signature verification. A
 - The macOS 27 SDK warned about deprecated AVFoundation calls in the pinned kit. The linker reduced common-section alignment from 32 to 16 KiB for the reference worker. Both warnings remain open.
 
 Before release, check the real output during editor transitions and device changes, and use a physical controller to verify focus on a TV. The two other title adapters are still unavailable.
+
+## Copper pause panel, 15 December 2026
+
+MG-03C, D12 and IE14 with [AmigaRecompKit 114ca5b](https://github.com/RetroShopPT/AmigaRecompKit/commit/114ca5b42d7f786a7df0377936c57d7fa2617c16). The shared interface suite passed including 224 native bitmap renders. Run the two [collection checks](collection/PAUSE-OVERLAY.md) on an Apple Silicon Mac with the pinned sources and private inputs.
+
+The collection test intentionally pauses during a request. An additional Escape during that boundary and repeated key events must leave the session paused. The test checks the panel's position above the renderer, frame bounds, final submitted field, neutral controls on both ports, frozen counter, retired audio, explicit resume and replacement. The diagnostic uses local AppKit events with a temporary Portuguese preference domain.
+
+| Presentation | Boot field | Paused field | Field after resume | Matched stereo frames | Late frames excluded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | 1104 | 1205 | 1225 | 115015 | 958 |
+| Big Picture | 1280 | 1382 | 1402 | 115974 | 958 |
+
+Field counts depend on host scheduling. Each run also passed four alternating 1,280-field PAL and NTSC reference sessions, the paused Metal settings transaction, stale raster rejection, worker restart and clean shutdown. The signed arm64 development package passed strict verification. All seven manual editions matched their SHA-256 manifest and passed the reader tests.
+
+The build still emits the existing linker alignment and audio API deprecation warnings. Testing used offline PCM and local event objects. Physical keyboard delivery, listening, controllers and display latency remain unverified. Next, check a physical Escape key and the last visible frame on a TV with speakers. The installed application and update feed remain unchanged.
+
+## Interactive Copper controls in Trilogy 0.1.6 build 7
+
+15 December 2026, Apple Silicon macOS 27.3. The build combines 3e1ef8e with 22c3fc2 and pins [the shared pause component](https://github.com/RetroShopPT/AmigaRecompKit/commit/46b007d3f18397602141c44b578e6dfb76913715). See the [reproduction steps](collection/PAUSE-OVERLAY.md). The optional buttons use the same session and audio checks as the keyboard. Standard opens the actual Visual Studio sheet with V. Big Picture opens it by activating the on-screen button. The test verifies that the sheet owns the keys, the last image stays at the paused field, the audio counter stays fixed and the controls return after closing. The first resume uses Escape. The second uses the Resume button after editing the Metal presenter settings.
+
+| Portuguese presentation | Boot | Paused | First resume | Second resume | Matched stereo frames across three graphs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | 856 | 957 | 977 | 997 | 134185 |
+| Big Picture | 1280 | 1381 | 1401 | 1421 | 134183 |
+
+Each run also completed four PAL and NTSC reference sessions of 1,280 fields each, synthetic Apple gamepad navigation, virtual keyboard and profile checks, late audio isolation, GPU drain and restart. The two session counts reflect host scheduling. They do not measure display rate.
+
+The shared component gate passed 224 passive and 35 interactive images per run. One early CoreText exception during a compact snapshot led to using font metrics for single-line height. Ten separate test processes passed afterward, followed by the optimized suite. The final package and its extracted copy passed the offline self-test and strict ad hoc signature checks. The seven manual files matched their hashes and private inputs.
+
+The linker alignment and audio deprecation warnings remain. Physical key, pointer and controller input, speakers, audio device replacement and TV latency still need hands-on testing. The next check is to repeat the workflow with a physical keyboard and mouse while monitoring real stereo output. No automatic update, stable installation or original media was changed.

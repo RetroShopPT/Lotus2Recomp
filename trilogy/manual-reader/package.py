@@ -18,7 +18,7 @@ SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
 INTERFACE = ROOT / "trilogy" / "interface"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
-ARK_SESSION_PIN = "75b037226912f610f1f7ce156a0d0e4808f67a51"
+ARK_SESSION_PIN = "46b007d3f18397602141c44b578e6dfb76913715"
 
 
 def check_document(path, locale):
@@ -40,6 +40,8 @@ def check_document(path, locale):
         raise ValueError(f"{locale}: empty or incomplete chapter")
     if any("Live Stereo" not in chapters[i] for i in (2, 7)):
         raise ValueError(f"{locale}: missing playback or recovery instructions")
+    if "Copper" not in chapters[2] or "ESC" not in chapters[2] or ARK_SESSION_PIN not in text:
+        raise ValueError(f"{locale}: missing Copper controls or incorrect kit version")
     if "IE15" not in chapters[3] or "macOS" not in chapters[3]:
         raise ValueError(f"{locale}: missing keyboard and controller instructions")
     return data, blocks
@@ -113,12 +115,12 @@ def main():
         (resources / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         metadata = {
             "CFBundleName": "Ultimate Lotus Trilogy",
-            "CFBundleDisplayName": "Ultimate Lotus Trilogy - Development",
-            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ie15.stereo.qualification",
+            "CFBundleDisplayName": "Ultimate Lotus Trilogy - Copper",
+            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ie15.copper.qualification",
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "6",
+            "CFBundleVersion": "7",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }

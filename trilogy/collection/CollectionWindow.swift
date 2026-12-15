@@ -80,7 +80,7 @@ final class CollectionWindow: NSWindowController {
         let headline = NSTextField(labelWithString: "ULTIMATE LOTUS TRILOGY")
         headline.font = .systemFont(ofSize: 29, weight: .heavy)
         headline.textColor = .systemTeal
-        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   0.1.6   /   MG-03C   /   D12   /   IE15")
+        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   0.1.6 COPPER   /   MG-03C   /   D12   /   IE15")
         tagline.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         tagline.textColor = .secondaryLabelColor
         for g in CatalogGame.entries { selection.addItem(withTitle: "\(g.year) — \(g.title)") }
@@ -129,6 +129,9 @@ final class CollectionWindow: NSWindowController {
         screen.layer?.backgroundColor = NSColor.black.cgColor
         screen.layer?.cornerRadius = 9
         screen.setAccessibilityLabel("Last valid diagnostic raster")
+        pauseOverlay.onAction = { [weak self] action, generation in
+            self?.performPauseAction(action, generation: generation)
+        }
         pauseOverlay.frame=screen.bounds
         pauseOverlay.autoresizingMask=[.width,.height]
         screen.addSubview(pauseOverlay,positioned:.above,relativeTo:nil)
@@ -162,18 +165,7 @@ final class CollectionWindow: NSWindowController {
             guard let self = self, event.window === self.window,
                   self.window?.isKeyWindow == true, self.window?.attachedSheet == nil,
                   self.catalogSheet == nil,self.visualSheet == nil else { return event }
-            if event.keyCode == 53 && event.type == .keyDown &&
-                event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty {
-                // Leave text editing and native menus to AppKit.
-                if self.window?.firstResponder is NSTextView { return event }
-                return self.handleEscape(repeated:event.isARepeat) ? nil : event
-            }
-            guard self.liveGate.running else { return event }
-            if event.type == .keyDown && !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-                return event
-            }
-            return self.keyboard.update(key: event.keyCode, down: event.type == .keyDown,
-                                        repeated: event.isARepeat) ? nil : event
+            return self.consumePlayKey(event) ? nil : event
         }
         let center = NotificationCenter.default
         for (name, object) in [(NSWindow.didResignKeyNotification, window as AnyObject),
@@ -197,8 +189,31 @@ final class CollectionWindow: NSWindowController {
         CatalogGame.entries[max(0, selection.indexOfSelectedItem)]
     }
 
+    private func refreshPausePanel() {
+        guard pauseState.phase != .hidden || !pauseOverlay.isHidden else { return }
+        let unavailable = busy || blocked || stereo.blocked || isQuitting() || visualSheet != nil || catalogSheet != nil
+        let state = unavailable ? InterfacePauseState() : pauseState
+        let controls: InterfacePauseOverlay.Controls = visualStudio.isEnabled ? .resumeAndStudio : .resume
+        pauseOverlay.update(state, language: collectionLanguage,
+                            gameTitle: activeGameID == "lotus2" ? "Lotus Turbo Challenge II" : "Ultimate Lotus Trilogy",
+                            bigPicture: collectionPresentation.mode == .bigPicture, controls: controls)
+    }
+
+    private func performPauseAction(_ action: InterfacePauseOverlay.Action, generation: UInt64) {
+        guard active, !busy, !blocked, !isQuitting(), !stereo.blocked, stereo.retired,
+              catalogSheet == nil, visualSheet == nil, window?.attachedSheet == nil,
+              !pauseOverlay.isHidden, !liveGate.running, activeGeneration == generation,
+              pauseState.mayResume(generation: generation, inFlight: liveGate.inFlight) else { return }
+        switch action {
+        case .resume:
+            if liveButton.isEnabled { toggleLive() }
+        case .visualStudio:
+            if visualStudio.isEnabled { openVisualStudio() }
+        }
+    }
+
     private func refresh() {
-        pauseOverlay.update(pauseState,language:collectionLanguage,gameTitle:activeGameID=="lotus2" ? "Lotus Turbo Challenge II" : "Ultimate Lotus Trilogy")
+        defer { refreshPausePanel() }
         sound.state = stereo.armed ? .on : .off
         soundStatus.stringValue = stereo.label
         soundStatus.textColor = stereo.problem != nil ? .systemOrange : (stereo.armed ? .systemTeal : .secondaryLabelColor)
@@ -572,6 +587,27 @@ final class CollectionWindow: NSWindowController {
         }
     }
 
+    // Called after the local monitor verifies window and sheet ownership.
+    private func consumePlayKey(_ event: NSEvent) -> Bool {
+        guard !(window?.firstResponder is NSTextView), window?.attachedSheet == nil,
+              visualSheet == nil, catalogSheet == nil, NSApp.modalWindow == nil else { return false }
+        let down = event.type == .keyDown
+        if down && !event.modifierFlags.intersection([.command, .control, .option]).isEmpty { return false }
+        if event.keyCode == 53 && down && !event.modifierFlags.contains(.shift) {
+            return handleEscape(repeated: event.isARepeat)
+        }
+        if down, !event.modifierFlags.contains(.shift), pauseState.phase != .hidden,
+           event.charactersIgnoringModifiers?.lowercased() == "v", let generation = pauseState.generation {
+            if !event.isARepeat { performPauseAction(.visualStudio, generation: generation) }
+            return true
+        }
+        // A held fire key must not activate a focused AppKit button during pause.
+        if !liveGate.running {
+            return pauseState.phase != .hidden && down && event.isARepeat && LiveKeyboard.map[event.keyCode] != nil
+        }
+        return keyboard.update(key: event.keyCode, down: down, repeated: down && event.isARepeat)
+    }
+
     @discardableResult private func handleEscape(repeated:Bool) -> Bool {
         guard active,!blocked,!busy,!stereo.blocked,!isQuitting(),catalogSheet==nil,visualSheet==nil,
               let generation=activeGeneration else { return false }
@@ -632,15 +668,18 @@ final class CollectionWindow: NSWindowController {
                     guard self.activeGeneration == generation, !self.isQuitting() else { return }
                     self.currentField = frame.field
                     self.liveAudioFrames += frame.pcm.count / 4
-                    if !self.liveGate.running { self.pauseState.settle(generation:generation) }
+                    // Present the final valid field even if Escape arrived during the step.
+                    // Its audio ticket has already retired and must never reach the next graph.
+                    let settling = self.pauseState.generation == generation && self.pauseState.phase == .settling
+                    if (self.liveGate.running || settling), !frame.rgba.isEmpty, let token = self.displayGeneration {
+                        self.screen.offer(frame.rgba, field: frame.field, generation: token)
+                    }
+                    if settling { self.pauseState.settle(generation: generation) }
                     if self.liveGate.running {
                         self.stereo.checkRoute(now: ProcessInfo.processInfo.systemUptime)
                         let trim = self.stereo.receive(frame.pcm, ticket: soundTicket)
                         self.liveGate.adjustNext(by: trim)
                         if self.stereo.blocked { self.pauseLive(message: "Audio shutdown incomplete."); return }
-                        if !frame.rgba.isEmpty,let token=self.displayGeneration{
-                            self.screen.offer(frame.rgba,field:frame.field,generation:token)
-                        }
                         self.status.stringValue = "LIVE PAL | Field \(frame.field) | PCM received \(self.liveAudioFrames)"
                     }
                     self.refresh()
@@ -738,14 +777,32 @@ final class CollectionWindow: NSWindowController {
         guard stereo.armed, firstAudioTicket != nil else { throw CollectionError.protocolError("Audio did not arm") }
         _ = keyboard.update(key: 123, down: true)
         _ = keyboard.update(key: 3, down: true)
-        try wait("Live preview did not advance 100 fields", seconds: 12) { self.currentField >= baseline + 100 }
-        guard handleEscape(repeated:false),!pauseOverlay.isHidden else{
-            throw CollectionError.protocolError("Escape did not show pause overlay")
+        // Route real AppKit event objects locally. No synthetic system input or focus change.
+        func key(_ code: UInt16 = 53, repeatKey: Bool = false,
+                 flags: NSEvent.ModifierFlags = [], type: NSEvent.EventType = .keyDown) -> Bool {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window?.windowNumber ?? 0,
+                    context: nil, characters: code == 53 ? "\u{1b}" : (code == 9 ? "v" : " "),
+                    charactersIgnoringModifiers: code == 9 ? "v" : "",
+                    isARepeat: repeatKey, keyCode: code) else { return false }
+            return consumePlayKey(event)
+        }
+        try wait("Live preview did not reach an outstanding step", seconds: 12) {
+            self.currentField >= baseline + 100 && self.liveGate.inFlight
+        }
+        let beforePause = currentField
+        guard !key(flags: .command), !key(flags: .shift), !key(type: .keyUp), liveGate.running,
+              key(), !pauseOverlay.isHidden, pauseState.phase == .settling,
+              key(), key(9), visualSheet == nil, !liveGate.running, pauseState.phase == .settling else {
+            throw CollectionError.protocolError("Escape did not guard the pending step")
         }
         try wait("Live step did not drain", seconds: 10) { !self.liveGate.inFlight }
-        guard pauseState.phase == .paused,!pauseOverlay.isHidden,
-              handleEscape(repeated:true),!liveGate.running else{
-            throw CollectionError.protocolError("Pause state or autorepeat guard failed")
+        guard pauseState.phase == .paused, pauseOverlay.state == pauseState, !pauseOverlay.isHidden,
+              pauseOverlay.frame == screen.bounds, screen.subviews.last === pauseOverlay,
+              pauseOverlay.bigPicture == (collectionPresentation.mode == .bigPicture),
+              currentField == beforePause + 1, screen.field == currentField,
+              key(repeatKey: true), key(49, repeatKey: true), !liveGate.running else {
+            throw CollectionError.protocolError("Paused field, layout or key repeat mismatch")
         }
         guard stereo.retired, stereo.armed, stereo.totals.retired == 1, audit.compared > 0 else {
             throw CollectionError.protocolError("Pause retained audio")
@@ -759,14 +816,43 @@ final class CollectionWindow: NSWindowController {
               liveAudioFrames > 0, screen.hasFrame else {
             throw CollectionError.protocolError("Pause/input/PCM/raster qualification failed")
         }
-        guard handleEscape(repeated:false),liveGate.running,pauseOverlay.isHidden,
-              handleEscape(repeated:true),liveGate.running else{
+        func panelButtons() -> [NSButton] {
+            pauseOverlay.layoutSubtreeIfNeeded()
+            return pauseOverlay.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden && $0.isEnabled }
+        }
+        guard let pausedGeneration = activeGeneration, panelButtons().count == 2,
+              !key(9, flags: .command), !key(9, flags: .shift), key(9, repeatKey: true), visualSheet == nil else {
+            throw CollectionError.protocolError("Unavailable actions or modified V opened the studio")
+        }
+        performPauseAction(.resume, generation: pausedGeneration &+ 1)
+        guard !liveGate.running else { throw CollectionError.protocolError("Stale resume") }
+        let beforeStudio = audit.compared
+        if collectionPresentation.mode == .bigPicture {
+            panelButtons()[1].performClick(nil)
+        } else if !key(9) {
+            throw CollectionError.protocolError("V did not reach the studio")
+        }
+        try wait("Studio sheet did not attach", seconds: 12) { self.window?.attachedSheet != nil }
+        guard let sheet = visualSheet, window?.attachedSheet === sheet, stereo.retired,
+              !liveGate.running, screen.drained, panelButtons().isEmpty, !key(), !key(9) else {
+            throw CollectionError.protocolError("Studio sheet did not own pause input")
+        }
+        performPauseAction(.resume, generation: pausedGeneration)
+        window?.endSheet(sheet, returnCode: .cancel)
+        try wait("Studio sheet did not restore pause", seconds: 12) { self.visualSheet == nil && !self.busy }
+        guard !liveGate.running, stereo.retired, audit.compared == beforeStudio,
+              currentField == frozen, screen.field == frozen, activeGeneration == pausedGeneration,
+              pauseState.phase == .paused, !pauseOverlay.isHidden, panelButtons().count == 2 else {
+            throw CollectionError.protocolError("Studio close advanced the paused session")
+        }
+        print("PASS Copper controls: real Visual Studio sheet, input isolation, frozen field and audio, explicit resume")
+        guard key(), liveGate.running, pauseOverlay.isHidden, key(repeatKey: true), liveGate.running else {
             throw CollectionError.protocolError("Escape resume or repeat guard failed")
         }
         guard stereo.ticket != nil, stereo.ticket != firstAudioTicket else {
             throw CollectionError.protocolError("Resume did not create a fresh graph")
         }
-        print("PASS Escape pause OSD, held-key repeat guard, neutral input and scoped resume")
+        print("PASS Escape pause OSD, final field, pending press, modified keys, held-key repeat guard, neutral input and scoped resume")
         try wait("Resume did not advance", seconds: 8) { self.currentField >= frozen + 20 }
         let secondAudioTicket = stereo.ticket
         pauseLive(message: nil)
@@ -815,10 +901,13 @@ final class CollectionWindow: NSWindowController {
         // A paused studio must leave the graph retired. Resume only on a fresh
         // host command and compare both PCM channels after the edit.
         let restoredSelection = screen.visualSelection
-        guard stereo.retired, stereo.armed, stereo.ticket == nil, !liveGate.running,
+        guard panelButtons().count == 2, stereo.retired, stereo.armed, stereo.ticket == nil, !liveGate.running,
               audit.compared == comparedBeforeEditing, stereo.totals.retired == totals.retired,
-              currentField == fieldBeforeVisual, keyboard.ports.0 == 0, keyboard.ports.1 == 0,
-              handleEscape(repeated: false), liveGate.running,
+              currentField == fieldBeforeVisual, keyboard.ports.0 == 0, keyboard.ports.1 == 0 else {
+            throw CollectionError.protocolError("Unexpected change before button resume")
+        }
+        panelButtons()[0].performClick(nil)
+        guard liveGate.running, pauseOverlay.isHidden, panelButtons().isEmpty,
               let third = stereo.ticket, third != firstAudioTicket, third != secondAudioTicket else {
             throw CollectionError.protocolError("Visual edit leaked audio or resumed a stale graph")
         }

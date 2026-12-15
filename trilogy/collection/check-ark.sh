@@ -9,7 +9,7 @@ fixture=$(python3 -c 'import sys;from pathlib import Path;print(Path(sys.argv[1]
 manuals=$(CDPATH= cd -- "$4" && pwd)
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]
 [ "$(git -C "$musashi" rev-parse HEAD)" = 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd ]
-git -C "$ark" diff --quiet 75b037226912f610f1f7ce156a0d0e4808f67a51 -- runtime/ark_session.c runtime/ark_session.h interface-engine/InterfacePauseOverlay.swift \
+git -C "$ark" diff --quiet 46b007d3f18397602141c44b578e6dfb76913715 -- runtime/ark_session.c runtime/ark_session.h interface-engine/InterfacePauseOverlay.swift \
     runtime/ark_stereo_queue.c runtime/ark_stereo_queue.h runtime/apple/ARKNative.h \
     runtime/apple/ARKRealtimeStereo.swift audio/paula_hd/apple/PaulaAdaptiveBuffer.swift audio/paula_hd/apple/PaulaAudioRoutes.swift
 cd "$root"

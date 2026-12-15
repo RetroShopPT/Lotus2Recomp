@@ -1,6 +1,6 @@
 # Collection host and embedded user manual
 
-Edition 0.1.6 — MG-03C and IE15 development application.
+Edition 0.1.6 — Copper build 7 with MG-03C and IE15.
 
 ## Documentation policy
 
@@ -21,15 +21,15 @@ gate checks structure and version, not independent linguistic quality.
 
 On an Apple Silicon Mac with Xcode Command Line Tools, Python 3 and
 prebuilt Musashi at revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd,
-use AmigaRecompKit revision 75b037226912f610f1f7ce156a0d0e4808f67a51.
+use AmigaRecompKit revision 46b007d3f18397602141c44b578e6dfb76913715.
 The following command creates a new local app.
 
 ```sh
 python3 trilogy/manual-reader/package.py \
-  --localizations /path/to/private/manuals/0.1.6-IE15-Stereo \
+  --localizations /path/to/private/manuals/0.1.6-Copper \
   --ark-source /path/to/AmigaRecompKit \
   --musashi /path/to/musashi \
-  --output 'build/Ultimate Lotus Trilogy - 0.1.6 IE15 Stereo.app'
+  --output 'build/Ultimate Lotus Trilogy - 0.1.6 Copper.app'
 ```
 
 The private directory supplies pt-PT.md, es.md, fr.md, de.md, it.md and ja.md.
@@ -125,7 +125,7 @@ The 0.1.4 qualification package reconciles the D12 collection and IE13 recovery 
 
 ## Pause overlay build supplement
 
-The collection links the shared pinned `InterfacePauseOverlay.swift` source. Escape pauses and, after the outstanding request is complete, Escape resumes. See [pause overlay qualification](../collection/PAUSE-OVERLAY.md). Edition 0.1.6 covers the overlay and stereo lifecycle in all seven manuals.
+The collection links the shared pinned `InterfacePauseOverlay.swift` source. Escape pauses and, after the outstanding request is complete, Escape resumes. See [pause overlay qualification](../collection/PAUSE-OVERLAY.md). Use the seven Copper manuals. The combined build adds optional Resume and Visual Studio buttons and the V shortcut.
 
 ## IE15 and MG-03C
 

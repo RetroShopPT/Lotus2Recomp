@@ -1,7 +1,7 @@
 <!-- manual-version: 0.1.6 -->
 <!-- locale: en -->
 # Ultimate Lotus Trilogy
-User and developer manual · Edition 0.1.6 · MG-03C / D12 / IE15 · 15 December 2026
+User and developer manual · Edition 0.1.6 · Copper 7 / MG-03C / D12 / IE15 · 15 December 2026
 
 ## 1. About this edition
 Ultimate Lotus Trilogy is an independent research project for running the three classic Amiga Lotus games in one Apple Silicon macOS application, using AmigaRecompKit. It is not an official release of the original games.
@@ -13,7 +13,7 @@ Ultimate Lotus Trilogy is an independent research project for running the three 
 The current development app provides a three-title collection, embedded manual and experimental continuous Lotus II reference preview. Lotus I and III remain unavailable; the separate Ultimate Lotus II application is unchanged. Native ARM64 host execution does not imply a complete native translation of the original 68000 game.
 
 ## 2. Requirements and first test
-To run the packaged app, use an Apple Silicon Mac and your own supported Lotus II reference ADF. The worker checks its size and SHA-256. No game, ADF, ROM, artwork or music is bundled. Building the worker requires Xcode Command Line Tools, Python 3 and Musashi at 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. Building the app also requires AmigaRecompKit at 75b037226912f610f1f7ce156a0d0e4808f67a51 and the six private translations.
+To run the packaged app, use an Apple Silicon Mac and your own supported Lotus II reference ADF. The worker checks its size and SHA-256. No game, ADF, ROM, artwork or music is bundled. Building the worker requires Xcode Command Line Tools, Python 3 and Musashi at 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. Building the app also requires AmigaRecompKit at 46b007d3f18397602141c44b578e6dfb76913715 and the six private translations.
 
 From the repository root, with Musashi already built:
 ```sh
@@ -34,7 +34,9 @@ Select Lotus II, choose Select Reference ADF… and click Start Reference Sessio
 
 To hear the original mix, tick Live Stereo before starting or resuming Run Live Preview. Each new session starts muted. The app uses the Mac’s default stereo output and leaves system volume and device settings alone. Untick to mute at any time. Help > Live Stereo opens these instructions offline.
 
-Run Live Preview requests one PAL field at a time, nominally 50 per second. Use the arrow keys and Space for port 1, and WASD and F for port 2 (physical key positions). Opposite directions cancel. Escape or Pause Live Preview freezes the preview, releases the keys and discards queued audio. The overlay shows the last image as the current request finishes. When paused, press Escape again or click Run Live Preview. Press the controls again after resuming. Opening Help or leaving the window also pauses playback. Returning to the window does not resume it. Use Stop Session before choosing another title.
+Run Live Preview requests one PAL field at a time, nominally 50 per second. Use the arrow keys and Space for port 1, and WASD and F for port 2 (physical key positions). Opposite directions cancel. Escape or Pause Live Preview freezes the preview, releases the keys and discards queued audio. The pause panel keeps the last valid image visible. Wait for the current field to finish before resuming. Holding Escape down does not resume play. Choose Big Picture before starting for a larger panel when space allows. Press the controls again after resuming. Opening Help or leaving the window also pauses playback. Returning to the window does not resume it. Use Stop Session before choosing another title.
+
+In the Copper pause panel, press ESC or click Resume to continue. With Metal, press V or click Visual Studio to change the picture. Closing the studio leaves the session paused. Narrow panels show only Resume. V still works when the editor is available.
 
 ## 4. Game settings and personal data
 
@@ -93,6 +95,6 @@ ARK Session Engine tracks transitions and rejects stale generations. The host al
 • No initial image: valid raster output can take time.
 • If Live Stereo is silent, check that Run Live Preview is running. Advance 8 Fields and Run Boot Probe always stay silent. If the output changes or the queue fills, pause, check the Mac’s output, tick Live Stereo again and resume. If you see Retry Stop Session, click Stop Session before restarting.
 
-MG-03C adds optional stereo output and direct help to the D12 and IE14 preview. The offline test compares both PCM channels, checks pause and restart, and simulates output changes. Listening tests, device latency, sustained display timing, physical controllers, full races, saves and recoverable updates still need validation. Lotus I and III require independent adapters before live switching can be tested. See VALIDATION.md and collection/REFERENCE-RESEARCH.md.
+The Copper build combines IE15, D12, optional stereo output and direct help. The offline test compares both PCM channels, checks pause and restart, and simulates output changes. Listening tests, device latency, sustained display timing, physical controllers, full races, saves and recoverable updates still need validation. Lotus I and III require independent adapters before live switching can be tested. See VALIDATION.md and collection/REFERENCE-RESEARCH.md.
 
 Original games: Magnetic Fields / Gremlin. Trademarks and original game content belong to their respective owners. The project is independent; keep applicable source and third-party licenses, including Musashi. Do not distribute original game data or derived binaries without sufficient rights.
