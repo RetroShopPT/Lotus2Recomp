@@ -30,6 +30,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let activeEngine:AmigaCPUEngine,hybridAvailable:Bool
     private let activeVideo:AmigaVideoStandard
     private let changed:(AmigaGameConfiguration)->Void
+    private let makeAudioControls: (() -> NSView?)?
+    private(set) var audioPageActive = false
     private let readVisual:(()->AmigaGameConfiguration?)?
     private let applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?
     private var feedbackSheet:NSWindow?
@@ -87,12 +89,13 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     init(title:String,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,hybridAvailable:Bool,
          displayNames:[String],activeVideo:AmigaVideoStandard = .pal,changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,buildVersion:String="Research preview",
          checkUpdates:(()->Void)?=nil,showAbout:(()->Void)?=nil,themeDefaults:UserDefaults = .standard,
-         dashboardSnapshot:[String:[InterfaceReading]]=[:],featureSnapshot:[InterfaceFeatureRow]=[],featureTicket:((LotusStudioAction)->InterfaceActionTicket?)?=nil,featureAction:((LotusStudioAction,InterfaceActionTicket)->Void)?=nil,readVisual:(()->AmigaGameConfiguration?)?=nil,applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?=nil,studioSampler:(()->[AmigaControllerSample])?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,closed:@escaping()->Void) {
+         dashboardSnapshot:[String:[InterfaceReading]]=[:],featureSnapshot:[InterfaceFeatureRow]=[],featureTicket:((LotusStudioAction)->InterfaceActionTicket?)?=nil,featureAction:((LotusStudioAction,InterfaceActionTicket)->Void)?=nil,readVisual:(()->AmigaGameConfiguration?)?=nil,applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?=nil,studioSampler:(()->[AmigaControllerSample])?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,makeAudioControls:(()->NSView?)?=nil,closed:@escaping()->Void) {
         config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
         self.activeVideo=activeVideo;self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.configureControllers=configureControllers;self.closed=closed
         self.buildVersion=buildVersion;self.checkUpdates=checkUpdates;self.showAbout=showAbout
         self.captureFrames=captureFrames;self.recordCapture=recordCapture;self.eraseCapture=eraseCapture
         self.studioSampler=studioSampler;self.dashboardSnapshot=dashboardSnapshot;self.featureSnapshot=featureSnapshot;self.featureTicket=featureTicket;self.featureAction=featureAction
+        self.makeAudioControls=makeAudioControls
         self.readVisual=readVisual;self.applyVisual=applyVisual
         let profile=LotusInterfaceProfile.make(hybridAvailable:hybridAvailable)
         self.interfaceProfile=profile;self.navigation=InterfaceNavigation(profile)
@@ -102,6 +105,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                           styleMask:[.titled,.closable,.resizable,.utilityWindow],backing:.buffered,defer:false)
         panel.title=title+" — Interface Studio";panel.isReleasedWhenClosed=false
         panel.contentMinSize=NSSize(width:850,height:580)
+        panel.collectionBehavior.insert(.fullScreenAuxiliary)
         super.init(window:panel);panel.delegate=self;AmigaDemosceneTheme.apply(panel)
         panel.contentView=rootView
         makeStudio()
@@ -647,6 +651,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         featureAction?(action,ticket)
     }
     private func render(){
+        audioPageActive = page == 3 && !closingStudio
         featureButtons.removeAll()
         controlIndex=nil;clearStudioHighlight();showcase?.pause();showcase=nil
         engineInfo=nil;videoInfo=nil;maskButtons.removeAll();maskInfo=nil;sliderReadouts.removeAll()
@@ -751,7 +756,13 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         case 3:
             row("Master volume",slider(config.volume,#selector(volumeChanged(_:))))
             row("Mute",toggle(config.muted,#selector(muteChanged(_:))))
-            note("Paula • four channels • 48 kHz stereo. Volume is applied to host playback only; the original game PCM is unchanged.")
+            if let editor=makeAudioControls?(){
+                contents.addArrangedSubview(editor)
+                editor.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+                note("Select a preset or adjust the sliders, then choose Apply Digital HD. Original stereo and Spatial 3D replace EQ. Changes to the audio graph last for this session.")
+            }else{
+                note("Paula • four channels • 48 kHz stereo. Master volume controls playback.")
+            }
         case 4:
             row("Controller backend",pop(["GameController","Classic USB HID"],config.classicHID ? 1:0,#selector(backendChanged(_:))))
             row("Swap controller ports",toggle(config.swapPorts,#selector(swapChanged(_:))))
@@ -782,7 +793,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Showcase",NSButton(title:"Demoscene & Game Archive",target:self,action:#selector(openShowcase)))
             row("Play",NSButton(title:"Return to Game",target:self,action:#selector(done)))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
-            note("Open Interface Studio with Command-comma in windowed mode. F1 / Control-Command-O opens Quick Settings over the game in either display mode. Control-Command-F exits or enters game-only fullscreen. If the race was already paused, returning preserves that pause.")
+            note("Open Interface Studio with Command-comma in a window or full screen. F1 / Control-Command-O opens Quick Settings over the game in either display mode. Control-Command-F exits or enters game-only fullscreen. If the race was already paused, returning preserves that pause.")
         case 6:
             row("Soft Picture",toggle(config.softEnabled,#selector(softChanged(_:))))
             row("Smooth Motion (experimental)",toggle(config.motionEnabled,#selector(motionChanged(_:))))
@@ -974,7 +985,14 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             hybridAvailable:true,displayNames:names,
             changed:{state=$0;updates+=1},fullscreen:{full+=1},buildVersion:"Test",themeDefaults:testDefaults,
             featureSnapshot:features,featureTicket:{testHost.actionTicket(for:$0)},
-            featureAction:{action,ticket in precondition(testHost.canOpen(action,ticket:ticket));studioAction=action},closed:{closes+=1})
+            featureAction:{action,ticket in precondition(testHost.canOpen(action,ticket:ticket));studioAction=action},
+            makeAudioControls:{
+                #if PAULA_HD_RC2
+                return LotusPaulaControls.host(model:PaulaStudioModel(),send:{_ in})
+                #else
+                return nil
+                #endif
+            },closed:{closes+=1})
         func controls(_ root:NSView)->[NSControl]{
             (root as? NSControl).map{[$0]} ?? root.subviews.flatMap{controls($0)}
         }
@@ -999,6 +1017,17 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.studioTitle.stringValue.contains("INTERFACE ENGINE"))
         precondition(panel.window?.title.contains("Interface Studio") == true)
         for item in panel.interfaceProfile.pages{tab(item.id);precondition(panel.navButtons.filter{$0.state == .on}.count==1)}
+        #if PAULA_HD_RC2
+        tab(3)
+        let editor=panel.contents.arrangedSubviews.first{$0.identifier?.rawValue=="Lotus.PaulaHD"}
+        precondition(panel.audioPageActive && editor != nil && panel.window!.collectionBehavior.contains(.fullScreenAuxiliary))
+        precondition(LotusPaulaControls.Preset.allCases.allSatisfy{$0.gains.valid})
+        precondition(LotusPaulaControls.Preset.warm.gains == PaulaStudioEQ(bass:3,middle:0,treble:-2))
+        precondition(LotusPaulaControls.Preset.clarity.gains == PaulaStudioEQ(bass:-1,middle:2,treble:2))
+        tab(5)
+        precondition(!panel.audioPageActive && editor!.superview==nil)
+        print("PASS: Paula HD page, monitor model, EQ presets, fullscreen auxiliary and page teardown")
+        #endif
         tab(8)
         let labels=controls(panel.contents).compactMap{($0 as? NSTextField)?.stringValue}
         for feature in features {
@@ -1148,5 +1177,5 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     func windowDidResignKey(_ notification:Notification){studioInput.reset()}
     func windowDidBecomeKey(_ notification:Notification){studioInput.reset()}
-    func windowWillClose(_ notification:Notification){closingStudio=true;featureButtons.removeAll();if let sheet=feedbackSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};feedbackSheet=nil;invalidateMenu?();invalidateMenu=nil;menuCommand=nil;if let sheet=menuSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};menuSheet=nil;invalidateVisualSheet?();invalidateVisualSheet=nil;if let sheet=visualSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};visualSheet=nil;inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
+    func windowWillClose(_ notification:Notification){closingStudio=true;audioPageActive=false;featureButtons.removeAll();if let sheet=feedbackSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};feedbackSheet=nil;invalidateMenu?();invalidateMenu=nil;menuCommand=nil;if let sheet=menuSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};menuSheet=nil;invalidateVisualSheet?();invalidateVisualSheet=nil;if let sheet=visualSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};visualSheet=nil;inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
 }

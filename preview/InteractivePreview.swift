@@ -58,10 +58,10 @@ private enum PreviewBuild {
     static let updatesAllowed=true
     static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.30 Hybrid — Qualification"
+    static let version="0.31 Hybrid — Qualification"
     static let hybridAvailable=true
     #else
-    static let version="0.30 — Test"
+    static let version="0.31 — Test"
     static let hybridAvailable=false
     #endif
 }
@@ -347,15 +347,18 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         #endif
     }
     @objc private func selectPaulaProfile(_ sender:NSMenuItem){
+        changePaulaProfile(spatial:sender.tag==1)
+    }
+    private func changePaulaProfile(spatial:Bool,fromAudioPage:Bool=false){
         guard ready,paused,!busy,!closing,!smoke,!audioSmoke,window.attachedSheet==nil,
-              configurationPanel==nil,quickOverlay==nil,manualViewer==nil,mappingPanel==nil else {
+              (configurationPanel==nil || (fromAudioPage && configurationPanel?.audioPageActive==true)),
+              quickOverlay==nil,manualViewer==nil,mappingPanel==nil else {
             statusLabel?.stringValue="Pause the game and close Studio before changing audio.";return
         }
         #if PAULA_HD_RC2
-        guard studioCapture.state != .recording else{studioModel.status="Stop capture before switching audio profiles.";return}
+        guard studioCapture.state != .recording,!studioExportInFlight else{studioModel.status="Finish capture or export before switching audio profiles.";return}
         #endif
-        let spatial=sender.tag==1
-        guard spatial != raw4Active || (!spatial && audio?.digitalActive==true) else{return}
+        guard spatial != raw4Active || audio == nil || (!spatial && audio?.digitalActive==true) else{return}
         if spatial {
             guard audioBackend=="ARK Original" else {statusLabel.stringValue="Spatial requires the shared ARK audio build.";return}
             let confirm=NSAlert();confirm.messageText="Paula Spatial 3D"
@@ -405,7 +408,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     #if PAULA_HD_RC2
     @objc private func openPaulaStudio(){
-        guard ready,!closing,!smoke,!audioSmoke,!gameOnly,configurationPanel==nil,quickOverlay==nil,
+        if let panel=configurationPanel, panel.window?.attachedSheet==nil {
+            panel.openHostPage(3);panel.window?.makeKeyAndOrderFront(nil);return
+        }
+        guard ready,!closing,!smoke,!audioSmoke,configurationPanel==nil,quickOverlay==nil,
               manualViewer==nil,mappingPanel==nil,window.attachedSheet==nil else{return}
         if let p=studioPanel{
             if !p.isVisible{studioModel.reading=nil;refreshPaulaOutputs()}
@@ -413,6 +419,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
         let p=NSPanel(contentRect:NSRect(x:0,y:0,width:680,height:660),
                       styleMask:[.titled,.closable,.resizable,.utilityWindow],backing:.buffered,defer:false)
+        p.collectionBehavior.insert(.fullScreenAuxiliary)
         p.title="Paula HD Engine — Studio RC6";p.isReleasedWhenClosed=false
         p.isFloatingPanel=true;p.hidesOnDeactivate=false
         p.contentViewController=NSHostingController(rootView:PaulaStudioView(model:studioModel,
@@ -437,7 +444,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             audio=try HostPCMOutput(muted:configuration.muted,ntsc:activeVideo == .ntsc,
                                     eqGains:[q.bass,q.middle,q.treble],outputID:selectedPaulaOutput,bufferProfile:bufferProfileForSession)
             audio?.setVolume(configuration.volume,muted:configuration.muted)
-            audio?.suspend();audioError=nil;studioModel.status="Digital HD applied — resume with Esc"
+            audio?.suspend();audioError=nil;studioModel.status="Digital HD applied. Return to the game to listen."
         }catch{fallbackToOriginal("EQ output unavailable: "+String(describing:error))}
         refreshAudioMenu()
     }
@@ -467,7 +474,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             audio?.setVolume(configuration.volume,muted:configuration.muted)
             audio?.suspend()
             selectedPaulaOutput=desired;selectedBufferProfile=requestedBuffer;audioError=nil
-            studioModel.status="Output and buffer applied — resume with Esc"
+            studioModel.status="Output and buffer applied for this session."
         }catch{fallbackToOriginal("Output selection failed: "+String(describing:error))}
         refreshAudioMenu();refreshPaulaOutputs()
     }
@@ -825,9 +832,44 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         case .displaySettings,.audioSettings,.controllerSettings:break // handled above
         }
     }
+    private func makePaulaEditor(scope:UUID)->NSView? {
+        #if PAULA_HD_RC2
+        guard studioVisualScope==scope,!smoke,!audioSmoke else{return nil}
+        refreshAudioMenu();refreshPaulaOutputs();syncStudioCapture()
+        return LotusPaulaControls.host(model:studioModel){[weak self] action in
+            guard let self=self,self.studioVisualScope==scope,self.ready,self.paused,!self.closing,
+                  let panel=self.configurationPanel,panel.audioPageActive,panel.window?.attachedSheet==nil,
+                  self.window.attachedSheet==nil,self.mappingPanel==nil,self.manualViewer==nil,self.quickOverlay==nil else{return}
+            guard !self.busy else{self.studioModel.status="Finishing the current frame. Try again when paused.";return}
+            guard !self.studioExportInFlight else{self.studioModel.status="Finishing export…";return}
+            switch action {
+            case .original,.spatial:
+                self.changePaulaProfile(spatial:action == .spatial,fromAudioPage:true)
+                self.studioModel.status=self.statusLabel.stringValue
+            case .eq: self.applyPaulaEQ()
+            case .output: self.applyPaulaOutput()
+            case .refresh: self.refreshPaulaOutputs()
+            case .capture: self.togglePaulaCapture()
+            case .master: self.exportPaulaCapture()
+            case .voices: self.exportPaulaVoices()
+            case .discard: self.discardPaulaCapture()
+            case .monitor:
+                // The live meter needs a running game. Preserve a manual pause.
+                panel.close()
+                if self.configurationPanel == nil { self.openPaulaStudio() }
+            }
+        }
+        #else
+        return nil
+        #endif
+    }
     @objc private func showConfiguration(){
-        guard ready,!closing,!gameOnly,manualViewer==nil,quickOverlay==nil,window.attachedSheet==nil else{return}
+        guard ready,!closing,manualViewer==nil,quickOverlay==nil,window.attachedSheet==nil else{return}
         if let panel=configurationPanel {panel.window?.makeKeyAndOrderFront(nil);return}
+        #if PAULA_HD_RC2
+        // Keep only one editor on screen, without destroying its session state.
+        studioPanel?.orderOut(nil)
+        #endif
         let dashboardSnapshot=interfaceDashboardSnapshot()
         // Existing counters only; keep the old detailed entry snapshot and add scoped capability rows.
         var metrics:[InterfaceMetric]=[.init(.performance,"Render errors",Double(renderErrors),unit:"count"),
@@ -870,6 +912,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 guard self.attractCapture.start(now:ProcessInfo.processInfo.systemUptime) else{return false}
                 self.resumeAfterConfiguration=true;return true
             },eraseCapture:{[weak self] in self?.attractCapture.clear()},
+            makeAudioControls:{[weak self] in self?.makePaulaEditor(scope:scope)},
             closed:{[weak self] in
                 guard let self=self else{return}
                 self.studioVisualScope=nil;self.mappingPanel?.close();self.configurationPanel=nil;self.studioReturnGate.begin()

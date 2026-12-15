@@ -1,8 +1,8 @@
 # Ultimate Lotus 2 — User manual
 
-**Manual edition:** 0.30 | 15 December 2026
+**Manual edition:** 0.31 | 15 December 2026
 
-Private test package 0.30: Display D12, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.31: Display D12, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 ## 1. Getting started
 
@@ -33,7 +33,7 @@ The qualification package has an ad hoc signature and is not notarised. Use only
 | Help > User Manual… | Built-in manual |
 | Command-Q | Quit |
 
-F5/F9 for save and restore are planned, not available in 0.30. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
+F5/F9 for save and restore are planned, not available in 0.31. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
 
 The new Demoscene pause overlay is shown over the frozen game image when Escape pauses the guest. PAUSING means the current worker request is still settling; wait for PAUSED before pressing Escape again. The overlay follows the shared UI language, consumes no input itself, and does not change guest timing. Audio is suspended, queued host PCM is flushed, and held controls are neutralized. Fresh Escape resumes only after the worker boundary. F1 and Studio retain their own input ownership.
 
@@ -48,7 +48,7 @@ Studio pauses gameplay when required and resumes only if it owned the pause. The
 | Play | Session and Showcase access |
 | Display | Video, FPS, image and effects |
 | CRT Studio | Phosphor masks and profiles |
-| Audio | Volume and mute |
+| Audio | Volume, mute, Paula HD sound, output, latency and capture |
 | Controllers | Input backend, ports and mapping |
 | CPU Engine | CPU engine and diagnostics |
 | Enhancements | Soft Picture, Smooth Motion and research options |
@@ -100,11 +100,13 @@ Direct EDR (no bloom) is a new D12 launch-only option, default off. It uses a di
 
 ## 5. CPU Engine
 
-NEO68K 68000 Timing T3 is the experimental default in 0.30. On the first normal launch the app selects T3 once and keeps your other settings. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
+NEO68K 68000 Timing T3 is the experimental default in 0.31. On the first normal launch the app selects T3 once and keeps your other settings. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
 
 In Interface Studio > CPU Engine, check the active CPU and the selection for the next launch. Choose Classic 1.0 RC1 for the previous profile or Musashi for compatibility. Quit and reopen to switch. Your choice is saved. The app stops on a CPU fault without replaying the instruction. To recover, launch with `--cpu-musashi` and save your preferred CPU in the menu. `--cpu-rc1` and `--cpu-t3` are also available. Hybrid/AOT remains separate and unavailable in this build. The ADF stays on your Mac.
 
 ## 6. Audio
+
+Press Command-comma in a window or full screen, then choose Audio. Interface Studio pauses the game. Select Sound for Original stereo or experimental headphone Spatial 3D. For Digital HD, click Flat, Warm or Clarity or adjust Bass, Mid and Treble (±12 dB), then click Apply Digital HD. Applying EQ replaces Spatial. Use Output & latency to choose the device and buffer and apply both together. Use Capture to arm a recording, return to the game and pause to finish. Choose Live Studio… for the separate live spectrum and meters. A game paused before opening Studio remains paused on return.
 
 Use Master volume and Mute in Audio or Quick Settings. ARK Original stereo PCM at 48 kHz is the default. Audio > Paula HD Engine — Studio… offers optional Digital HD EQ, Spatial 3D for headphones, output device selection and RC6 buffer profiles. Pause the game and stop capture before applying EQ, output or buffer changes; resume with Esc. Original/fixed is recommended. Adaptive, Low Latency and experimental Ultra Low Latency adjust host scheduling, not the guest clock. Device and buffer settings are session-local; failures attempt Original on the system default. Capture can record up to 30 seconds; export completed private stereo FLAC or four RAW4 chip-voice stems while paused, not music-only stems. Do not redistribute captured game audio. Physical route changes, listening and latency need further tests.
 
@@ -150,7 +152,7 @@ The shared Backup Engine belongs to AmigaRecompKit. Save & Backup uses a Lotus-s
 Show Backup Folder… opens `~/Library/Application Support/Ultimate Lotus 2 Recomp/Backups/Qualification-027`. Normal exit attempts a backup of changed settings. Recent valid duplicates are skipped. No automatic deletion; a crash may prevent the exit backup. For a second copy, manually copy backups to a private Google Drive folder and verify sync before deleting any local copy. Automatic cloud sync, conflict handling, retention and full personal-data export are pending.
 
 ### Save States — in development
-Race Save States is disabled. Neither settings backups nor Showcase captures restore a race. Planned: F5/F9, save slots with thumbnails, autosave, last-session resume and rewind. A full state requires consistent CPU, RAM, chipset, timing, audio and input, plus game/engine compatibility and trainer metadata. Replay-based checkpoints are being researched: they reconstruct the machine from boot and recorded inputs, validating a state fingerprint; not an instant snapshot and not available in this build. **Do not use F5/F9 to save progress in 0.30.**
+Race Save States is disabled. Neither settings backups nor Showcase captures restore a race. Planned: F5/F9, save slots with thumbnails, autosave, last-session resume and rewind. A full state requires consistent CPU, RAM, chipset, timing, audio and input, plus game/engine compatibility and trainer metadata. Replay-based checkpoints are being researched: they reconstruct the machine from boot and recorded inputs, validating a state fingerprint; not an instant snapshot and not available in this build. **Do not use F5/F9 to save progress in 0.31.**
 
 ## 10. Trainer Engine — in development
 

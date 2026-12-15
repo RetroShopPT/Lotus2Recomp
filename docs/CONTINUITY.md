@@ -145,3 +145,16 @@ Sparkle upgrade. The app uses the previously stored local reference.
 No disk image or game-derived AOT output was added to the release.
 Further work requires real board timing, live board-specific DMA grants
 and controlled one- and two-player sessions.
+
+## 2026-12-15 · Progressive 0.31 · Interface Studio audio
+
+Based on 26b392f. Added RC6 Sound, Output & latency and Capture directly to
+Audio, using the existing session model and host graph. Command-comma also
+opens the auxiliary panel in full screen. Returning to the live meter
+preserves the original pause owner. The release channel remains unchanged.
+The pinned 0.30 dependencies and private local reference are unchanged.
+On Apple M1 Pro, make check, neo68k-adapter-check, pause-overlay-check and
+preview-check passed, including the hosted Audio page, EQ presets and
+page teardown. Physical routes and listening need manual qualification.
+Next, add a display-aware performance option, test CPU choices and verify
+the complete candidate with the existing isolated app procedure.
