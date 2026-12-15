@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
@@ -18,7 +18,8 @@ SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
 INTERFACE = ROOT / "trilogy" / "interface"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
-ARK_SESSION_PIN = "75b037226912f610f1f7ce156a0d0e4808f67a51"
+ARK_SESSION_PIN = "114ca5b42d7f786a7df0377936c57d7fa2617c16"
+INTERFACE_PIN = "be90e01c1a950780127900b6df06620b5024fd06"
 
 
 def check_document(path, locale):
@@ -40,7 +41,7 @@ def check_document(path, locale):
         raise ValueError(f"{locale}: empty or incomplete chapter")
     if any("Live Stereo" not in chapters[i] for i in (2, 7)):
         raise ValueError(f"{locale}: missing playback or recovery instructions")
-    if "IE15" not in chapters[3] or "macOS" not in chapters[3]:
+    if "IE16" not in chapters[3] or "macOS" not in chapters[3] or "ESC" not in chapters[2]:
         raise ValueError(f"{locale}: missing keyboard and controller instructions")
     return data, blocks
 
@@ -55,6 +56,7 @@ def main():
                         help="Private directory containing pt-PT.md, es.md, fr.md, de.md, it.md and ja.md")
     parser.add_argument("--musashi", required=True, type=Path, help="Prebuilt pinned Musashi checkout")
     parser.add_argument("--ark-source", required=True, type=Path, help="Pinned shared AmigaRecompKit session source")
+    parser.add_argument("--interface-source", required=True, type=Path, help="Pinned IE16 checkout")
     parser.add_argument("--output", required=True, type=Path, help="New .app path; existing apps are preserved")
     args = parser.parse_args()
     output = args.output.resolve()
@@ -62,6 +64,13 @@ def main():
         parser.error("output must be a new .app path")
     musashi = args.musashi.resolve()
     ark = args.ark_source.resolve()
+    ie = args.interface_source.resolve()
+    if subprocess.run(["git", "-C", str(ie), "diff", "--quiet", INTERFACE_PIN, "--",
+                       "interface-engine"]).returncode != 0:
+        parser.error("Shared interface sources differ from the qualified IE16 pin")
+    shared = [ie / "interface-engine" / f.name for f in sorted(INTERFACE.glob("Interface*.swift"))]
+    shared += [ie / "interface-engine" / f for f in
+               ("InterfaceVisualProfileEditor.swift", "InterfaceVisualProfileEditorPanel.swift")]
     if subprocess.run(["git", "-C", str(ark), "diff", "--quiet", ARK_SESSION_PIN, "--",
                        "runtime/ark_session.c", "runtime/ark_session.h", "interface-engine/InterfacePauseOverlay.swift",
                        "runtime/ark_stereo_queue.c", "runtime/ark_stereo_queue.h", "runtime/apple/ARKNative.h",
@@ -114,11 +123,11 @@ def main():
         metadata = {
             "CFBundleName": "Ultimate Lotus Trilogy",
             "CFBundleDisplayName": "Ultimate Lotus Trilogy - Development",
-            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ie15.stereo.qualification",
+            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ie16.qualification",
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "6",
+            "CFBundleVersion": "7",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
@@ -142,8 +151,8 @@ def main():
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionDisplayView.swift",
             *(ROOT / "preview" / source for source in ("DisplayEngine.swift", "GameConfiguration.swift", "PresentationTimeline.swift", "CRTMaskLibrary.swift", "DisplayD7.swift", "CRTDisplay.swift")),
             COLLECTION / "LivePreview.swift", COLLECTION / "CollectionTests.swift",
-            COLLECTION / "CollectionController.swift", COLLECTION / "CollectionIE15Tests.swift",
-            COLLECTION / "CollectionVisualTools.swift", COLLECTION / "CollectionVisualEditor.swift", *sorted(INTERFACE.glob("*.swift")), ark / "interface-engine/InterfacePauseOverlay.swift",
+            COLLECTION / "CollectionController.swift", COLLECTION / "CollectionIE16Tests.swift",
+            COLLECTION / "CollectionVisualTools.swift", COLLECTION / "CollectionVisualEditor.swift", INTERFACE / "BackupEngine.swift", *shared, ark / "interface-engine/InterfacePauseOverlay.swift",
             SOURCES / "main.swift", session, "-o", executable)
         run("codesign", "--force", "--sign", "-", stage)
         run("codesign", "--verify", "--deep", "--strict", stage)

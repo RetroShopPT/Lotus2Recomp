@@ -1,18 +1,25 @@
 #!/bin/sh
 # Private headless qualification of the actual native collection host.
 set -eu
-[ "$#" -eq 4 ] || { echo "Usage: $0 ARK_SOURCE MUSASHI PRIVATE_ADF EXISTING_MANUALS_DIR" >&2; exit 2; }
+[ "$#" -eq 5 ] || { echo "Usage: $0 ARK_SOURCE MUSASHI PRIVATE_ADF EXISTING_MANUALS_DIR IE16_SOURCE" >&2; exit 2; }
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 ark=$(CDPATH= cd -- "$1" && pwd)
 musashi=$(CDPATH= cd -- "$2" && pwd)
 fixture=$(python3 -c 'import sys;from pathlib import Path;print(Path(sys.argv[1]).resolve())' "$3")
 manuals=$(CDPATH= cd -- "$4" && pwd)
+ie=$(CDPATH= cd -- "$5" && pwd)
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]
 [ "$(git -C "$musashi" rev-parse HEAD)" = 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd ]
-git -C "$ark" diff --quiet 75b037226912f610f1f7ce156a0d0e4808f67a51 -- runtime/ark_session.c runtime/ark_session.h interface-engine/InterfacePauseOverlay.swift \
+git -C "$ark" diff --quiet 114ca5b42d7f786a7df0377936c57d7fa2617c16 -- runtime/ark_session.c runtime/ark_session.h interface-engine/InterfacePauseOverlay.swift \
     runtime/ark_stereo_queue.c runtime/ark_stereo_queue.h runtime/apple/ARKNative.h \
     runtime/apple/ARKRealtimeStereo.swift audio/paula_hd/apple/PaulaAdaptiveBuffer.swift audio/paula_hd/apple/PaulaAudioRoutes.swift
 cd "$root"
+# Only consume the pinned shared UI, excluding unrelated engine adapters.
+git -C "$ie" diff --quiet be90e01c1a950780127900b6df06620b5024fd06 -- interface-engine
+set -- trilogy/interface/BackupEngine.swift
+for src in trilogy/interface/Interface*.swift InterfaceVisualProfileEditor.swift InterfaceVisualProfileEditorPanel.swift; do
+    set -- "$@" "$ie/interface-engine/${src##*/}"
+done
 build=build/ark-stereo-qualification
 make BUILD="$build" MUSASHI="$musashi" "$build/lotus_preview.o"
 clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic trilogy/lotus2_worker.c "$build/lotus_preview.o" "$musashi/m68kcpu.o" "$musashi/m68kops.o" "$musashi/m68kdasm.o" "$musashi/softfloat/softfloat.o" -o "$build/lotus2-worker"
@@ -22,5 +29,5 @@ clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic -I "$ark/runtime" -c "$ark/ru
 swiftc -swift-version 5 -O -whole-module-optimization -num-threads 2 -framework AppKit -framework GameController -framework Metal -framework MetalKit -framework AVFoundation -framework CoreAudio -import-objc-header "$ark/runtime/apple/ARKNative.h" \
     "$ark/runtime/apple/ARKRealtimeStereo.swift" "$ark/audio/paula_hd/apple/PaulaAdaptiveBuffer.swift" "$ark/audio/paula_hd/apple/PaulaAudioRoutes.swift" \
     trilogy/collection/LiveStereo.swift trilogy/collection/LiveStereoTests.swift "$build/ark_stereo_queue.o" \
-     trilogy/manual-reader/ManualReader.swift trilogy/collection/CollectionRuntime.swift trilogy/collection/CollectionWindow.swift trilogy/collection/CollectionDisplayView.swift preview/DisplayEngine.swift preview/GameConfiguration.swift preview/PresentationTimeline.swift preview/CRTMaskLibrary.swift preview/DisplayD7.swift preview/CRTDisplay.swift trilogy/collection/LivePreview.swift trilogy/collection/CollectionTests.swift trilogy/collection/CollectionController.swift trilogy/collection/CollectionIE15Tests.swift trilogy/collection/CollectionVisualTools.swift trilogy/collection/CollectionVisualEditor.swift trilogy/interface/*.swift "$ark/interface-engine/InterfacePauseOverlay.swift" trilogy/collection/ARKCollectionQualification.swift "$build/ark_session.o" -o "$build/collection-qualification"
+     trilogy/manual-reader/ManualReader.swift trilogy/collection/CollectionRuntime.swift trilogy/collection/CollectionWindow.swift trilogy/collection/CollectionDisplayView.swift preview/DisplayEngine.swift preview/GameConfiguration.swift preview/PresentationTimeline.swift preview/CRTMaskLibrary.swift preview/DisplayD7.swift preview/CRTDisplay.swift trilogy/collection/LivePreview.swift trilogy/collection/CollectionTests.swift trilogy/collection/CollectionController.swift trilogy/collection/CollectionIE16Tests.swift trilogy/collection/CollectionVisualTools.swift trilogy/collection/CollectionVisualEditor.swift "$@" "$ark/interface-engine/InterfacePauseOverlay.swift" trilogy/collection/ARKCollectionQualification.swift "$build/ark_session.o" -o "$build/collection-qualification"
 "$build/collection-qualification" "$manuals" "$build/protocol-fixture" "$build/lotus2-worker" "$fixture"

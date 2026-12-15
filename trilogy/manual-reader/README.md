@@ -1,6 +1,6 @@
 # Collection host and embedded user manual
 
-Edition 0.1.6 — MG-03C and IE15 development application.
+Edition 0.1.7 — IE16, Copper pause and MG-03C Live Stereo.
 
 ## Documentation policy
 
@@ -21,15 +21,17 @@ gate checks structure and version, not independent linguistic quality.
 
 On an Apple Silicon Mac with Xcode Command Line Tools, Python 3 and
 prebuilt Musashi at revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd,
-use AmigaRecompKit revision 75b037226912f610f1f7ce156a0d0e4808f67a51.
+use AmigaRecompKit revision 114ca5b42d7f786a7df0377936c57d7fa2617c16.
+Use a separate AmigaRecompKit worktree at revision be90e01c1a950780127900b6df06620b5024fd06 for IE16.
 The following command creates a new local app.
 
 ```sh
 python3 trilogy/manual-reader/package.py \
-  --localizations /path/to/private/manuals/0.1.6-IE15-Stereo \
+  --localizations /path/to/private/manuals/0.1.7-IE16 \
   --ark-source /path/to/AmigaRecompKit \
+  --interface-source /path/to/AmigaRecompKit-IE16 \
   --musashi /path/to/musashi \
-  --output 'build/Ultimate Lotus Trilogy - 0.1.6 IE15 Stereo.app'
+  --output 'build/Ultimate Lotus Trilogy - 0.1.7 IE16.app'
 ```
 
 The private directory supplies pt-PT.md, es.md, fr.md, de.md, it.md and ja.md.
@@ -112,7 +114,7 @@ languages was performed. See [validation](../VALIDATION.md) and
 
 The collection package now links the qualified Session Engine source. Supply `--ark-source /path/to/AmigaRecompKit` to `package.py`; see [shared native collection qualification](../collection/ARK-INT07.md). The original INT-07 record describes edition 0.1.2.
 
-Use the current kit pin above and the 0.1.6 private manual directory for
+Use both current kit pins above and the 0.1.7 private manual directory for
 the native test. The complete command is in [LIVE-STEREO.md](../collection/LIVE-STEREO.md).
 
 ### IE13 collection tools
@@ -125,10 +127,8 @@ The 0.1.4 qualification package reconciles the D12 collection and IE13 recovery 
 
 ## Pause overlay build supplement
 
-The collection links the shared pinned `InterfacePauseOverlay.swift` source. Escape pauses and, after the outstanding request is complete, Escape resumes. See [pause overlay qualification](../collection/PAUSE-OVERLAY.md). Edition 0.1.6 covers the overlay and stereo lifecycle in all seven manuals.
+The collection links the shared Copper overlay. Press Escape to pause. Wait for the on-screen ESC key before pressing Escape again. The collection test supports TRILOGY_BIG_PICTURE=1. See [pause overlay qualification](../collection/PAUSE-OVERLAY.md).
 
-## IE15 and MG-03C
+## IE16 and MG-03C
 
-The collection adds scoped on-screen search, profile naming, transient result messages and experimental extended-gamepad navigation inside the catalog, visual grid and keyboard. The new development identifier keeps preferences isolated. Use the existing visual export and import controls to transfer profiles. Edition 0.1.6 covers the Escape pause overlay and IE15 controls in all seven manuals. See [IE15 background](../collection/INTERFACE-IE15.md).
-
-The combined build links GameController, CoreAudio and AVFoundation. It compiles Swift as one optimized module with two code-generation threads. Use the MG-03C kit revision above for the runtime and audio. See [integration and test coverage](../collection/IE15-STEREO.md).
+The visual studio uses the shared profile editor and keyboard, checked against the current paused display and saved library. The new development identifier keeps preferences isolated. Use visual export and import to transfer profiles. Edition 0.1.7 covers the profile controls and pause panel in all seven manuals. See [integration and test coverage](../collection/INTERFACE-IE16.md) and [IE15 background](../collection/IE15-STEREO.md).

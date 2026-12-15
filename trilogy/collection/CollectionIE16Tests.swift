@@ -3,9 +3,9 @@ import GameController
 import SwiftUI
 
 @available(macOS 12.0, *)
-@MainActor func collectionIE15Tests() throws {
+@MainActor func collectionIE16Tests() throws {
     func check(_ ok: Bool, _ why: String) throws {
-        if !ok { throw CollectionError.protocolError("IE15 " + why) }
+        if !ok { throw CollectionError.protocolError("IE16 " + why) }
     }
     // Apple snapshot controllers are writable, isolated from connected hardware.
     // These are synthetic inputs through the same GC element reader as the sheet.
@@ -91,9 +91,9 @@ import SwiftUI
     spare.buttonA.setValue(1)
     if let confirm = sample() { catalog.command(confirm) { selected += 1 } }
     try check(selected == 1 && catalog.finish() == "lotus1", "catalog selection")
-    print("PASS IE15 synthetic Apple controllers: D-pad, stick, A/B, repeats, chords, page, focus, ownership, reconnect, catalog")
+    print("PASS IE16 synthetic Apple controllers: D-pad, stick, A/B, repeats, chords, page, focus, ownership, reconnect, catalog")
 
-    let suite = "TrilogyIE15Test." + UUID().uuidString
+    let suite = "TrilogyIE16Test." + UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let store = InterfaceGameVisualStore(defaults: defaults)
@@ -117,7 +117,7 @@ import SwiftUI
         return result
     }
     func render(_ label: String, _ editor: CollectionVisualEditor) throws {
-        guard #available(macOS 13.0, *), ProcessInfo.processInfo.environment["TRILOGY_IE15_RENDER"] == "1" else { return }
+        guard #available(macOS 13.0, *), ProcessInfo.processInfo.environment["TRILOGY_IE16_RENDER"] == "1" else { return }
         let sheet = CollectionVisualEditorSheet(model: editor, typeText: { _ in nil }, done: {})
         for (w, h) in [(640, 500), (1040, 720)] {
             // ImageRenderer skips AppKit-backed controls and virtualized rows.
@@ -134,7 +134,7 @@ import SwiftUI
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
             host.layoutSubtreeIfNeeded()
             guard let bitmap = host.bitmapImageRepForCachingDisplay(in: bounds) else {
-                throw CollectionError.protocolError("IE15 bitmap allocation")
+                throw CollectionError.protocolError("IE16 bitmap allocation")
             }
             host.cacheDisplay(in: bounds, to: bitmap)
             try check(bitmap.size == bounds.size && bitmap.pixelsWide >= w && bitmap.pixelsHigh >= h, "render bounds")
@@ -143,17 +143,17 @@ import SwiftUI
                                                                bigPicture: editor.presentation.mode == .bigPicture)
                 try check(editor.keyboard?.columns == columns, "keyboard did not lay out its grid")
             }
-            if let output = ProcessInfo.processInfo.environment["TRILOGY_IE15_PREVIEW_DIR"] {
+            if let output = ProcessInfo.processInfo.environment["TRILOGY_IE16_PREVIEW_DIR"] {
                 let file = URL(fileURLWithPath: output).appendingPathComponent("\(label)-\(w).png")
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
-                    throw CollectionError.protocolError("IE15 preview export")
+                    throw CollectionError.protocolError("IE16 preview export")
                 }
                 try png.write(to: file, options: .withoutOverwriting)
             }
             window.contentView = nil
             window.close()
         }
-        print("PASS IE15 host view \(label) at 640x500 and 1040x720")
+        print("PASS IE16 host view \(label) at 640x500 and 1040x720")
     }
     try activate(.search)
     try check(model.keyboard?.purpose == .search, "search editor missing")
@@ -200,30 +200,83 @@ import SwiftUI
         presentation: .init(mode: .bigPicture), read: { actual }, commit: { _, _ in commits += 1; return nil })
     defer { profiles.invalidate() }
     profiles.changeMode(3)
-    let oldPage = profiles.profileScope
-    profiles.editProfile(scope: oldPage)
+    func open(_ item: String) throws {
+        guard let request = profiles.profileEditor?.navigator.request(for: item) else {
+            throw CollectionError.protocolError("Missing IE16 profile tile")
+        }
+        profiles.receiveProfile(.menu(request)) { closed += 1 }
+    }
     func finishProfile(_ text: String) throws -> InterfaceKeyboardCompletion {
         profiles.typeNatively { _ in text }
-        guard var k = profiles.keyboard, case .completed(let result) = k.activate(.done, editorID: k.id)
+        // Mirror the SwiftUI panel's binding write followed by its completion.
+        guard var bound = profiles.profileEditor, var k = bound.keyboard,
+              case .completed(let result) = k.activate(.done, editorID: k.id)
         else { throw CollectionError.protocolError("Missing profile keyboard Done") }
-        profiles.updateKeyboard(k)
-        profiles.completeText(result)
+        bound.updateKeyboard(k)
+        profiles.updateProfileEditor(bound)
+        profiles.receiveProfile(.completed(result)) { closed += 1 }
         return result
     }
+    guard let oldEditor = profiles.profileEditor,
+          let original = oldEditor.navigator.request(for: "capture"),
+          let tile = oldEditor.navigator.snapshot.item("capture"),
+          let mask = oldEditor.shadowMask(for: tile), profiles.profilePreview(mask) != nil
+    else { throw CollectionError.protocolError("Missing IE16 profile preview") }
+    page = profiles.navigationPage
+    try check(page == profiles.profileScope && sample() == nil, "held confirm crossed to profiles")
+    spare.buttonA.setValue(0)
+    _ = sample()
+    spare.buttonA.setValue(1)
+    if let button = sample() { profiles.command(button) { closed += 1 } }
+    page = profiles.navigationPage
+    try check(page == profiles.keyboard?.id && page != nil && sample(1) == nil, "held A crossed to typing")
+    spare.buttonA.setValue(0)
+    _ = sample()
+    spare.buttonB.setValue(1)
+    if let button = sample() { profiles.command(button) { closed += 1 } }
+    page = profiles.navigationPage
+    try check(profiles.keyboard == nil && closed == 0 && sample(1) == nil && page != original.scope.pageID,
+              "held B closed the sheet after cancel")
+    spare.buttonB.setValue(0)
+    _ = sample()
+    profiles.updateProfileEditor(oldEditor)
+    profiles.receiveProfile(.menu(original)) { closed += 1 }
+    try check(profiles.keyboard == nil && profiles.navigationPage == page, "stale binding or tile")
+    try open("capture")
     let capture = try finishProfile("  CRT  ")
     profiles.completeText(capture)
     guard let id = profiles.library?.profiles.first?.id else { throw CollectionError.protocolError("Missing saved profile") }
     try check(profiles.library?.profiles.count == 1 && profiles.library?.profile(id)?.name == "CRT" &&
               profiles.banner?.event.severity == .success, "one-shot capture")
     try render("profile", profiles)
-    profiles.editProfile(scope: oldPage, id: id)
-    try check(profiles.keyboard == nil, "stale scope")
-    profiles.editProfile(scope: profiles.profileScope, id: id)
+    try open("capture")
+    let obsolete = profiles.profileEditor!
+    let duplicate = try finishProfile("crt")
+    let retry = profiles.keyboard?.id
+    profiles.updateProfileEditor(obsolete)
+    profiles.completeText(duplicate)
+    profiles.finishTyping(id: duplicate.editorID)
+    try check(retry != nil && retry != duplicate.editorID && profiles.keyboard?.id == retry &&
+              profiles.keyboard?.text == "crt" && profiles.profileEditor?.feedback == .profileDuplicate &&
+              profiles.library?.profiles.count == 1, "duplicate did not preserve input")
+    try render("duplicate", profiles)
+    _ = try finishProfile("LCD")
+    guard let extra = profiles.library?.profiles.last?.id, extra != id else {
+        throw CollectionError.protocolError("Retry did not create an independent profile")
+    }
+    let oldPage = profiles.profileScope
+    try open(id.uuidString)
     try check(profiles.keyboard?.text == "CRT", "rename initial text")
+    _ = try finishProfile("lcd")
+    try check(profiles.keyboard?.text == "lcd" && profiles.library?.profile(id)?.name == "CRT", "duplicate rename")
     profiles.typeNatively { _ in "RGB" }
     profiles.finishTyping(id: profiles.keyboard!.id)
     try check(profiles.library?.profile(id)?.name == "RGB", "rename")
-    profiles.editProfile(scope: profiles.profileScope, id: id)
+    profiles.profile(oldPage, .remove(extra))
+    try check(profiles.library?.profile(extra) != nil, "stale deletion")
+    profiles.profile(profiles.profileScope, .remove(extra))
+    try check(profiles.library?.profile(extra) == nil && profiles.library?.profiles.count == 1, "verified removal")
+    try open(id.uuidString)
     let current = try store.load(gameID: "ultimate-lotus-2")
     var other = current.archive.library
     try other.rename(id, to: "External")
@@ -234,6 +287,20 @@ import SwiftUI
     let final = try store.load(gameID: current.archive.gameID)
     try check(final.archive.library == other && commits == 1, "stale save or recall")
     profiles.invalidate()
+    var live = actual
+    let stale = CollectionVisualEditor(store: store, language: .english, presentation: .init(),
+        read: { live }, commit: { _, _ in commits += 1; return nil })
+    stale.changeMode(3)
+    stale.command(.confirm) { closed += 1 }
+    guard let pending = stale.keyboard?.id else { throw CollectionError.protocolError("No stale renderer draft") }
+    stale.typeNatively { _ in "Invalidated" }
+    live = nil
+    stale.finishTyping(id: pending)
+    let protected = try store.load(gameID: current.archive.gameID)
+    try check(stale.profileEditor == nil && stale.keyboard == nil && protected.archive == final.archive &&
+              commits == 1 && closed == 0, "renderer disappeared while typing")
+    stale.invalidate()
+    print("PASS IE16 profile swatches, gamepad rearm, duplicate capture/rename, retry, stale bindings, delete and invalidation")
     try check(profiles.banner == nil && profiles.keyboard == nil, "editor cleanup")
-    print("PASS IE15 editor isolation, one-shot search/cancel, failed readback, OSD expiry, profile capture/rename and stale store")
+    print("PASS IE16 editor isolation, one-shot search/cancel, failed readback, OSD expiry, profile capture/rename and stale store")
 }

@@ -3,7 +3,7 @@ import AppKit
 // Reusable offline help component. Localized content is supplied by the bundle,
 // not committed to the English-only source repository.
 struct ManualEdition {
-    static let version = "0.1.6"
+    static let version = "0.1.7"
     static let locales = ["en", "pt-PT", "es", "fr", "de", "it", "ja"]
     let locale: String
     let body: String
@@ -99,7 +99,7 @@ final class ManualWindowController: NSWindowController {
         let title = NSTextField(labelWithString: "ULTIMATE LOTUS TRILOGY")
         title.font = .systemFont(ofSize: 21, weight: .heavy)
         title.textColor = .systemTeal
-        let subtitle = NSTextField(labelWithString: "DEVELOPMENT  /  OFFLINE HELP  /  MG-03C  /  IE15")
+        let subtitle = NSTextField(labelWithString: "DEVELOPMENT  /  OFFLINE HELP  /  MG-03C  /  IE16")
         subtitle.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
         subtitle.textColor = .secondaryLabelColor
 

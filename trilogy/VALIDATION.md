@@ -102,3 +102,37 @@ The arm64 development bundle passed deep strict ad-hoc signature verification. A
 - The macOS 27 SDK warned about deprecated AVFoundation calls in the pinned kit. The linker reduced common-section alignment from 32 to 16 KiB for the reference worker. Both warnings remain open.
 
 Before release, check the real output during editor transitions and device changes, and use a physical controller to verify focus on a TV. The two other title adapters are still unavailable.
+
+## Copper pause panel, 15 December 2026
+
+MG-03C, D12 and IE14 with [AmigaRecompKit 114ca5b](https://github.com/RetroShopPT/AmigaRecompKit/commit/114ca5b42d7f786a7df0377936c57d7fa2617c16). The shared interface suite passed including 224 native bitmap renders. Run the two [collection checks](collection/PAUSE-OVERLAY.md) on an Apple Silicon Mac with the pinned sources and private inputs.
+
+The collection test intentionally pauses during a request. An additional Escape during that boundary and repeated key events must leave the session paused. The test checks the panel's position above the renderer, frame bounds, final submitted field, neutral controls on both ports, frozen counter, retired audio, explicit resume and replacement. The diagnostic uses local AppKit events with a temporary Portuguese preference domain.
+
+| Presentation | Boot field | Paused field | Field after resume | Matched stereo frames | Late frames excluded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | 1104 | 1205 | 1225 | 115015 | 958 |
+| Big Picture | 1280 | 1382 | 1402 | 115974 | 958 |
+
+Field counts depend on host scheduling. Each run also passed four alternating 1,280-field PAL and NTSC reference sessions, the paused Metal settings transaction, stale raster rejection, worker restart and clean shutdown. The signed arm64 development package passed strict verification. All seven manual editions matched their SHA-256 manifest and passed the reader tests.
+
+The build still emits the existing linker alignment and audio API deprecation warnings. Testing used offline PCM and local event objects. Physical keyboard delivery, listening, controllers and display latency remain unverified. Next, check a physical Escape key and the last visible frame on a TV with speakers. The installed application and update feed remain unchanged.
+
+## Trilogy 0.1.7 (7) — IE16, Copper pause and MG-03C
+
+15 December 2026 on an Apple M1 Pro, arm64, macOS 27.3. [Reproduction steps and revisions](collection/INTERFACE-IE16.md).
+
+Both layouts passed the functional checks. Neither sample sustained the nominal 50 fields/s. Each run compared four independent 1,280-field sessions in alternating PAL and NTSC order. Repetitions matched within each mode. The test checks video, stereo PCM and execution results, then restarts the worker for the live window exercise.
+
+| Layout | Live fields sampled | Fields/s | p95 gap (ms) | Gaps >30 ms | Progress refreshes | Boot field | Paused | Resumed | End field | Matched stereo frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard | 100 | 13.59 | 168.06 | 58 | 30 | 728 | 829 | 849 | 869 | 134184 |
+| Big Picture | 100 | 27.35 | 106.60 | 25 | 16 | 1280 | 1381 | 1401 | 1421 | 134183 |
+
+These short samples measure deliveries to the host on a shared development Mac. A snapshot taken between the Standard sample and the Big Picture sample showed seven Swift compiler processes and two reference workers on ten logical CPUs. These runs cannot establish a speedup or a cost difference between layouts. The boot probe is time bounded. The nominal request rate is 50 fields/s. The first live segment excludes pauses. Later columns show field counters through the rest of the exercise. The final column counts exact two-channel PCM frames over three offline audio graphs. Hardware audio latency, display refresh cadence and sustained performance remain unmeasured.
+
+- Escape preserved the last valid field, ignored repeats and early resume attempts, cleared input and retired queued audio. Resume started a new graph. The drained Metal transaction preserved the worker and restored the last raster. Shutdown and restart rejected stale frames.
+- Two synthetic Apple controllers covered navigation, held A/B, page changes, disconnects and reconnects. Save, rename, duplicate correction, stale callbacks, stale deletion, external library writes and a disappearing renderer all passed. The presenter read back a recalled three-setting profile after a cancelled duplicate.
+- Eight AppKit captures covered search, failed apply, saved profile and duplicate entry at 640 × 500 and 1040 × 720 points. A visual check of the smaller profile and conflict screens found the action controls accessible.
+- The synthetic audio clock tests at 47,995, 48,000 and 48,005 frames/s reported zero missing frames with adaptive correction. The package rejected swapped kit inputs. The local ad hoc signature and self-tests passed after ZIP extraction. Each of the seven manuals matched its SHA-256 digest.
+- The linker reduced common-section alignment from 32,768 to 16,384 bytes. The SDK warned about deprecated AVFoundation connection and audio unit APIs. These warnings remain open. No physical gamepad, speaker, headphone or output-switch test was performed. No stable release, updater entry or installation was made.

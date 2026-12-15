@@ -56,7 +56,37 @@ struct LivePreviewGate {
     mutating func pause() { running = false }
 }
 
+// Only throttle routine progress labels. Audio processing, input, video,
+// session boundaries and error handling stay on their original schedules.
+struct LiveStatusGate {
+    private var next = 0.0
+    private var armed: Bool?
+    private var problem: String?
+    private(set) var updates = 0
+
+    mutating func take(now: Double, armed: Bool, problem: String?) -> Bool {
+        guard now.isFinite, now >= next || armed != self.armed || problem != self.problem else { return false }
+        self.armed = armed
+        self.problem = problem
+        next = now + 0.2
+        updates += 1
+        return true
+    }
+}
+
 func liveControlSelfTest() {
+    var status = LiveStatusGate()
+    for i in 0..<100 {
+        _ = status.take(now: Double(i) / 50, armed: true, problem: nil)
+    }
+    precondition((9...10).contains(status.updates))
+    precondition(status.take(now: 1.981, armed: false, problem: "Output changed"))
+    precondition(!status.take(now: 1.982, armed: false, problem: "Output changed"))
+    precondition(status.take(now: 1.983, armed: false, problem: "Unavailable"))
+    precondition(status.take(now: 1.984, armed: true, problem: nil))
+    precondition(status.take(now: 20, armed: true, problem: nil))
+    precondition(!status.take(now: 20, armed: true, problem: nil))
+    print("PASS live status cadence, immediate route failures, recovery and no catch-up")
     var keys = LiveKeyboard()
     precondition(keys.update(key: 123, down: true))
     precondition(keys.update(key: 49, down: true))

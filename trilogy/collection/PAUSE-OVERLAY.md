@@ -1,15 +1,32 @@
 # Native pause overlay — Trilogy qualification
 
+## Copper pause panel, 15 December 2026
+
+This experimental build of Trilogy 0.1.5 uses the MG-03C stereo host at `431ff975ecfe44279d27cf7ce4cd63fdb224e177` and [AmigaRecompKit 114ca5b](https://github.com/RetroShopPT/AmigaRecompKit/commit/114ca5b42d7f786a7df0377936c57d7fa2617c16). The Standard and Big Picture layouts share a static Copper sky, chrome lettering and a localized ESC key prompt. The panel is drawn above Metal and accepts no clicks. The existing Run Live Preview button also resumes play.
+
+Press Escape in Live Preview. If a field is pending, the host stops scheduling requests and retires the audio graph. It accepts a final valid image from that same session and discards late audio. The wait message changes to the pause title and ESC key when the request finishes. A fresh key press then restarts the timer with neutral controls and a new audio ticket. Holding Escape or a gameplay key cannot trigger an unintended restart. A failed audio shutdown hides the resume instruction until recovery.
+
+See the [user manual](../MANUAL.md), [build instructions](../manual-reader/README.md) and [test results](../VALIDATION.md). For 0.1.7, set IE16 to the pinned interface worktree as well. Both checks use a private local reference. No original media is included.
+
+```sh
+sh trilogy/collection/check-ark.sh "$ARK" "$MUSASHI" "$ADF" "$MANUALS" "$IE16"
+TRILOGY_BIG_PICTURE=1 sh trilogy/collection/check-ark.sh "$ARK" "$MUSASHI" "$ADF" "$MANUALS" "$IE16"
+```
+
+The test creates a temporary Portuguese preference domain, routes AppKit events to the window's gameplay handler and checks the frame submitted at pause. The input monitor's focus, physical key delivery, speakers and external controllers still require hands-on testing.
+
+## Initial build
+
 14 December 2026. Based on the existing IE14/D12 collection commit `f2cacbb`. The shared Interface Engine source is pinned to AmigaRecompKit `d66c0e9dc7a2ff13098c8f9953564289e49985ef`.
 
-## Behavior
+### Original behavior
 
 - Escape pauses the running preview and displays the Demoscene pause OSD above the existing Metal presentation. The last visible raster remains underneath. A static Copper-inspired stripe, pause symbol and localized resume instruction do not modify guest pixels or renderer settings.
 - If a single guest request is outstanding, show PAUSING until that request completes. No further guest requests are issued. A new Escape after the boundary resumes; a repeated key event or an Escape during settling never queues a resume.
 - The host owns the actual pause, input neutralization, worker, presentation and audio lifecycle. The overlay is passive. It is not a guest pause patch, a timer, an input monitor, or an audio driver. Native sheets and text editing retain Escape ownership.
 - Closing, stopping or replacing the worker clears the session-scoped overlay. Opening Help or losing focus pauses and neutralizes the keys without automatic resume.
 
-## Qualification
+### Initial qualification
 
 Apple M1 Pro. Shared AppKit component: 28 native bitmap renders (seven languages, paused/settling, two sizes), passive hit-test and session/settling/resume guards. The existing native Interface Engine regression and IE14 offscreen renderer suite passed.
 

@@ -9,7 +9,7 @@ final class CollectionDisplayView:NSView,MTKViewDelegate {
     private var presenter:Presenter?
     private var metal:MTKView?
     private var last:Data?
-    private var field:UInt64?
+    private(set) var field:UInt64?
     private(set) var hasFrame=false,completed=0,errors=0
     private var fallbackGate=DisplayD9SessionGate()
     private var draining=false

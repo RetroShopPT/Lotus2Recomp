@@ -54,12 +54,97 @@ struct CollectionVisualSelection:Equatable {
 
     // The host serializes every edit. Only the currently visible editor can
     // submit, and a submitted search never writes to the renderer or store.
-    @Published private(set) var keyboard: InterfaceVirtualKeyboard?
+    typealias ProfileEditor = InterfaceVisualProfileEditor
+    @Published private var searchKeyboard: InterfaceVirtualKeyboard?
+    @Published private(set) var profileEditor: ProfileEditor?
     @Published private(set) var banner: InterfaceNotice?
     private var searchBridge = InterfaceVisualSearchKeyboard()
-    private var renameID: UUID?
     private var messages = InterfaceNoticeCenter()
     private var sequence: UInt64 = 0
+
+    var keyboard: InterfaceVirtualKeyboard? { profileEditor?.keyboard ?? searchKeyboard }
+    var navigationPage: UUID? {
+        keyboard?.id ?? profileEditor?.navigator.snapshot.scope.pageID ?? navigator?.snapshot.draft.id
+    }
+    private var context: ProfileEditor.Context {
+        .init(host: host, catalogs: catalogs, studio: studio, recall: recall)
+    }
+
+    private func startProfiles() {
+        guard mode == 3, !closed, let library = library, libraryIsCurrent() else { return }
+        guard let editor = try? ProfileEditor(context: context, store: store, language: language),
+              editor.archive.library == library else {
+            rejectProfileEdit(.profileStale)
+            return
+        }
+        profileEditor = editor
+        profileScope = editor.navigator.snapshot.scope.pageID
+    }
+
+    private func rejectProfileEdit(_ reason: InterfaceText) {
+        profileEditor?.invalidate()
+        profileEditor = nil
+        profileScope = UUID()
+        stored = nil
+        library = nil
+        report(reason, .error, error: reason.text(language))
+    }
+
+    // A view can adjust focus and keyboard layout, never replace the store
+    // snapshot or roll back a newer edit through a captured binding.
+    func updateProfileEditor(_ next: ProfileEditor) {
+        guard !closed, var editor = profileEditor, next.navigator.snapshot.scope == editor.navigator.snapshot.scope,
+              editor.keyboard?.id == next.keyboard?.id else { return }
+        if let key = next.keyboard { editor.updateKeyboard(key) }
+        else { editor.updateMenu(next.navigator) }
+        profileEditor = editor
+    }
+
+    func receiveProfile(_ input: ProfileEditor.Input, close: () -> Void) {
+        dispatchProfile(close: close) { $0.receive(input, context: $1) }
+    }
+
+    private func dispatchProfile(close: () -> Void,
+                                 _ send: (inout ProfileEditor, ProfileEditor.Context) -> ProfileEditor.Outcome) {
+        guard !closed, mode == 3, var editor = profileEditor else { return }
+        guard let actual = actual, read() == actual else {
+            rejectProfileEdit(.profileStale)
+            return
+        }
+        let outcome = send(&editor, context)
+        switch outcome {
+        case .back:
+            profileEditor = nil
+            profileScope = UUID()
+            close()
+            return
+        case .stale, .failed:
+            rejectProfileEdit(outcome == .stale ? .profileStale : .profileFailed)
+            return
+        case .saved, .renamed:
+            // Reflect the verified store snapshot into favorites and recall.
+            guard let fresh = try? store.load(gameID: "ultimate-lotus-2"), fresh.archive == editor.archive else {
+                rejectProfileEdit(.profileStale)
+                return
+            }
+            stored = fresh
+            library = fresh.archive.library
+            notice = nil
+        case .editing, .cancelled, .unchanged, .duplicate, .none: break
+        }
+        if let event = editor.takeNotice(sequence: sequence + 1) {
+            sequence += 1
+            if messages.post(event, host: host, now: ProcessInfo.processInfo.systemUptime) {
+                banner = messages.visible.first
+            }
+        }
+        profileScope = editor.navigator.snapshot.scope.pageID
+        profileEditor = editor
+    }
+
+    func profilePreview(_ id: String) -> Image? {
+        swatches[id].map { Image(nsImage: $0) }
+    }
 
     private func report(_ title: InterfaceText, _ severity: InterfaceNoticeSeverity, error: String? = nil) {
         notice = error
@@ -80,8 +165,9 @@ struct CollectionVisualSelection:Equatable {
 
     private func discardText() {
         searchBridge.invalidate()
-        keyboard = nil
-        renameID = nil
+        searchKeyboard = nil
+        profileEditor?.invalidate()
+        profileEditor = nil
     }
 
     // Reject a stale library even for recall, which would otherwise bypass
@@ -96,25 +182,11 @@ struct CollectionVisualSelection:Equatable {
         return true
     }
 
-    func editProfile(scope: UUID, id: UUID? = nil) {
-        guard !closed, mode == 3, profileScope == scope, keyboard == nil,
-              let value = actual, value == read(), let library = library, libraryIsCurrent(),
-              let token = host.token, let revision = host.revision else { return }
-        var initial = ""
-        if let id = id {
-            guard let profile = library.profile(id) else { return }
-            initial = profile.name
-        } else if library.profiles.count >= InterfaceVisualLibrary.maxProfiles { return }
-        let page = InterfaceMenuScope(pageID: scope, session: token, revision: revision)
-        renameID = id
-        keyboard = InterfaceVirtualKeyboard(scope: page, purpose: .profileName,
-                                            language: language, initialText: initial)
-    }
-
     func updateKeyboard(_ next: InterfaceVirtualKeyboard) {
         guard !closed, let current = keyboard, next.id == current.id,
               current.completion == nil, next.scope == current.scope else { return }
-        keyboard = next
+        if profileEditor != nil { profileEditor?.updateKeyboard(next) }
+        else { searchKeyboard = next }
     }
 
     func typeNatively(_ typeText: (String) -> String?) {
@@ -136,23 +208,17 @@ struct CollectionVisualSelection:Equatable {
     func completeText(_ result: InterfaceKeyboardCompletion) {
         guard !closed, let editor = keyboard, editor.completion == result,
               editor.id == result.editorID else { return }
-        let target = renameID
-        keyboard = nil
-        renameID = nil
-        defer { searchBridge.invalidate() }
-        guard case .submitted(let text) = result.result,
-              let value = actual, read() == value, result.scope.isCurrent(host: host),
-              libraryIsCurrent() else { return }
-        switch result.purpose {
-        case .search:
-            guard var n = navigator, searchBridge.finish(editor, navigator: &n, studio: studio,
-                                                         library: library, host: host) else { return }
-            navigator = n
-        case .profileName:
-            guard result.scope.pageID == profileScope else { return }
-            if let id = target { profile(profileScope, .rename(id, text)) }
-            else { profile(profileScope, .capture(text)) }
+        if result.purpose == .profileName {
+            receiveProfile(.completed(result), close: {})
+            return
         }
+        searchKeyboard = nil
+        defer { searchBridge.invalidate() }
+        guard case .submitted = result.result, let value = actual, read() == value,
+              result.scope.isCurrent(host: host), libraryIsCurrent(),
+              var n = navigator, searchBridge.finish(editor, navigator: &n, studio: studio,
+                                                     library: library, host: host) else { return }
+        navigator = n
     }
 
     init(store:InterfaceGameVisualStore,language:InterfaceLanguage,presentation:InterfacePresentation,
@@ -176,6 +242,7 @@ struct CollectionVisualSelection:Equatable {
         begin()
     }
     private func begin(){
+        if mode == 3 { startProfiles(); return }
         guard catalogs.indices.contains(mode),studio.begin(catalogs[mode],host:host),let draft=studio.draft else{return}
         navigator=InterfaceVisualRemoteNavigator(snapshot:.init(draft:draft,library:library,language:language,favoriteEditing:library != nil),columns:2)
     }
@@ -190,6 +257,7 @@ struct CollectionVisualSelection:Equatable {
     func changeMode(_ value:Int){
         guard !closed,keyboard == nil,read()==actual,(0...3).contains(value),value != mode,studio.draft?.dirty != true,recall.pending==nil else{return}
         if let d=studio.draft{_=studio.cancel(draftID:d.id)}
+        discardText()
         navigator=nil;mode=value;profileScope=UUID();begin()
     }
     func preview(_ option:InterfaceVisualOption)->Image?{
@@ -211,7 +279,11 @@ struct CollectionVisualSelection:Equatable {
     }
     func command(_ command: InterfaceMenuCommand, close: () -> Void) {
         guard !closed else { return }
-        if var editor = keyboard {
+        if profileEditor != nil {
+            dispatchProfile(close: close) { $0.handle(command, context: $1) }
+            return
+        }
+        if var editor = searchKeyboard {
             let result = editor.handle(command)
             updateKeyboard(editor)
             if case .completed(let completion) = result { completeText(completion) }
@@ -228,7 +300,7 @@ struct CollectionVisualSelection:Equatable {
         switch request.action {
         case .editSearch:
             guard libraryIsCurrent() else { return }
-            keyboard = searchBridge.begin(request, navigator: n, studio: studio, library: library, host: host)
+            searchKeyboard = searchBridge.begin(request, navigator: n, studio: studio, library: library, host: host)
         case .select(let id):
             if studio.select(id,draftID:request.draftID){refreshDraft()}
         case .setFavorite(let id,let enabled):
@@ -246,25 +318,29 @@ struct CollectionVisualSelection:Equatable {
             if studio.cancel(draftID:request.draftID){navigator=nil;close()}
         }
     }
-    func profile(_ scope:UUID,_ action:InterfaceVisualProfileAction){
-        guard !closed, keyboard == nil, scope == profileScope, mode == 3,
+    enum ProfileAction { case remove(UUID), recall(UUID) }
+
+    func profile(_ scope: UUID, _ action: ProfileAction) {
+        guard !closed, keyboard == nil, scope == profileScope, mode == 3, profileEditor != nil,
               let value = actual, read() == value, var next = library, libraryIsCurrent() else { return }
-        do{
-            switch action{
-            case .capture(let name):_=try next.capture(name:name,catalogs:catalogs);persist(next, title: .saveCurrent)
-            case .rename(let id,let name):try next.rename(id,to:name);persist(next, title: .rename)
-            case .remove(let id):if next.remove(id){persist(next, title: .delete)}
-            case .recall(let id):
-                guard let intent=recall.prepare(id:id,library:next,catalogs:catalogs,host:host,studio:studio),
-                      recall.isCurrent(intent,library:next,catalogs:catalogs,host:host,studio:studio),
-                      let proposed=value.applying(intent.changes) else{return}
-                let accepted=commit(value,proposed);_=recall.finish(intent)
-                reload()
-                let success = accepted == proposed && actual == proposed
-                report(.profiles, success ? .success : .error, error: success ? nil : "Renderer did not confirm the profile.")
-            }
-        } catch { report(.profiles, .error, error: "Profile operation rejected. " + String(describing: error)) }
+        switch action {
+        case .remove(let id):
+            guard next.remove(id) else { return }
+            profileEditor = nil
+            persist(next, title: .delete)
+            startProfiles()
+        case .recall(let id):
+            guard let intent = recall.prepare(id: id, library: next, catalogs: catalogs, host: host, studio: studio),
+                  recall.isCurrent(intent, library: next, catalogs: catalogs, host: host, studio: studio),
+                  let proposed = value.applying(intent.changes) else { return }
+            let accepted = commit(value, proposed)
+            _ = recall.finish(intent)
+            reload()
+            let success = accepted == proposed && actual == proposed
+            report(.profiles, success ? .success : .error, error: success ? nil : "Renderer did not confirm the profile.")
+        }
     }
+
     /// Exercise the same remote requests and profile coordinator against the actual host.
     func qualificationExercise()throws{
         func require(_ value:Bool,_ message:String)throws{
@@ -281,10 +357,10 @@ struct CollectionVisualSelection:Equatable {
         try activate(.search)
         typeNatively { _ in "rgb" }
         guard var editor = keyboard, case .completed(let text) = editor.activate(.done, editorID: editor.id)
-        else { throw CollectionError.protocolError("Missing IE15 search editor") }
+        else { throw CollectionError.protocolError("Missing IE16 search editor") }
         updateKeyboard(editor)
         completeText(text)
-        try require(navigator?.snapshot.query == "rgb" && read() == baseline, "IE15 scoped search failed")
+        try require(navigator?.snapshot.query == "rgb" && read() == baseline, "IE16 scoped search failed")
         try activate(.clearSearch)
         try activate(.option("rgb"))
         try require(read()==baseline,"Draft unexpectedly changed renderer")
@@ -299,20 +375,33 @@ struct CollectionVisualSelection:Equatable {
         guard let selected=read() else{throw CollectionError.protocolError("Missing applied selection")}
         try require(selected.mask == .rgb && selected.picture == .monitor && selected.filter == .bilinear,"Three selections")
         changeMode(3)
-        editProfile(scope: profileScope)
+        guard let request = profileEditor?.navigator.request(for: "capture") else {
+            throw CollectionError.protocolError("Missing IE16 save action")
+        }
+        receiveProfile(.menu(request), close: {})
         typeNatively { _ in "Qualification profile" }
         guard var name = keyboard, case .completed(let capture) = name.activate(.done, editorID: name.id)
-        else { throw CollectionError.protocolError("Missing IE15 capture editor") }
+        else { throw CollectionError.protocolError("Missing IE16 capture editor") }
         updateKeyboard(name)
         completeText(capture)
         try require(banner?.event.severity == .success, "Profile save notification missing")
         guard let saved=library?.profiles.last?.id else{throw CollectionError.protocolError("Profile not captured")}
+        guard let second = profileEditor?.navigator.request(for: "capture") else {
+            throw CollectionError.protocolError("Editor did not rearm")
+        }
+        receiveProfile(.menu(second), close: {})
+        typeNatively { _ in "qualification profile" }
+        guard let duplicate = keyboard?.id else { throw CollectionError.protocolError("Missing retry editor") }
+        finishTyping(id: duplicate)
+        try require(profileEditor?.feedback == .profileDuplicate && keyboard?.text == "qualification profile" &&
+                    keyboard?.id != duplicate && library?.profiles.count == 1 && read() == selected, "Duplicate profile")
+        command(.back, close: {})
         changeMode(0);try activate(.option("off"));try activate(.apply)
         changeMode(3);profile(profileScope,.recall(saved))
         try require(read()==selected,"Profile recall readback")
         changeMode(0);try activate(.option("bgr"))
         try activate(.cancel);try require(read()==selected,"Cancel changed renderer")
-        print("PASS IE15 search, draft, static A/B, favorites, three Metal settings, OSD, keyboard profile capture/recall and cancel")
+        print("PASS IE16 search, draft, static A/B, favorites, three Metal settings, OSD, keyboard profile capture/recall and cancel")
     }
     func invalidate(){
         discardText()
@@ -329,24 +418,52 @@ struct CollectionVisualSelection:Equatable {
     let typeText: (String) -> String?
     let done: () -> Void
 
+    private struct Removal {
+        let scope: UUID
+        let id: UUID
+        let name: String
+    }
+    @State private var removal: Removal?
+
     var body: some View {
         VStack(spacing: 8) {
-            if let keyboard = model.keyboard {
+            if model.keyboard == nil { tabs }
+            if let editor = model.profileEditor {
+                let page = editor.navigator.snapshot.scope.pageID
+                InterfaceVisualProfileEditorPanel(editor: Binding(get: {
+                    guard let next = model.profileEditor, next.navigator.snapshot.scope.pageID == page else { return editor }
+                    return next
+                }, set: { model.updateProfileEditor($0) }), presentation: model.presentation,
+                    preview: model.profilePreview, submit: { model.receiveProfile($0, close: done) })
+                    .id(page)
+            } else if let keyboard = model.keyboard {
                 InterfaceVirtualKeyboardPanel(keyboard: Binding(
-                    get: { model.keyboard ?? keyboard }, set: { model.updateKeyboard($0) }),
+                    get: { model.keyboard?.id == keyboard.id ? model.keyboard ?? keyboard : keyboard },
+                    set: { model.updateKeyboard($0) }),
                     presentation: model.presentation, complete: model.completeText)
                     .id(keyboard.id)
+            } else if let n = model.navigator {
+                InterfaceVisualRemotePanel(navigator: Binding(get: { model.navigator ?? n }, set: { model.updateNavigation($0) }),
+                    presentation: model.presentation, theme: .demoscene, preview: { model.preview($0) },
+                    submit: { model.submit($0, close: done) })
+            } else {
+                Text(InterfaceText.unavailable.text(model.language)).padding()
+                Spacer()
+            }
+            if let keyboard = model.keyboard {
                 HStack {
                     Button { model.typeNatively(typeText) } label: {
                         Label(InterfaceText.keyboard.text(model.language) + " (macOS)", systemImage: "keyboard")
                     }
                     Spacer()
-                    Button(InterfaceText.cancel.text(model.language)) { model.command(.back, close: done) }
+                    Button(InterfaceText.cancel.text(model.language)) {
+                        if model.keyboard?.id == keyboard.id { model.command(.back, close: done) }
+                    }
                     Button(InterfaceText.done.text(model.language)) { model.finishTyping(id: keyboard.id) }
                         .disabled(keyboard.purpose.submittedText(keyboard.text) == nil)
                 }.padding(.horizontal)
             } else {
-                studio
+                footer
             }
             if let message = model.notice {
                 Text(message).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -363,7 +480,7 @@ struct CollectionVisualSelection:Equatable {
         }
     }
 
-    @ViewBuilder private var studio: some View {
+    private var tabs: some View {
         Picker(InterfaceText.visualStudio.text(model.language),
                selection: Binding(get: { model.mode }, set: { model.changeMode($0) })) {
             Text(InterfaceText.shadowMasks.text(model.language)).tag(0)
@@ -371,39 +488,44 @@ struct CollectionVisualSelection:Equatable {
             Text(InterfaceText.scaleFilters.text(model.language)).tag(2)
             Text(InterfaceText.profiles.text(model.language)).tag(3)
         }.pickerStyle(.segmented).disabled(model.navigator?.snapshot.draft.dirty == true).padding([.horizontal, .top])
-        if let n = model.navigator {
-            InterfaceVisualRemotePanel(navigator: Binding(get: { model.navigator ?? n }, set: { model.updateNavigation($0) }),
-                presentation: model.presentation, theme: .demoscene, preview: { model.preview($0) },
-                submit: { model.submit($0, close: done) })
-        } else if model.mode == 3, let library = model.library {
-            let scope = model.profileScope
-            HStack {
-                Label(InterfaceText.keyboard.text(model.language), systemImage: "keyboard")
-                Button(InterfaceText.saveCurrent.text(model.language)) { model.editProfile(scope: scope) }
-                    .disabled(library.profiles.count >= InterfaceVisualLibrary.maxProfiles)
-                Menu(InterfaceText.rename.text(model.language)) {
+    }
+
+    private var footer: some View {
+        HStack {
+            if let library = model.library, model.profileEditor != nil {
+                let labels = InterfaceVisualProfilesPanel.Labels.localized(model.language)
+                let scope = model.profileScope
+                Menu(labels.recall) {
                     ForEach(library.profiles) { profile in
-                        Button(profile.name) { model.editProfile(scope: scope, id: profile.id) }
+                        let changes = library.changes(for: profile.id, catalogs: model.catalogs)
+                        let status = changes == nil ? labels.unavailable : (changes?.isEmpty == true ? labels.active : "")
+                        Button(status.isEmpty ? profile.name : profile.name + " · " + status) {
+                            model.profile(scope, .recall(profile.id))
+                        }.disabled(changes?.isEmpty != false)
                     }
                 }.disabled(library.profiles.isEmpty).fixedSize()
-                Spacer()
-            }.padding(.horizontal)
-            InterfaceVisualProfilesPanel(library: library, catalogs: model.catalogs, scope: scope,
-                labels: .localized(model.language), submit: { model.profile($0,$1) })
-        } else {
-            Text(InterfaceText.unavailable.text(model.language)).padding()
-        }
-        HStack {
-            if let banner = model.banner {
+                Menu(labels.remove) {
+                    ForEach(library.profiles) { profile in
+                        Button(profile.name) { removal = .init(scope: scope, id: profile.id, name: profile.name) }
+                    }
+                }.disabled(library.profiles.isEmpty).fixedSize()
+                 .confirmationDialog(labels.confirmRemove, isPresented: Binding(
+                     get: { removal?.scope == model.profileScope },
+                     set: { if !$0 { removal = nil } }), titleVisibility: .visible, presenting: removal) { target in
+                     Button(labels.remove, role: .destructive) { model.profile(target.scope, .remove(target.id)) }
+                     Button(labels.cancel, role: .cancel) {}
+                 } message: { target in Text(target.name) }
+            }
+            if let banner = model.banner, model.profileEditor?.feedback == nil {
                 InterfaceNoticeOverlay(notices: [banner], language: model.language)
                     .padding(.vertical, -8)
                     .frame(maxWidth: 384)
                     .allowsHitTesting(false)
-            } else {
+            } else if model.mode != 3 {
                 Text("Paused • display settings only • audio stays paused").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Button(InterfaceText.back.text(model.language), action: done)
+            if model.profileEditor == nil { Button(InterfaceText.back.text(model.language), action: done) }
         }.padding(.horizontal)
     }
 }
