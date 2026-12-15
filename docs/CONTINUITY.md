@@ -131,3 +131,7 @@ failures, require visible windows and check physical output separately.
 ## 15 December 2026 — Display Studio D14
 
 The [D14 display candidate](DISPLAY-ENGINE-D14.md) starts at D13 `e0df4cfbb5c49aba9cd451adc1c0e6d5b90e2d5e` and pins the [reusable kit](https://github.com/RetroShopPT/AmigaRecompKit/commit/9d7f0672b154ed8a2a1e45b14fed8d67cea6fc57) on `feature/display-engine-d14`. Both repositories use the same mask catalogue, AppKit panel, renderer and test source. The standalone sample and host checks passed on Apple M1 Pro. The two preview regions matched pixel for pixel. Keep MetalFX Spatial confined to calibration. The D13 timing comparison on an idle Mac and tests on a second physical display remain open. No release or updater change.
+
+## 15 December 2026 — Display Studio D15
+
+The [D15 integration and measurement table](DISPLAY-ENGINE-D15.md) starts at D14 `1e09fd73fb0f743a5a436df02a0db365afafdef0` and pins [the shared engine](https://github.com/RetroShopPT/AmigaRecompKit/commit/3c8eb99a5971b872cc45b245027ebe40d366ce42) on `feature/display-engine-d15`. Command-I opens the display check. The Metal strip reported 119.75 Hz at Max with EDR. The integration passed 6/6 checks at the 120 Hz target and 6/9 at 60 Hz. Two 60 Hz windows were hidden and one visible reference EDR run missed guest cadence. The retry passed the two previously failing paths. All audio gates passed. Keep the existing defaults. Repeat with an unobstructed window and less host load, then verify a physical monitor switch. No installed release or feed changed.

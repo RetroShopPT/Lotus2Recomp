@@ -4,6 +4,10 @@ An independent Apple Silicon/macOS project exploring a game-specific native port
 
 **Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.11 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
+## Display Studio D15 on Progressive 0.29
+
+[Inspect the picture and check display cadence](docs/DISPLAY-ENGINE-D15.md) from Display or CRT Studio while paused. Use Command-I for the four-second display check. At 2× and 4×, scroll or Option-drag to pan the comparison. Run `make display-d15-check` to exercise the generated signals without game data.
+
 ## Display Studio D14 on Progressive 0.29
 
 [Open Display Studio](docs/DISPLAY-ENGINE-D14.md) from Display or CRT Studio while paused. Drag the divider to compare six looks, scanlines, 18 mask choices and six filters on two generated signals. The separate MetalFX Spatial comparison is for calibration only. Run `make display-d14-check` on macOS to exercise this view without game data.

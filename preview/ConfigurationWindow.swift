@@ -1046,7 +1046,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         StudioLook.slot.applying(to:CRTProfile.capture(live)).apply(to:&scoped)
         precondition(scoped.selectedMask == .rgbSlot && scoped.displayOptions.d7EDR && scoped.displayOptions.d10RealtimeProtection)
         precondition(scoped.engine==live.engine && scoped.volume==live.volume && scoped.video==live.video && scoped.crtProfiles==live.crtProfiles)
-        print("PASS D14 Display Studio routes and appearance-only CRT profile")
+        print("PASS D15 Display Studio routes and appearance-only CRT profile")
         tab(8)
         let labels=controls(panel.contents).compactMap{($0 as? NSTextField)?.stringValue}
         for feature in features {
