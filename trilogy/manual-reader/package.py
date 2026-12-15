@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.9"
+VERSION = "0.1.10"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
@@ -118,13 +118,13 @@ def main():
         (resources / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         metadata = {
             "CFBundleName": "Ultimate Lotus Trilogy",
-            "CFBundleDisplayName": "Ultimate Lotus Trilogy - Integrated",
-            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.integrated019.qualification",
+            "CFBundleDisplayName": "Ultimate Lotus Trilogy - INT-11",
+            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.int11.qualification",
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
             "AmigaRecompKitRevision": ARK_PIN,
-            "CFBundleVersion": "9",
+            "CFBundleVersion": "10",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
@@ -144,7 +144,7 @@ def main():
             ark / "runtime/apple/ARKRealtimeStereo.swift", ark / "audio/paula_hd/apple/PaulaAdaptiveBuffer.swift",
             ark / "audio/paula_hd/apple/PaulaAudioRoutes.swift",
             ark / "macos/ControllerMapping.swift", ark / "macos/ControllerEngine/ControllerEngineRouting.swift",
-            COLLECTION / "LiveGamepads.swift", COLLECTION / "LiveGamepadTests.swift",
+            COLLECTION / "LivePresentationProbe.swift", COLLECTION / "LiveGamepads.swift", COLLECTION / "LiveGamepadTests.swift",
             COLLECTION / "LiveStereo.swift", COLLECTION / "LiveStereoTests.swift", stereo,
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionDisplayView.swift",

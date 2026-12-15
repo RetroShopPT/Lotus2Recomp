@@ -1,7 +1,7 @@
-<!-- manual-version: 0.1.9 -->
+<!-- manual-version: 0.1.10 -->
 <!-- locale: en -->
 # Ultimate Lotus Trilogy
-User and developer manual · Edition 0.1.9 · MG-03D / D12 / IE16 · 15 December 2026
+User and developer manual · Edition 0.1.10 · MG-03D / D12 / IE16 · 15 December 2026
 
 ## 1. About this edition
 Ultimate Lotus Trilogy is an independent research project for running the three classic Amiga Lotus games in one Apple Silicon macOS application, using AmigaRecompKit. It is not an official release of the original games.
@@ -13,13 +13,13 @@ Ultimate Lotus Trilogy is an independent research project for running the three 
 The current development app provides a three-title collection, embedded manual and experimental continuous Lotus II reference preview. Lotus I and III remain unavailable; the separate Ultimate Lotus II application is unchanged. Native ARM64 host execution does not imply a complete native translation of the original 68000 game.
 
 ## 2. Requirements and first test
-To run the packaged app, use an Apple Silicon Mac and your own supported Lotus II reference ADF. The worker checks its size and SHA-256. No game, ADF, ROM, artwork or music is bundled. Building the worker requires Xcode Command Line Tools, Python 3 and Musashi at 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. Building the app also requires AmigaRecompKit at b0c907534e54d579d559f05115b99623b34ede59 and the six private translations.
+To run the packaged app, use an Apple Silicon Mac and your own supported Lotus II reference ADF. The worker checks its size and SHA-256. No game, ADF, ROM, artwork or music is bundled. Building the worker requires Xcode Command Line Tools, Python 3 and Musashi at 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. Building the app also requires AmigaRecompKit at c846111a7a1f8f6f634a76b298a3052a93f03e3d and the six private translations.
 
 From the repository root, with Musashi already built:
 ```sh
 M=/path/to/musashi
-make build/lotus_preview.o MUSASHI="$M"
-clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic trilogy/lotus2_worker.c build/lotus_preview.o "$M/m68kcpu.o" "$M/m68kops.o" "$M/m68kdasm.o" "$M/softfloat/softfloat.o" -o build/lotus2-worker
+make build/lotus_trilogy.o MUSASHI="$M"
+clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic trilogy/lotus2_worker.c build/lotus_trilogy.o "$M/m68kcpu.o" "$M/m68kops.o" "$M/m68kdasm.o" "$M/softfloat/softfloat.o" -o build/lotus2-worker
 python3 trilogy/worker_test.py build/lotus2-worker /path/to/lotus2.adf
 ```
 The diagnostic rejects invalid resources and commands, launches two independent sessions and compares their video, audio and execution results. It neither writes the ADF nor saves images or audio. A successful test is not a playable race.
@@ -88,6 +88,8 @@ ERR
 Input bits range from 0 to 31 per player, and a request advances 1 to 8 fields. A FRAME header is followed by 0 or 256000 RGBA8888 bytes and up to 16384 signed little-endian 16-bit stereo PCM frames (4 bytes/frame). rc 0 reaches the requested field boundary; rc 1 indicates a bounded slice ended. Intermediate fields in a batch may not be transferred. ERR terminates the worker. Validate lengths, timeouts and complete payloads. The final host must neutralize input, drain GPU/audio, reject stale events and reset per-session history. The current diagnostic client is not yet a full host.
 
 ARK Session Engine tracks transitions and rejects stale generations. The host allows one outstanding request and shows the latest valid image through D12 Metal when available. Each live audio graph has its own identifier. Paula HD RC6 provides the fixed PAL settings. The 48 kHz queue starts at 1,920 frames, targets 2,880 and holds up to 5,760. Small timing corrections affect only the next host request. Pausing closes the graph. Resuming fills a new queue. A failed shutdown blocks replacement.
+
+INT-11 brings T4.2, NC-05, D16, IE17.1, Dev 13 and RC7 into the shared kit. This collection still uses the reference Musashi worker, D12 presentation and original stereo transport; the new research and standalone Studio tools are not activated in gameplay. No physical certification is claimed.
 
 ## 7. Adding another game
 1. Identify the exact authorized original version, record hashes locally and inventory hardware dependencies and private resources.

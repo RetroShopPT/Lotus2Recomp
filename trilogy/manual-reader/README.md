@@ -1,6 +1,6 @@
 # Collection host and embedded user manual
 
-Edition 0.1.9 — IE16, Copper pause and MG-03D Live Stereo.
+Edition 0.1.10 — IE16, Copper pause and MG-03D Live Stereo.
 
 ## Documentation policy
 
@@ -21,15 +21,15 @@ gate checks structure and version, not independent linguistic quality.
 
 On an Apple Silicon Mac with Xcode Command Line Tools, Python 3 and
 prebuilt Musashi at revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd,
-use AmigaRecompKit revision b0c907534e54d579d559f05115b99623b34ede59.
+use AmigaRecompKit revision c846111a7a1f8f6f634a76b298a3052a93f03e3d.
 The package, reference checks and silent probe use the same [pin](../collection/ARK_REVISION). The checker rejects a mismatched HEAD or changes to the shared inputs. The app records the commit as AmigaRecompKitRevision in Info.plist. The following command creates a new local app.
 
 ```sh
 python3 trilogy/manual-reader/package.py \
-  --localizations /path/to/private/manuals/0.1.9-Integrated \
+  --localizations /path/to/private/manuals/0.1.10-INT11 \
   --ark-source /path/to/AmigaRecompKit \
   --musashi /path/to/musashi \
-  --output 'build/Ultimate Lotus Trilogy - 0.1.9 Integrated.app'
+  --output 'build/Ultimate Lotus Trilogy - 0.1.10 Experimental.app'
 ```
 
 The private directory supplies pt-PT.md, es.md, fr.md, de.md, it.md and ja.md.
@@ -161,3 +161,7 @@ TRILOGY_POLLING=1 TRILOGY_BIG_PICTURE=0 "$b/collection-qualification" "$MANUALS"
 ```
 
 Timing requests accept 100 to 3,000 fields. The test pauses on the next outstanding request, so the recorded field count may be higher. Request intervals, worker service time and handoff to the main queue are measured independently. See the [separate zero-sample output test](../collection/LIVE-STEREO.md#integrated-deadlines-in-019) for physical output.
+
+## INT-11 experimental 0.1.10
+
+The kit pin now selects INT-11. The Live delivery meter, direct packet reads and collection-only COLOR00 renderer are included. The reference CPU remains Musashi; standalone T4.2, NC-05, D16, Dev 13 and IE17.1 studios remain opt-in kit targets. See the [Live notes](../collection/LIVE-019.md).
