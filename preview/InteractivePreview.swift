@@ -149,6 +149,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var selectedPaulaOutput:UInt32?
     private var selectedBufferProfile:PaulaBufferProfile = .classic
     private var lastRouteReading:Double=0
+    private lazy var guestClock = PaulaAVTimeline(cpuHz:UInt32(activeVideo.cpuHz),
+        fieldCycles:UInt32(activeVideo.frameCycles),videoTick:8)
+    private var lastVoiceReading:Double = -.infinity
     private var studioRouteReadings=0
     // Monitor and its epoch belong exclusively to the emulation worker.
     private var studioMonitor:PaulaStudioMonitor?
@@ -448,6 +451,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
         studioModel.route=audio?.routeReading()
         studioModel.bufferReading=audio?.bufferReading()
+        studioModel.guestClock=guestClock.reading
     }
     private func applyPaulaOutput(){
         guard ready,paused,!busy,!closing,!studioExportInFlight,studioCapture.state != .recording else{
@@ -1139,7 +1143,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if paused {
             if studioCapture.state == .recording && studioCapture.frames>0{studioCapture.stop();syncStudioCapture()}
             studioModel.reading=nil;studioModel.status="Paused — capture stops at the last accepted packet"
-        }else{studioModel.status="Monitoring original guest PCM"}
+        }else{
+            // The paused worker may have settled one last packet. Its PCM
+            // was intentionally discarded together with the old epoch.
+            precondition(guestClock.boundary(epoch:epoch, settledCycles:status.cycles))
+            studioModel.status="Monitoring original guest PCM"
+        }
         #endif
     }
     private func tick() {
@@ -1316,6 +1325,19 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         observeD10()
         updateFPS()
         #if PAULA_HD_RC2
+        if !smoke {
+            let accepted = guestClock.observe(epoch:packet.epoch, field:status.frame,
+                cycles:status.cycles, produced:packet.audioStatus.frames,
+                drained:packet.pcm.count/2, dropped:packet.audioStatus.dropped_frames)
+            if !accepted {
+                if studioCapture.state == .recording { studioCapture.invalidate();syncStudioCapture() }
+                studioModel.status="Guest clock mismatch — capture unavailable"
+                if audioSmoke {
+                    print("AUDIO_AV_FAIL field=\(status.frame) cycles=\(status.cycles) pcm=\(packet.audioStatus.frames) block=\(packet.pcm.count/2) expected=\(guestClock.expectedFrames(at:status.cycles))")
+                    fflush(stdout);exit(5)
+                }
+            }
+        }
         if let reading=packet.studioReading{studioModel.reading=reading;studioReadings+=1}
         if studioCapture.state == .recording {
             if packet.audioStatus.dropped_frames != 0 ||
@@ -1335,11 +1357,6 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         if raw4Active && (packet.raw4Failed || packet.raw4.count != packet.pcm.count*2) {
             fallbackToOriginal("RAW4 alignment lost")
         }
-        if raw4Active && !packet.raw4.isEmpty {
-            var peaks=[Float](repeating:0,count:4)
-            for i in packet.raw4.indices {peaks[i%4]=max(peaks[i%4],abs(packet.raw4[i]))}
-            raw4Levels=peaks.map{String(format:"%.1f dB",20*log10(Double(max($0,0.001))))}.joined(separator:" / ")
-        }
         if let a=audio {
             do {try a.enqueue(packet.pcm,raw4:packet.raw4)}
             catch {
@@ -1350,11 +1367,19 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
         }
         #if PAULA_HD_RC2
+        if raw4Active,let peaks=audio?.spatialPeaks {
+            let now=ProcessInfo.processInfo.systemUptime
+            if now-lastVoiceReading>=0.25 {
+                raw4Levels=(0..<4).map{String(format:"%.1f dB",20*log10(Double(max(peaks[$0],0.001))))}.joined(separator:" / ")
+                lastVoiceReading=now
+            }
+        }
         if studioModel.renderer != (audio?.rendererName ?? "Unavailable"){refreshAudioMenu()}
         if studioSmoke || spatialSmoke || studioPanel?.isVisible==true{
             let now=ProcessInfo.processInfo.systemUptime
             if now-lastRouteReading>=0.25{
                 studioModel.route=audio?.routeReading();studioModel.bufferReading=audio?.bufferReading();lastRouteReading=now
+                studioModel.guestClock=guestClock.reading
                 if studioModel.route != nil{studioRouteReadings+=1}
             }
         }
@@ -1402,8 +1427,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 print("REALTIME_RACE valid=\(status.valid_frames) inputs=\(raceInputs) timing=\(activeVideo.rawValue)")
                 guard status.valid_frames>1500,raceInputs==31 else{exit(7)}
             }
-            if displaySmoke{
-                guard recentFPS.count>=3 else{exit(8)}
+            // Preserve the display result while independently retiring audio.
+            // A slow host must never turn a failed cadence test into a pass.
+            var displayPassed = !displaySmoke
+            if displaySmoke && recentFPS.count>=3 {
                 let rates=(recentFPS.map{$0.0}.reduce(0,+)/Double(recentFPS.count),recentFPS.map{$0.1}.reduce(0,+)/Double(recentFPS.count))
                 let target=Double(game.preferredFramesPerSecond)
                 print("D10_RUNTIME \(d10Summary)")
@@ -1411,12 +1438,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 print("D12_RUNTIME \(presenter.d12OutputSummary) | visible \(window.occlusionState.contains(.visible)) | drawable \(Int(game.drawableSize.width))x\(Int(game.drawableSize.height)) | headroom \(presenter.d7Headroom)")
                 print("REALTIME_DISPLAY timing=\(activeVideo.rawValue) target=\(target) render=\(rates.0) fields=\(rates.1) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden) motionPairs=\(presenter.compensatedPairs)")
                 let rateOK=abs(rates.1-1/activeVideo.interval)<3 && rates.0>5 && rates.0<=target+5
-                guard rateOK,fpsSamples>0,!fpsLabel.isHidden else{exit(8)}
+                displayPassed = rateOK && fpsSamples>0 && !fpsLabel.isHidden
                 if activeVideo == .enhanced && configuration.motionEnabled(for:activeVideo){
                     let motionOK=DisplayD10SmokeGate.motionQualified(compensatedPairs:presenter.compensatedPairs,tier:presenter.d10Tier,downgrades:d10Governor.down,reducedDraws:presenter.d10ReducedDraws,policyViolations:presenter.d10PolicyViolations)
                     print("D10_MOTION_GATE flowPairs=\(presenter.compensatedPairs) reducedDraws=\(presenter.d10ReducedDraws) violations=\(presenter.d10PolicyViolations) pass=\(motionOK)")
                     fflush(stdout)
-                    guard motionOK else{exit(8)}
+                    displayPassed = displayPassed && motionOK
                 }
             }
             if spatialSmoke && ok {print("AUDIO_SPATIAL_PASS renderer="+a.rendererName+" raw4Aligned=1 muted=1");fflush(stdout)}
@@ -1439,7 +1466,30 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 print("AUDIO_STUDIO_PASS readings=\(studioReadings) capturedFrames=\(pcm.count/2) raw4Samples=\(raw.count) exact=1 muted=1")
             }
             #endif
-            a.shutdown();exit(ok ? 0:6)
+            // No further work can be scheduled in this terminal test. The
+            // synchronous worker call runs only after its packet returned.
+            #if PAULA_HD_RC2
+            let captureStopped = !raw4Active && !studioOwnsRaw4 && studioCapture.state != .recording
+            let producerStopped = !busy && captureStopped && worker.sync { lotus_preview_audio_finish() != 0 }
+            a.shutdown()
+            let retired = a.budget
+            let clock = guestClock.reading
+            guard guestClock.retire(epoch:epoch,producerStopped:producerStopped,
+                    captureStopped:captureStopped,graphStopped:a.graphStopped,scheduled:retired.scheduled,
+                    completed:retired.completed,flushed:retired.flushed,pending:retired.pending,
+                    rejected:retired.rejected),clock.boundaries==1,clock.stale==0,
+                    clock.frames==packet.audioStatus.frames,clock.packets>0 else {
+                print("AUDIO_RETIRE_FAIL producer=\(producerStopped) tap=\(captureStopped) graph=\(a.graphStopped) pcm=\(clock.frames) scheduled=\(retired.scheduled) faults=\(clock.faults)")
+                fflush(stdout);exit(5)
+            }
+            print("AUDIO_AV_PASS packets=\(clock.packets) pcm=\(clock.frames) maxSampleError=\(clock.maxSampleError) faults=\(clock.faults) resumes=\(clock.boundaries) completed=\(retired.completed) discarded=\(retired.flushed) pending=\(retired.pending) retired=1")
+            #else
+            a.shutdown()
+            #endif
+            if displaySmoke { print("REALTIME_GATE passed=\(displayPassed)") }
+            fflush(stdout)
+            if !displayPassed { exit(8) }
+            exit(ok ? 0:6)
         }
         if raceSmoke && status.frame>=(activeVideo == .ntsc ? 3600:3122) {
             let drained=worker.sync{lotus_preview_audio_finish() != 0}
@@ -1528,7 +1578,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let modes=["--spatial-audio-smoke-test","--studio-audio-smoke-test","--paula-studio-private"]
             let chosen=modes.filter{args.contains($0)}
             let bufferFlags=PaulaBufferProfile.allCases.map{"--buffer="+$0.rawValue}
-            let allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--cpu-rc1","--windowed"]+bufferFlags)
+            var allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--cpu-rc1","--windowed"]+bufferFlags)
+            if chosen.count==1 && chosen[0] != "--paula-studio-private" {
+                allowed.insert("--realtime-race-test")
+            }
             let audioOnly=chosen.count==1 && args.dropFirst().filter({!$0.hasPrefix("--")}).count==1 &&
                 args.dropFirst().filter({$0.hasPrefix("--")}).allSatisfy{allowed.contains($0)} &&
                 args.filter({$0.hasPrefix("--buffer=")}).count<=1

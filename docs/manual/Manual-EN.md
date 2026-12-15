@@ -106,6 +106,8 @@ NEO68K Classic 1.0 RC1 is the default CPU from 0.29. The first normal launch mig
 
 Use Master volume and Mute in Audio or Quick Settings. ARK Original stereo PCM at 48 kHz is the default. Audio > Paula HD Engine — Studio… offers optional Digital HD EQ, Spatial 3D for headphones, output device selection and RC6 buffer profiles. Pause the game and stop capture before applying EQ, output or buffer changes; resume with Esc. Original/fixed is recommended. Adaptive, Low Latency and experimental Ultra Low Latency adjust host scheduling, not the guest clock. Device and buffer settings are session-local; failures attempt Original on the system default. Capture can record up to 30 seconds; export completed private stereo FLAC or four RAW4 chip-voice stems while paused, not music-only stems. Do not redistribute captured game audio. Physical route changes, listening and latency need further tests.
 
+**Paula HD RC7 experimental build** — Open Studio and check Guest A/V clock. Max offset shows the largest difference in stereo frames between the guest clock and the audio it generated. Faults also counts missing or repeated blocks. If the count rises, pause and keep the last complete recording. A zero reading cannot measure headphone or display delay. Empty queue events flag a playback risk. Try Original / fixed if they recur.
+
 ## 7. Controllers
 
 1. Connect the controller or adapter.
