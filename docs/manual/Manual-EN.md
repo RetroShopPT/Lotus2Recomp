@@ -1,8 +1,8 @@
 # Ultimate Lotus 2 — User manual
 
-**Manual edition:** 0.29 | 14 December 2026
+**Manual edition:** 0.29 | 15 December 2026
 
-Private test package 0.29: Display D12, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K Classic RC1 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.29: Display D14, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K Classic RC1 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 ## 1. Getting started
 
@@ -65,9 +65,17 @@ IE06 validates the whole F1 draft against the current session and configuration 
 
 Setup Wizard: open Interface Studio > Play > Optimize & Configure…. Select Optimal Performance (60 FPS presentation, sharp nearest pixels, no CRT mask/bloom/interpolation), Balanced (60 FPS, classic monitor, bilinear, subtle PVM grille), Authentic CRT (60 FPS, 4:3 classic monitor, Fine Slot mask, integer scaling, original motion) or Enhanced CRT (Auto presentation, bicubic, Fine Slot, half-resolution bloom and Smooth Motion). Balanced is the recommended starting profile. Review the description and press Apply Profile, or Cancel to leave settings untouched. All profiles enable bounded texture reuse and D10 protection; advanced launch-only effects require quitting and reopening. The wizard changes visual preferences only, preserving CPU, guest timing, volume, controllers and named profiles. These are deterministic starting points, not hardware benchmarks or promises of FPS.
 
-## 4. Picture and Display Engine D12
+## 4. Picture and Display Engine D14
 
-IE12 Visual Studio: open CRT Studio > Open Visual Studio… while paused. Browse the fourteen masks, four picture presets and six scaling filters; search and mark favorites. Compare A/B uses static magnified Display Engine mask swatches, not the live framebuffer; picture and scaling options do not yet have preview images. Apply sends the choice to the host and reads back the actual configuration. Cancel discards the draft, and Back closes the sheet. Apply or cancel before switching catalogs.
+### Display Studio D14
+
+Pause and choose Open Display Studio… on the Display or CRT Studio page (Shift-Command-D). Choose Sunset or Test card and drag the divider to compare your settings on the left with the draft on the right. Use 2× or 4× to inspect the pixels. Try any of the six looks, then adjust the scanlines, mask, pitch or filter. Revert restores your starting settings. Cancel closes without saving. Apply updates only the picture.
+
+MetalFX comparison shows nearest scaling against MetalFX Spatial on the calibration image. Turn it off to resume editing. The preview is SDR. The header shows the screen’s maximum refresh and EDR headroom.
+
+### Visual Studio IE12
+
+IE12 Visual Studio: open CRT Studio > Open Visual Studio… while paused. Browse the eighteen masks, four picture presets and six scaling filters; search and mark favorites. Compare A/B uses static magnified Display Engine mask swatches, not the live framebuffer; picture and scaling options do not yet have preview images. Apply sends the choice to the host and reads back the actual configuration. Cancel discards the draft, and Back closes the sheet. Apply or cancel before switching catalogs.
 
 Visual profiles capture only the actual selected mask, picture mode and filter, and recall those selections together. The original complete CRT profiles remain separate. The visual library is stored in this candidate’s isolated preferences and is now included in schema 2 settings backups. No CPU, chipset, guest timing, audio or controller settings are changed.
 
@@ -78,7 +86,7 @@ Visual profiles capture only the actual selected mask, picture mode and filter, 
 Changing guest timing requires a restart. Presentation target offers Auto and rates from 50 to 240 FPS, limited by the screen. Host refresh and interpolated frames are not original game simulation FPS.
 
 ### Image and CRT
-Pixel Perfect favours sharp pixels. NeoGeo Scanlines, CRT Monitor (Classic) and NeoGeo CRT emulate display characteristics. Adjust CRT intensity, 4:3 aspect ratio, Integer scaling and Spatial filter. The CRT Studio has 14 mask modes, Mask intensity, Phosphor pitch and Brightness compensation. Save Current Profile, Load Profile and Delete Profile manage appearance without altering gameplay.
+Pixel Perfect favours sharp pixels. NeoGeo Scanlines, CRT Monitor (Classic) and NeoGeo CRT emulate display characteristics. Adjust CRT intensity, 4:3 aspect ratio, Integer scaling and Spatial filter. The CRT Studio has 18 mask modes, Mask intensity, Phosphor pitch and Brightness compensation. Save Current Profile, Load Profile and Delete Profile manage appearance without altering gameplay.
 
 Adaptive spatial quality, Separable spatial shader, Metal texture pool and NEON exact compare are experimental; start with defaults and change one option at a time. NEON exact compare requires Exact texture reuse. Phosphor glow (SDR) simulates phosphor light spread.
 

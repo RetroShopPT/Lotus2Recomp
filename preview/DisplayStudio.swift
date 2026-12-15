@@ -1,0 +1,356 @@
+import Cocoa
+import Metal
+import MetalFX
+
+private enum StudioInk {
+    static func rgb(_ hex:Int) -> NSColor {
+        NSColor(srgbRed:CGFloat(hex >> 16)/255, green:CGFloat((hex >> 8)&255)/255,
+                blue:CGFloat(hex&255)/255, alpha:1)
+    }
+    static let base=rgb(0x10121f), panel=rgb(0x1b1e31), cyan=rgb(0x69f3dc)
+    static let soft=rgb(0xb7bdd5), white=rgb(0xf5f6ff), pink=rgb(0xff77c4)
+}
+
+// Crop already-rendered pixels for magnification. Neither zoom nor a divider
+// gesture changes the mask's phase, pitch, CRT profile or render resolution.
+final class StudioComparison: NSView {
+    var pair: (CGImage,CGImage)? { didSet { needsDisplay=true } }
+    var zoom=1 { didSet { needsDisplay=true } }
+    var split: CGFloat=0.50 { didSet { needsDisplay=true } }
+    var metalFX=false { didSet { needsDisplay=true } }
+    var positionChanged: ((Double)->Void)?
+    override var isOpaque:Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds,cursor:.resizeLeftRight) }
+    override func mouseDown(with event:NSEvent) { move(event) }
+    override func mouseDragged(with event:NSEvent) { move(event) }
+    private func move(_ event:NSEvent) {
+        split=min(1,max(0,convert(event.locationInWindow,from:nil).x/max(1,bounds.width)))
+        positionChanged?(Double(split))
+    }
+    override func draw(_ dirtyRect:NSRect) {
+        StudioInk.rgb(0x090b14).setFill(); bounds.fill()
+        guard let (before,after)=pair, let context=NSGraphicsContext.current?.cgContext else { return }
+        context.interpolationQuality = .none
+        let ratio=CGFloat(1)/CGFloat(max(1,zoom))
+        let crop=CGRect(x:CGFloat(before.width)*(1-ratio)/2, y:CGFloat(before.height)*(1-ratio)/2,
+                        width:CGFloat(before.width)*ratio, height:CGFloat(before.height)*ratio)
+        let x=(bounds.width*split).rounded()
+        context.draw(before.cropping(to:crop) ?? before,in:bounds)
+        context.saveGState()
+        context.clip(to:CGRect(x:x,y:0,width:bounds.width-x,height:bounds.height))
+        context.draw(after.cropping(to:crop) ?? after,in:bounds)
+        context.restoreGState()
+        if x>0 && x<bounds.width {
+            StudioInk.white.setFill()
+            NSRect(x:x-0.5,y:0,width:1,height:bounds.height).fill()
+            let grip=NSRect(x:x-13,y:bounds.midY-13,width:26,height:26)
+            StudioInk.base.setFill()
+            let path=NSBezierPath(ovalIn:grip);path.fill(); StudioInk.white.setStroke(); path.stroke()
+            let arrow=NSBezierPath()
+            for sign:CGFloat in [-1,1] {
+                arrow.move(to:NSPoint(x:x+3*sign,y:bounds.midY+4))
+                arrow.line(to:NSPoint(x:x+7*sign,y:bounds.midY))
+                arrow.line(to:NSPoint(x:x+3*sign,y:bounds.midY-4))
+            }
+            arrow.lineWidth=1.5;arrow.stroke()
+        }
+        func tag(_ title:String,_ left:Bool) {
+            let at:[NSAttributedString.Key:Any]=[.font:NSFont.monospacedSystemFont(ofSize:10,weight:.bold),
+                                                  .foregroundColor:left ? StudioInk.white : StudioInk.cyan]
+            let size=(title as NSString).size(withAttributes:at), width=ceil(size.width)+16
+            guard (left ? x : bounds.width-x) > width+24 else { return }
+            let frame=NSRect(x:left ? 12 : bounds.width-width-12,y:bounds.height-33,width:width,height:22)
+            StudioInk.base.withAlphaComponent(0.9).setFill()
+            NSBezierPath(roundedRect:frame,xRadius:6,yRadius:6).fill()
+            (title as NSString).draw(at:NSPoint(x:frame.minX+8,y:frame.minY+5),withAttributes:at)
+        }
+        tag(metalFX ? "A  NEAREST" : "A  CURRENT",true)
+        tag(metalFX ? "B  METALFX" : "B  PREVIEW",false)
+    }
+}
+
+private final class StudioWorker {
+    private let queue=DispatchQueue(label:"display.studio.preview",qos:.userInitiated)
+    private var renderer: StudioRenderer?
+    func request(_ signal:StudioSignal, scale:Int, base:CRTProfile, draft:CRTProfile, fx:Bool,
+                 done:@escaping ((CGImage,CGImage)?)->Void) {
+        queue.async { [self] in
+            let images=autoreleasepool { () -> (CGImage,CGImage)? in
+                do {
+                    if renderer == nil { renderer=try StudioRenderer() }
+                    return try renderer?.pair(signal,scale:scale,original:base,draft:draft,metalFX:fx)
+                } catch { return nil }
+            }
+            DispatchQueue.main.async { done(images) }
+        }
+    }
+}
+
+final class DisplayStudioView: NSView {
+    static let viewSize = NSSize(width:880,height:596)
+    override var isFlipped: Bool { true }
+    private let worker=StudioWorker()
+    private let original:CRTProfile
+    private(set) var draft: CRTProfile
+    private var revision:UInt64=0, rendered:UInt64?
+    private var busy=false, closed=false
+    private(set) var comparison=StudioComparison()
+    private let beam=NSSlider(), amount=NSSlider(), wipe=NSSlider()
+    private let mode=NSPopUpButton(), mask=NSPopUpButton(), filter=NSPopUpButton()
+    private let beamValue=NSTextField(labelWithString:""), maskValue=NSTextField(labelWithString:"")
+    private let hardware=NSTextField(labelWithString:""), display=NSTextField(labelWithString:"")
+    private let status=NSTextField(labelWithString:"")
+    private let compensate=NSButton(checkboxWithTitle:"Brightness compensation",target:nil,action:nil)
+    private let zoom=NSSegmentedControl(), signal=NSSegmentedControl(), pitch=NSSegmentedControl()
+    private let fx=NSButton(checkboxWithTitle:"MetalFX comparison",target:nil,action:nil)
+    private let apply=NSButton(title:"Apply",target:nil,action:nil)
+    private var presetButtons=[NSButton]()
+    private var controls=[NSControl]()
+    private var device:MTLDevice?
+    var onApply:((CRTProfile)->Bool)?
+    var onClose:(()->Void)?
+    var ready:Bool { rendered == revision && comparison.pair != nil && !closed }
+    private var screenScale:Int { (window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1) >= 1.5 ? 2 : 1 }
+    init(profile:CRTProfile) {
+        var p=profile;p.normalize()
+        original=p;draft=p
+        super.init(frame:NSRect(origin:.zero,size:Self.viewSize))
+        appearance=NSAppearance(named:.darkAqua)
+        wantsLayer=true;layer?.backgroundColor=StudioInk.base.cgColor
+        device=MTLCreateSystemDefaultDevice()
+        build();refresh();schedule()
+        NotificationCenter.default.addObserver(self,selector:#selector(readScreen),
+            name:NSApplication.didChangeScreenParametersNotification,object:nil)
+    }
+    required init?(coder:NSCoder){fatalError("Use init(profile:)")}
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self,name:NSWindow.didChangeScreenNotification,object:nil)
+        if let window=window {
+            NotificationCenter.default.addObserver(self,selector:#selector(readScreen),
+                name:NSWindow.didChangeScreenNotification,object:window)
+            readScreen()
+        }
+    }
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if window != nil { readScreen();schedule() }
+    }
+    @objc private func readScreen() {
+        guard let d=device else { hardware.stringValue="Metal unavailable"; return }
+        let family:String
+        if #available(macOS 26, *), d.supportsFamily(.metal4) { family="Metal 4" }
+        else { family=d.supportsFamily(.metal3) ? "Metal 3" : "Metal" }
+        let spatial=MTLFXSpatialScalerDescriptor.supportsDevice(d)
+        fx.isEnabled=spatial
+        fx.toolTip=spatial ? "Compare unfiltered nearest scaling against MetalFX Spatial on the test signal." :
+            "MetalFX Spatial is unavailable on this device."
+        hardware.stringValue=d.name+"    /    "+family+"    /    "+(spatial ? "MetalFX Spatial" : "No spatial scaler")
+        if #available(macOS 26, *) {
+            hardware.toolTip="GPU support only. MetalFX frame interpolation: " +
+                (MTLFXFrameInterpolatorDescriptor.supportsDevice(d) ? "available" : "unavailable")
+        }
+        guard let s=window?.screen ?? NSScreen.main else { display.stringValue="No screen";return }
+        let gamut=s.canRepresent(.p3) ? "P3" : "SDR gamut"
+        let maximum=Double(s.maximumPotentialExtendedDynamicRangeColorComponentValue)
+        let current=Double(s.maximumExtendedDynamicRangeColorComponentValue)
+        let edr=maximum>1 ? String(format:"EDR %.1f× now / %.1f× max",current,maximum) : "SDR"
+        display.stringValue="\(Int(s.backingScaleFactor))× backing    ·    \(s.maximumFramesPerSecond) Hz max    ·    \(gamut)    ·    \(edr)"
+        display.toolTip="The display reports its maximum refresh and available headroom. The preview is SDR."
+    }
+    private func add(_ v:NSView,_ x:Int,_ y:Int,_ w:Int,_ h:Int) {
+        v.frame=NSRect(x:x,y:y,width:w,height:h);addSubview(v)
+    }
+    private func label(_ text:String,_ x:Int,_ y:Int,_ w:Int,_ size:CGFloat=12,
+                       _ color:NSColor=StudioInk.soft,_ bold:Bool=false,_ existing:NSTextField?=nil) {
+        let v=existing ?? NSTextField(labelWithString:text)
+        v.stringValue=text;v.font=NSFont.systemFont(ofSize:size,weight:bold ? .semibold : .regular)
+        v.textColor=color;v.lineBreakMode = .byTruncatingTail
+        add(v,x,y,w,Int(ceil(size*1.6)))
+    }
+    private func option(_ title:String, _ list:[String], _ pop:NSPopUpButton,_ y:Int) {
+        label(title,573,y,260,12,StudioInk.soft,true)
+        pop.addItems(withTitles:list)
+        pop.target=self;pop.action = #selector(edit(_:));pop.setAccessibilityLabel(title)
+        add(pop,571,y+20,270,28);controls.append(pop)
+    }
+    private func segments(_ v:NSSegmentedControl,_ titles:[String],_ text:String,
+                          _ x:Int,_ y:Int,_ w:Int,_ action:Selector) {
+        v.segmentCount=titles.count;v.trackingMode = .selectOne;v.segmentStyle = .rounded
+        for (i,t) in titles.enumerated() { v.setLabel(t,forSegment:i) }
+        v.selectedSegment=0;v.target=self;v.action=action;v.setAccessibilityLabel(text)
+        v.segmentDistribution = .fillProportionally
+        add(v,x,y,w,27)
+    }
+    private func slider(_ v:NSSlider, _ title:String, _ x:Int, _ y:Int, _ w:Int) {
+        v.minValue=0;v.maxValue=1;v.isContinuous=true
+        v.target=self;v.action = #selector(edit(_:));v.setAccessibilityLabel(title)
+        v.trackFillColor=StudioInk.cyan;add(v,x,y,w,22)
+    }
+    private func build() {
+        let side=NSView();side.wantsLayer=true;side.layer?.backgroundColor=StudioInk.panel.cgColor
+        side.layer?.cornerRadius=15;add(side,552,74,306,439)
+        let mark=NSImageView()
+        mark.image=NSImage(systemSymbolName:"display",accessibilityDescription:"Display")
+        mark.symbolConfiguration=NSImage.SymbolConfiguration(pointSize:25,weight:.medium)
+        mark.contentTintColor=StudioInk.cyan;add(mark,22,17,34,32)
+        label("Display Studio",67,14,199,24,StudioInk.white,true)
+        label("D14",260,22,51,13,StudioInk.cyan,true)
+        label("",351,14,506,12,StudioInk.white,true,hardware);hardware.alignment = .right
+        label("",323,34,534,12,StudioInk.soft,false,display);display.alignment = .right
+        label("SDR PREVIEW",22,77,122,12,StudioInk.cyan,true)
+        segments(signal,["Sunset","Test card"],"Calibration signal",195,70,176,#selector(signalChanged))
+        segments(zoom,["1×","2×","4×"],"Pixel magnification",382,70,152,#selector(zoomChanged))
+        comparison.wantsLayer=true;comparison.layer?.cornerRadius=10;comparison.layer?.masksToBounds=true
+        add(comparison,22,106,512,320)
+        comparison.positionChanged={ [weak self] value in self?.wipe.doubleValue=value }
+        label("A",23,436,20,13,StudioInk.white,true)
+        slider(wipe,"Comparison divider",45,434,466);wipe.doubleValue=0.5;wipe.action = #selector(wipeChanged)
+        label("B",521,436,16,13,StudioInk.cyan,true)
+        let bar=NSView(frame:NSRect(x:0,y:0,width:512,height:47))
+        if #available(macOS 26,*), !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            let glass=NSGlassEffectView();glass.cornerRadius=15;glass.contentView=bar
+            add(glass,22,466,512,47)
+        } else {
+            bar.wantsLayer=true;bar.layer?.cornerRadius=15;bar.layer?.backgroundColor=StudioInk.panel.cgColor
+            add(bar,22,466,512,47)
+        }
+        for look in StudioLook.allCases {
+            let b=NSButton(title:look.name,target:self,action:#selector(preset(_:)))
+            b.frame=NSRect(x:6+84*look.rawValue,y:8,width:81,height:30)
+            b.bezelStyle = .rounded;b.setButtonType(.pushOnPushOff);b.tag=look.rawValue
+            b.font=NSFont.systemFont(ofSize:12,weight:.medium)
+            b.toolTip="Preview "+look.name+" without changing the saved picture"
+            bar.addSubview(b);presetButtons.append(b);controls.append(b)
+        }
+        option("Picture",CRTMode.allCases.map{$0.name},mode,91)
+        label("Scanline intensity",573,149,193,12,StudioInk.soft,true)
+        label("",772,149,65,12,StudioInk.cyan,true,beamValue);beamValue.alignment = .right
+        slider(beam,"Scanline intensity",572,169,267);controls.append(beam)
+        option("Shadow mask",CRTMask.allCases.map{$0.name},mask,204)
+        for pattern in CRTMask.allCases {
+            let item=mask.item(at:pattern.rawValue)
+            let swatch=pattern.swatch(strength:0.72,pitch:1,compensation:true)
+            swatch.size=NSSize(width:42,height:16)
+            item?.image=swatch;item?.toolTip=pattern.detail
+        }
+        label("Mask strength",573,263,193,12,StudioInk.soft,true)
+        label("",772,263,65,12,StudioInk.cyan,true,maskValue);maskValue.alignment = .right
+        slider(amount,"Mask strength",572,283,267);controls.append(amount)
+        label("Pitch in physical pixels",573,316,264,12,StudioInk.soft,true)
+        segments(pitch,["Auto","1 px","2 px","3 px"],"Mask pitch",571,336,270,#selector(edit(_:)))
+        controls.append(pitch)
+        compensate.target=self;compensate.action = #selector(edit(_:))
+        add(compensate,572,374,270,23);controls.append(compensate)
+        option("Scaling filter",DisplayScaleFilter.allCases.map{$0.title},filter,408)
+        fx.target=self;fx.action = #selector(signalChanged);add(fx,572,472,270,23)
+        label("",22,526,830,12,StudioInk.soft,false,status)
+        let reset=NSButton(title:"Revert",target:self,action:#selector(revert))
+        add(reset,18,552,92,31);controls.append(reset)
+        let cancel=NSButton(title:"Cancel",target:self,action:#selector(cancelSheet))
+        cancel.keyEquivalent="\u{1b}";add(cancel,658,552,95,31)
+        apply.target=self;apply.action = #selector(applySheet);apply.keyEquivalent="\r"
+        add(apply,758,552,104,31)
+        readScreen()
+    }
+    private func refresh() {
+        let testing=fx.state == .on
+        for c in controls { c.isEnabled = !testing }
+        mode.selectItem(at:draft.mode); mask.selectItem(at:draft.mask)
+        filter.selectItem(at:(draft.scaleFilter ?? .legacy).rawValue)
+        beam.doubleValue=draft.intensity;amount.doubleValue=draft.maskStrength
+        beam.isEnabled = !testing && draft.mode != CRTMode.pixel.rawValue
+        beamValue.stringValue=draft.mode == 0 ? "Off" : "\(Int((draft.intensity*100).rounded()))%"
+        let custom=draft.mask >= 2
+        amount.isEnabled = !testing && custom
+        maskValue.stringValue=custom ? "\(Int((draft.maskStrength*100).rounded()))%" : "—"
+        pitch.selectedSegment=draft.maskPitch;pitch.isEnabled = !testing && custom
+        compensate.state=draft.maskCompensation ? .on : .off
+        compensate.isEnabled = !testing && custom
+        for (i,b) in presetButtons.enumerated() {
+            b.state=StudioLook(rawValue:i)?.applying(to:draft)==draft && !testing ? .on : .off
+        }
+        apply.isEnabled = !testing && ready && draft != original
+    }
+    @objc private func edit(_ sender:NSControl) {
+        guard !closed,fx.state == .off else{return}
+        draft.mode=mode.indexOfSelectedItem;draft.mask=mask.indexOfSelectedItem
+        draft.maskStrength=amount.doubleValue;draft.intensity=beam.doubleValue
+        draft.maskCompensation=compensate.state == .on;draft.maskPitch=pitch.selectedSegment
+        draft.scaleFilter=DisplayScaleFilter(rawValue:filter.indexOfSelectedItem)
+        draft.normalize();schedule()
+    }
+    @objc private func preset(_ sender:NSButton) {
+        guard !closed,fx.state == .off, let look=StudioLook(rawValue:sender.tag) else{return}
+        draft=look.applying(to:draft);schedule()
+    }
+    @objc private func wipeChanged(){ comparison.split=CGFloat(wipe.doubleValue) }
+    @objc private func zoomChanged(){ comparison.zoom=1 << zoom.selectedSegment }
+    @objc private func signalChanged(){ schedule() }
+    @objc private func revert(){ draft=original;schedule() }
+    @objc private func cancelSheet(){ let end=onClose;invalidate();end?() }
+    @objc private func applySheet() {
+        guard ready,fx.state == .off,draft != original else{return}
+        if onApply?(draft)==true { cancelSheet() }
+        else { status.stringValue="Settings changed. Close this preview and reopen Display Studio." }
+    }
+    func invalidate(){
+        closed=true;revision &+= 1;onApply=nil;onClose=nil
+        comparison.pair=nil
+    }
+    private func schedule() {
+        guard !closed else{return}
+        revision &+= 1;refresh()
+        status.stringValue="Rendering the test signal…"
+        if !busy { renderNext() }
+    }
+    // Backpressure keeps one request in flight. A newer edit replaces the
+    // pending draft without losing the user's last slider value.
+    private func renderNext(){
+        guard !closed, let scene=StudioSignal(rawValue:signal.selectedSegment) else{return}
+        let id=revision, useFX=fx.state == .on
+        busy=true
+        worker.request(scene,scale:screenScale,base:original,draft:draft,fx:useFX) { [weak self] images in
+            guard let self=self,!self.closed else{return}
+            self.busy=false
+            guard self.revision==id else{self.renderNext();return}
+            self.comparison.metalFX=useFX
+            self.comparison.pair=images
+            self.rendered=images==nil ? nil : id
+            self.refresh()
+            if images==nil {
+                self.status.stringValue=useFX ? "MetalFX could not render this signal. Turn comparison off to return to CRT." : "Metal preview unavailable. Your original settings are unchanged."
+            } else if useFX {
+                self.status.stringValue="Test only   ·   A  Nearest    /    B  MetalFX Spatial    ·    Turn comparison off to edit the CRT picture."
+            } else {
+                let pattern=CRTMask(rawValue:self.draft.mask) ?? .off
+                self.status.stringValue="Drag the divider to compare.   "+pattern.name+"   ·   "+pattern.detail
+            }
+        }
+    }
+
+    func selectLook(_ look:StudioLook) { preset(presetButtons[look.rawValue]) }
+
+    #if STUDIO_TEST
+    // Exercise native target/action paths without taking focus or writing preferences.
+    func testSignal(_ scene:StudioSignal,fx enabled:Bool) {
+        signal.selectedSegment=scene.rawValue;fx.state=enabled ? .on : .off;signalChanged()
+    }
+    func testActions() {
+        selectLook(.grille)
+        beam.doubleValue=0.36;edit(beam)
+        amount.doubleValue=0.45;edit(amount)
+        pitch.selectedSegment=3;edit(pitch)
+        mask.selectItem(at:CRTMask.bgrSlot.rawValue);edit(mask)
+        filter.selectItem(at:DisplayScaleFilter.bicubic.rawValue);edit(filter)
+        precondition(draft.mask==CRTMask.bgrSlot.rawValue && draft.maskPitch==3)
+        precondition(draft.intensity==0.36 && draft.maskStrength==0.45 && draft.scaleFilter == .bicubic)
+        zoom.selectedSegment=2;zoomChanged();wipe.doubleValue=0.24;wipeChanged()
+        precondition(comparison.zoom==4 && comparison.split==0.24)
+        zoom.selectedSegment=0;zoomChanged();wipe.doubleValue=0.46;wipeChanged()
+        revert();precondition(draft==original)
+    }
+    func testApply(){ applySheet() }
+    func testCancel(){ cancelSheet() }
+    #endif
+}

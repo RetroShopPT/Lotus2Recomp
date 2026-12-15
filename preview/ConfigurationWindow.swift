@@ -330,6 +330,39 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             if !self.closingStudio,let destination=destination,let button=self.navButtons.first(where:{$0.tag==destination}){self.navigate(button)}
         }
     }
+    private func displayStudioRow() {
+        guard readVisual != nil, applyVisual != nil else { return }
+        let button=NSButton(title:"Open Display Studio…",target:self,action:#selector(openDisplayStudio))
+        button.keyEquivalent="d";button.keyEquivalentModifierMask=[.command,.shift]
+        button.toolTip="Compare scanlines and masks in Metal before applying. Shift-Command-D"
+        row("CRT preview",button)
+    }
+    @objc private func openDisplayStudio() {
+        guard !closingStudio,let parent=window,parent.attachedSheet==nil,visualSheet==nil,
+              let read=readVisual,let apply=applyVisual,let original=read() else{return}
+        let view=DisplayStudioView(profile:CRTProfile.capture(original))
+        let sheet=NSWindow(contentRect:view.bounds,styleMask:[.titled],backing:.buffered,defer:false)
+        sheet.title="Display Studio";sheet.isReleasedWhenClosed=false
+        sheet.contentView=view;visualSheet=sheet
+        invalidateVisualSheet={ [weak view] in view?.invalidate() }
+        view.onApply={ [weak self,weak sheet] profile in
+            guard let self=self,!self.closingStudio,let sheet=sheet,
+                  self.window?.attachedSheet===sheet,self.visualSheet===sheet,read()==original else{return false}
+            var proposed=original
+            profile.apply(to:&proposed);proposed.normalize()
+            return apply(original,proposed)==proposed && read()==proposed
+        }
+        view.onClose={ [weak parent,weak sheet] in
+            guard let sheet=sheet,parent?.attachedSheet===sheet else{return}
+            parent?.endSheet(sheet)
+        }
+        parent.beginSheet(sheet){ [weak self,weak sheet] _ in
+            guard let self=self,let sheet=sheet,self.visualSheet===sheet else{return}
+            self.invalidateVisualSheet?();self.invalidateVisualSheet=nil
+            sheet.orderOut(nil);self.visualSheet=nil
+            if !self.closingStudio,let actual=read(){self.config=actual;self.render()}
+        }
+    }
     @MainActor @objc private func openVisualStudio(){
         guard #available(macOS 12.0,*),!closingStudio,let parent=window,parent.attachedSheet==nil,
               visualSheet==nil,let read=readVisual,let apply=applyVisual,read() != nil else{return}
@@ -669,6 +702,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                 note(hybridAvailable ? "Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet." : "Musashi is the available compatibility engine in this build. CPU selection applies at the next launch.")
             }
         case 1:
+            displayStudioRow()
             row("Video standard",pop(AmigaVideoStandard.allCases.map{$0.title},AmigaVideoStandard.allCases.firstIndex(of:config.video) ?? 0,#selector(videoChanged(_:))))
             let timing=text(videoMessage());videoInfo=timing;contents.addArrangedSubview(timing);timing.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
             row("Frame rate",pop(AmigaGameConfiguration.frameRateTitles,AmigaGameConfiguration.frameRates.firstIndex(of:config.fpsLimit) ?? 0,#selector(fpsChanged(_:))))
@@ -716,6 +750,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
             note("ProMotion Enhanced requests the available screen refresh and preserves guest timing. Smooth Motion is optional. Raster changes are not game simulation ticks; interpolated draws are not native game FPS. Force changes the experimental chipset timing.")
         case 2:
+            displayStudioRow()
             if readVisual != nil && applyVisual != nil {
                 if #available(macOS 12.0, *) {
                     row("Visual Library",NSButton(title:"Open Visual Studio…",target:self,action:#selector(openVisualStudio)))
@@ -974,7 +1009,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             hybridAvailable:true,displayNames:names,
             changed:{state=$0;updates+=1},fullscreen:{full+=1},buildVersion:"Test",themeDefaults:testDefaults,
             featureSnapshot:features,featureTicket:{testHost.actionTicket(for:$0)},
-            featureAction:{action,ticket in precondition(testHost.canOpen(action,ticket:ticket));studioAction=action},closed:{closes+=1})
+            featureAction:{action,ticket in precondition(testHost.canOpen(action,ticket:ticket));studioAction=action},
+            readVisual:{state},applyVisual:{expected,new in guard expected==state else{return nil};state=new;return state},closed:{closes+=1})
         func controls(_ root:NSView)->[NSControl]{
             (root as? NSControl).map{[$0]} ?? root.subviews.flatMap{controls($0)}
         }
@@ -999,6 +1035,18 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.studioTitle.stringValue.contains("INTERFACE ENGINE"))
         precondition(panel.window?.title.contains("Interface Studio") == true)
         for item in panel.interfaceProfile.pages{tab(item.id);precondition(panel.navButtons.filter{$0.state == .on}.count==1)}
+        for index in [1,2] {
+            tab(index)
+            let links=controls(panel.contents).compactMap{$0 as? NSButton}.filter{$0.action == #selector(openDisplayStudio)}
+            precondition(links.count==1 && links[0].keyEquivalent=="d")
+        }
+        var scoped=state
+        var output=scoped.displayOptions;output.d7EDR=true;output.d10RealtimeProtection=true;scoped.displayEngine=output
+        let live=scoped
+        StudioLook.slot.applying(to:CRTProfile.capture(live)).apply(to:&scoped)
+        precondition(scoped.selectedMask == .rgbSlot && scoped.displayOptions.d7EDR && scoped.displayOptions.d10RealtimeProtection)
+        precondition(scoped.engine==live.engine && scoped.volume==live.volume && scoped.video==live.video && scoped.crtProfiles==live.crtProfiles)
+        print("PASS D14 Display Studio routes and appearance-only CRT profile")
         tab(8)
         let labels=controls(panel.contents).compactMap{($0 as? NSTextField)?.stringValue}
         for feature in features {

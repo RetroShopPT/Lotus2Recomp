@@ -54,7 +54,7 @@ enum LotusVisualAdapter {
         original.selectVideo(.ntsc);original.presentationFPS=120;original.promotionEnhanced=true
         var options=original.displayOptions;options.d9AdaptiveBloom=true;options.d10RealtimeProtection=true;original.displayEngine=options
         let catalogs=try catalogs(original)
-        precondition(catalogs.map{$0.options.count} == [14,4,6])
+        precondition(catalogs.map{$0.options.count} == [18,4,6])
         let changes:[InterfaceVisualChoice]=[.init(kind:.shadowMask,optionID:"fine-slot"),.init(kind:.displayPreset,optionID:"monitor"),.init(kind:.scaleFilter,optionID:"lanczos2")]
         let next=applying(changes,to:original)!
         var expected=original;expected.shadowMask=CRTMask.fineSlot.rawValue;expected.displayMode=2
@@ -76,6 +76,6 @@ enum LotusVisualAdapter {
         d.set(Data([0xff,0]),forKey:libraryKey)
         do{try saveLibrary(lib,defaults:d);preconditionFailure("Corrupt store overwritten")}catch{}
         precondition(d.data(forKey:libraryKey)==Data([0xff,0]))
-        print("PASS: real Lotus IE11 catalog (14 masks, four presets, six filters), isolated profile mapping and corrupt store protection")
+        print("PASS: real Lotus IE11 catalog (18 masks, four presets, six filters), isolated profile mapping and corrupt store protection")
     }
 }

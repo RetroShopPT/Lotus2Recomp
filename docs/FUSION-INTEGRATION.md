@@ -397,3 +397,7 @@ Hidden direct EDR at 120 and hidden SDR at 60 both produced zero valid
 timestamps. The two 60 EDR runs timed out. Both matrices failed overall.
 Keep Direct EDR off by default. Repeat under light load with a visible
 window, starting once with direct EDR to check for order effects.
+
+## 15 December 2026 — Display Studio D14
+
+The [D14 display candidate](DISPLAY-ENGINE-D14.md) starts at D13 `e0df4cfbb5c49aba9cd451adc1c0e6d5b90e2d5e` and pins the [reusable kit](https://github.com/RetroShopPT/AmigaRecompKit/commit/9d7f0672b154ed8a2a1e45b14fed8d67cea6fc57) on `feature/display-engine-d14`. Both repositories use the same mask catalogue, AppKit panel, renderer and test source. The standalone sample and host checks passed on Apple M1 Pro. The two preview regions matched pixel for pixel. Keep MetalFX Spatial confined to calibration. The D13 timing comparison on an idle Mac and tests on a second physical display remain open. No release or updater change.

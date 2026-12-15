@@ -5,11 +5,12 @@ import Cocoa
 // of particular CRT models. Values are stable for settings and CLI use.
 enum CRTMask: Int, CaseIterable {
     case original=0, off, rgb, bgr, fine, slot, dot, delta, arcade, mono, wideGrille, fineSlot, cluster, neutralGrid
+    case rgbSlot, bgrSlot, roundDot, horizontal
     var name:String {
-        ["Original","Off","RGB Grille","BGR Grille","PVM Fine","Slot Mask","Dot Mask","Delta Triad","Arcade Coarse","Mono Matrix","Wide Grille","Fine Slot","Triad Cluster","Neutral Grid"][rawValue]
+        ["Original","Off","RGB Grille","BGR Grille","PVM Fine","Slot Mask","Dot Mask","Delta Triad","Arcade Coarse","Mono Matrix","Wide Grille","Fine Slot","Triad Cluster","Neutral Grid","RGB Slots","BGR Slots","Round Dots","Horizontal Lines"][rawValue]
     }
     var key:String {
-        ["original","off","rgb","bgr","fine","slot","dot","delta","arcade","mono","wide-grille","fine-slot","cluster","neutral-grid"][rawValue]
+        ["original","off","rgb","bgr","fine","slot","dot","delta","arcade","mono","wide-grille","fine-slot","cluster","neutral-grid","rgb-slots","bgr-slots","round-dots","horizontal-lines"][rawValue]
     }
     var detail:String {
         ["Preserves the original Picture filter's built-in mask, unchanged.",
@@ -25,7 +26,11 @@ enum CRTMask: Int, CaseIterable {
          "Two-pixel RGB phosphors with a subtle periodic damper.",
          "Fine staggered RGB slots with horizontal separators.",
          "Grouped RGB phosphors with alternating triad gaps.",
-         "Neutral fine grid with no color modulation."][rawValue]
+         "Neutral fine grid with no color modulation.",
+         "Two-pixel RGB slots with staggered horizontal separators.",
+         "Mirrored BGR slots with the same phosphor area and brightness.",
+         "Rounded phosphor dots staggered by half a triad on alternating rows.",
+         "Two bright rows and one dark row with neutral color."][rawValue]
     }
     static let tileSize=24
     // A small periodic, color-balanced tile. All periods divide 24.
@@ -54,6 +59,20 @@ enum CRTMask: Int, CaseIterable {
             channel=(x+(y/3)%2)%3;low=82;if y%3==2{level=100;low=42}
         case .cluster:
             channel=((x+((y/2)%2)*3)/2)%3;low=66;if x%2==1 && y%2==1{level=112;low=35}
+        case .rgbSlot, .bgrSlot:
+            let slot = (x / 2) % 3
+            channel = self == .rgbSlot ? slot : 2 - slot
+            low = 92
+            if (y + ((x / 6) % 2) * 3) % 6 == 5 { level = 118; low = 48 }
+        case .roundDot:
+            let u = (x + (y / 4 % 2) * 6) % 12
+            channel = u / 4
+            let edgeX = u % 4 == 0 || u % 4 == 3
+            let edgeY = y % 4 == 0 || y % 4 == 3
+            level = edgeX && edgeY ? 58 : (edgeX || edgeY ? 184 : 255)
+            low = min(78, level)
+        case .horizontal:
+            return SIMD3(repeating: y % 3 == 2 ? 110 : 255)
         case .neutralGrid:
             return SIMD3(repeating:x%4==3 || y%4==3 ? 136:255)
         }
@@ -107,7 +126,7 @@ enum CRTMask: Int, CaseIterable {
         let image=NSImage(size:NSSize(width:width,height:height));image.addRepresentation(rep);return image
     }
     static func selfTest(){
-        precondition(allCases.count==14)
+        precondition(allCases.count==18)
         for mode in allCases{
             let tile=mode.tileRGBA
             precondition(tile.count==24*24*4)
@@ -118,6 +137,6 @@ enum CRTMask: Int, CaseIterable {
         }
         precondition(pitch(0,scale:2)==1 && pitch(0,scale:4)==2 && pitch(0,scale:6)==3)
         precondition(pitch(2,scale:8)==2)
-        print("PASS: fourteen procedural mask tiles, neutral RGB averages, swatches, zero strength and pitch policy")
+        print("PASS: eighteen procedural mask tiles, neutral RGB averages, swatches, zero strength and pitch policy")
     }
 }

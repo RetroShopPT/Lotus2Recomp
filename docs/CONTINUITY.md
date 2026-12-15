@@ -127,3 +127,7 @@ commands, source pins, observed failures and follow-up. The private
 reference stays outside the source tree. No change to release channels.
 Next, compare both mode orders without concurrent builds. Preserve
 failures, require visible windows and check physical output separately.
+
+## 15 December 2026 — Display Studio D14
+
+The [D14 display candidate](DISPLAY-ENGINE-D14.md) starts at D13 `e0df4cfbb5c49aba9cd451adc1c0e6d5b90e2d5e` and pins the [reusable kit](https://github.com/RetroShopPT/AmigaRecompKit/commit/9d7f0672b154ed8a2a1e45b14fed8d67cea6fc57) on `feature/display-engine-d14`. Both repositories use the same mask catalogue, AppKit panel, renderer and test source. The standalone sample and host checks passed on Apple M1 Pro. The two preview regions matched pixel for pixel. Keep MetalFX Spatial confined to calibration. The D13 timing comparison on an idle Mac and tests on a second physical display remain open. No release or updater change.
