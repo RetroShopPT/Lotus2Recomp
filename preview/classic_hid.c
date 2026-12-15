@@ -63,25 +63,33 @@ static void detached(void *ctx,IOReturn result,void *sender,IOHIDDeviceRef ref){
  if((unsigned)n+1<count)memmove(devices+n,devices+n+1,(count-(unsigned)n-1)*sizeof devices[0]);
  memset(&devices[--count],0,sizeof devices[0]);
 }
+// Buttons and the discrete D-pad have no logical range to decode. Keep
+// those events out of the more expensive axis and hat paths.
+static void digital_event(ClassicDevice *d,uint32_t page,uint32_t use,int64_t v){
+ if(page==9 && use>=1 && use<=64){
+  const uint64_t bit=UINT64_C(1)<<(use-1);
+  if(v)d->buttons|=bit;else d->buttons&=~bit;
+ }else if(page==1 && use>=0x90 && use<=0x93){
+  static const uint32_t directions[]={UP,DOWN,RIGHT,LEFT};
+  const uint32_t bit=directions[use-0x90];
+  if(v)d->dpad|=bit;else d->dpad&=~bit;
+ }
+}
 static void changed(void *ctx,IOReturn result,void *sender,IOHIDValueRef value){
- (void)ctx;(void)sender;if(result!=kIOReturnSuccess)return;
+ (void)ctx;(void)sender;
+ if(result!=kIOReturnSuccess)return;
  IOHIDElementRef e=IOHIDValueGetElement(value);
+ uint32_t page=IOHIDElementGetUsagePage(e),use=IOHIDElementGetUsage(e);
+ int analog=page==1 && (use==0x30 || use==0x31 || use==0x39);
+ if(!analog && !(page==9 && use>=1 && use<=64) && !(page==1 && use>=0x90 && use<=0x93))return;
  int n=index_of(IOHIDElementGetDevice(e));if(n<0)return;
  ClassicDevice *d=&devices[n];
- uint32_t page=IOHIDElementGetUsagePage(e),use=IOHIDElementGetUsage(e);
  int64_t v=IOHIDValueGetIntegerValue(value);
+ if(!analog){digital_event(d,page,use,v);return;}
  int64_t lo=IOHIDElementGetLogicalMin(e),hi=IOHIDElementGetLogicalMax(e);
- if(page==1){
-  if(use==0x30)d->x=classic_hid_axis(v,lo,hi,0);
-  else if(use==0x31)d->y=classic_hid_axis(v,lo,hi,1);
-  else if(use==0x39)d->hat=classic_hid_hat(v,lo,hi);
-  else if(use>=0x90&&use<=0x93){
-   static const uint32_t dir[]={UP,DOWN,RIGHT,LEFT};
-   if(v)d->dpad|=dir[use-0x90];else d->dpad&=~dir[use-0x90];
-  }
- }else if(page==9&&use>=1&&use<=64){
-  uint64_t bit=UINT64_C(1)<<(use-1);if(v)d->buttons|=bit;else d->buttons&=~bit;
- }
+ if(use==0x30)d->x=classic_hid_axis(v,lo,hi,0);
+ else if(use==0x31)d->y=classic_hid_axis(v,lo,hi,1);
+ else d->hat=classic_hid_hat(v,lo,hi);
 }
 int classic_hid_open(void){
  if(manager)return 1;
@@ -183,6 +191,16 @@ uint32_t classic_hid_read(unsigned index){
  return normalized(d->x|d->y|d->hat|d->dpad)|(fire?FIRE:0);
 }
 int classic_hid_self_test(void){
+ ClassicDevice fake={0};
+ digital_event(&fake,9,1,1);digital_event(&fake,9,64,1);digital_event(&fake,9,64,1);
+ digital_event(&fake,9,0,1);digital_event(&fake,9,65,1);
+ assert(fake.buttons==((UINT64_C(1)<<63)|1));
+ digital_event(&fake,9,64,0);assert(fake.buttons==1);
+ digital_event(&fake,1,0x90,1);digital_event(&fake,1,0x93,1);
+ digital_event(&fake,1,0x91,1);assert(normalized(fake.dpad)==LEFT);
+ digital_event(&fake,1,0x91,0);assert(fake.dpad==(UP|LEFT));
+ digital_event(&fake,1,0x93,0);digital_event(&fake,1,0x92,1);
+ assert(fake.dpad==(UP|RIGHT) && fake.buttons==1);
  assert(classic_hid_axis(0,0,255,0)==LEFT);
  assert(classic_hid_axis(255,0,255,0)==RIGHT);
  assert(classic_hid_axis(127,0,255,0)==0);

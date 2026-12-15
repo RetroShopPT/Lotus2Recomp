@@ -127,3 +127,7 @@ commands, source pins, observed failures and follow-up. The private
 reference stays outside the source tree. No change to release channels.
 Next, compare both mode orders without concurrent builds. Preserve
 failures, require visible windows and check physical output separately.
+
+## 15 December 2026 — Controller Engine Dev 11
+
+The experimental branch `experimental/controller-smart-assign-dev11` starts at D13 `e0df4cfbb5c49aba9cd451adc1c0e6d5b90e2d5e`. The [implementation and test report](CONTROLLER-DEV11.md) records the exact kit pin, build dependencies and limitations. Smart Assign is opt-in. The host checks connection tokens, confirms players explicitly and keeps lost slots neutral. Compatibility and Hybrid passed 50 checks each. The 50/60 Hz paired mapping tests and six offline manuals passed. Recheck physical pads and GPA mode changes next. No guest changes, release or persistent assignment.

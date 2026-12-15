@@ -112,6 +112,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var studioReturnGate=InterfaceReturnGate()
     private var mappingPanel:AmigaControllerMappingWindow?
     private var controllerProfiles=AmigaControllerProfiles()
+    private var smartRouting = AmigaSmartRouting()
+    private var gcTokens = AmigaConnectionTokens<ObjectIdentifier>()
+    private var retainedPads: [GCController] = []
+    private var hidDescriptions: [(id: UInt64, model: String, connection: String, name: String)] = []
     private var inputRuntime=[AmigaControllerRuntime(),AmigaControllerRuntime()]
     private var resumeAfterConfiguration=false
     private var pictureLabel:NSTextField?
@@ -623,7 +627,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     do{
                         _=try self.writeSettingsBackup()
                         try incoming.restore(to:self.defaults)
-                        self.controllerProfiles=incoming.controllers;self.resetControllerRuntime();self.studioReturnGate.begin()
+                        self.smartRouting.set(nil);self.controllerProfiles=incoming.controllers;self.resetControllerRuntime();self.studioReturnGate.begin()
                         self.applyConfiguration(incoming.configuration,persist:false)
                         self.backupNotice("Settings restored","Previous settings saved in Backup Folder. Press Esc to resume or restart to apply CPU/timing changes.")
                     }catch{self.backupNotice("Restore failed",error.localizedDescription)}
@@ -731,6 +735,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.isPaused = !motionRendering || paused
         pictureLabel?.stringValue=presenter.mode.name+(value.selectedMask == .original ? "":" / "+value.selectedMask.name)
         if classicMode != value.classicHID {
+            smartRouting.set(nil)
+            gcTokens = AmigaConnectionTokens<ObjectIdentifier>()
+            retainedPads.removeAll()
+            hidDescriptions.removeAll()
+            studioReturnGate.begin()
             classicMode=value.classicHID;game.pressed.removeAll();resetControllerRuntime()
             if classicMode {hidAvailable=classic_hid_open() != 0}
             else {classic_hid_close();hidAvailable=false}
@@ -879,6 +888,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 return self.configuration
             },
             studioSampler:{[weak self] in self?.controllerSamples() ?? []},
+            assignmentHost:{[weak self] in self?.smartAssignHost(scope:scope)},
             captureFrames:attractCapture.frames,recordCapture:{[weak self] in
                 guard let self=self,self.ready,self.paused,!self.closing,!self.smoke,!self.audioSmoke else{return false}
                 guard self.attractCapture.start(now:ProcessInfo.processInfo.systemUptime) else{return false}
@@ -1070,25 +1080,89 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
         }
     }
+    private func smartIdentity(_ sample: AmigaControllerSample) -> AmigaBlissBoxIdentity? {
+        guard paused, !busy, !closing, let index = blissBoxIndex(sample) else { return nil }
+        var bytes = [UInt8](repeating: 0, count: 5)
+        let ok = bytes.withUnsafeMutableBufferPointer {
+            classic_hid_blissbox_status(index, $0.baseAddress, 5)
+        }
+        guard ok == 1, blissBoxIndex(sample) == index else { return nil }
+        return AmigaBlissBoxIdentity.decode(bytes, sample: sample)
+    }
+    private func smartAssignHost(scope: UUID) -> AmigaSmartAssignPanel.Host? {
+        guard ready, paused, !closing, studioVisualScope == scope, mappingPanel == nil,
+              configurationPanel != nil, manualViewer == nil, quickOverlay == nil else { return nil }
+        let backend = classicMode
+        let valid: () -> Bool = { [weak self] in
+            guard let self = self else { return false }
+            return self.ready && self.paused && !self.closing && self.studioVisualScope == scope &&
+                self.classicMode == backend && self.mappingPanel == nil &&
+                self.configurationPanel?.window?.attachedSheet?.contentViewController is AmigaSmartAssignPanel
+        }
+        let profiles = controllerProfiles
+        let fire = Int(fireUsage)
+        return .init(session: smartRouting.session, sample: { [weak self] in
+            guard valid() else { return [] }
+            return self?.controllerSamples() ?? []
+        }, identity: { [weak self] sample in
+            guard valid() else { return nil }
+            return self?.smartIdentity(sample)
+        }, suggest: { sample, identity in
+            // Legacy shared GPA keys omit the input mode. Only use the reviewed
+            // digital default or the explicit session Fire binding for adapters.
+            AmigaSmartProfileSuggestion.make(sample: sample, identity: identity,
+                local: profiles.models[sample.model], shared: nil, hidFire: fire)?.profile
+        }, family: { BlissBoxNativeInfo.name($0) }, apply: { [weak self] selection in
+            guard let self = self, valid(), !self.busy else { return false }
+            self.smartRouting.set(selection)
+            self.game.pressed.removeAll()
+            self.resetControllerRuntime()
+            self.studioReturnGate.begin()
+            return true
+        })
+    }
+    private func checkSmartAssignmentBeforeResume() {
+        guard smartRouting.session != nil else { return }
+        let samples = controllerSamples()
+        var checked = smartRouting
+        checked.validatePaused(samples, identity: smartIdentity)
+        smartRouting = checked
+    }
     private func resetControllerRuntime(){for i in inputRuntime.indices{inputRuntime[i].reset()}}
     private func controllerSamples()->[AmigaControllerSample]{
         if classicMode {
             guard hidAvailable else{return []}
-            return (0..<classic_hid_count()).map{i in
-                let name=String(cString:classic_hid_name(i))
-                let vid=classic_hid_vendor_id(i),pid=classic_hid_product_id(i)
-                let model=String(format:"HID:%04X:%04X",vid,pid)+(vid==0 || pid==0 ? ":"+name:"")
-                return AmigaControllerSample(model:model,connection:"HID:"+String(classic_hid_connection_id(i)),name:name,buttons:classic_hid_buttons(i),directions:classic_hid_directions(i),gameController:false)
+            let count = classic_hid_count()
+            if hidDescriptions.count > Int(count) { hidDescriptions.removeLast(hidDescriptions.count - Int(count)) }
+            return (0..<count).map { i in
+                let index = Int(i)
+                let token = classic_hid_connection_id(i)
+                if index >= hidDescriptions.count || hidDescriptions[index].id != token {
+                    let name = String(cString: classic_hid_name(i))
+                    let vid = classic_hid_vendor_id(i), pid = classic_hid_product_id(i)
+                    let model = String(format: "HID:%04X:%04X", vid, pid) + (vid == 0 || pid == 0 ? ":" + name : "")
+                    let info = (token, model, "HID:" + String(token), name)
+                    if index < hidDescriptions.count { hidDescriptions[index] = info }
+                    else { hidDescriptions.append(info) }
+                }
+                let info = hidDescriptions[index]
+                return AmigaControllerSample(model: info.model, connection: info.connection, name: info.name,
+                    buttons: classic_hid_buttons(i), directions: classic_hid_directions(i), gameController: false)
             }
         }
-        return GCController.controllers().compactMap{c in
+        let pads = GCController.controllers()
+        // Retain the previous objects through reconciliation to prevent address reuse.
+        let tokens = gcTokens.reconcile(pads.map { ObjectIdentifier($0) })
+        retainedPads = pads
+        return pads.compactMap { c in
+            guard let token = tokens[ObjectIdentifier(c)] else { return nil }
             guard let g=c.extendedGamepad else{return nil}
             let buttons:[GCControllerButtonInput?]=[g.buttonA,g.buttonB,g.buttonX,g.buttonY,g.leftShoulder,g.rightShoulder,g.leftTrigger,g.rightTrigger,g.leftThumbstickButton,g.rightThumbstickButton,g.buttonMenu,g.buttonOptions]
             var mask:UInt64=0
             for (i,b) in buttons.enumerated() where b?.isPressed==true {mask |= 1<<UInt64(i)}
             let name=c.vendorName ?? "GameController"
             let dirs=Controls.axes(x:g.dpad.xAxis.value,y:g.dpad.yAxis.value,fire:false)|Controls.axes(x:g.leftThumbstick.xAxis.value,y:g.leftThumbstick.yAxis.value,fire:false)
-            return AmigaControllerSample(model:"GC:"+name+":"+c.productCategory,connection:"GC:"+String(describing:ObjectIdentifier(c)),name:name,buttons:mask,directions:dirs,gameController:true)
+            return AmigaControllerSample(model:"GC:"+name+":"+c.productCategory,connection:"GC:"+String(token),name:name,buttons:mask,directions:dirs,gameController:true)
         }
     }
     private func blissBoxIndex(_ sample:AmigaControllerSample)->UInt32? {
@@ -1121,7 +1195,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             "Rumble unavailable • incompatible controller/firmware or USB transfer failed"
     }
     private func showControllerMapping(){
-        guard !closing,configurationPanel != nil else{return}
+        guard !closing, configurationPanel != nil, configurationPanel?.window?.attachedSheet == nil else{return}
         if let panel=mappingPanel{panel.window?.makeKeyAndOrderFront(nil);return}
         resetControllerRuntime()
         let panel=AmigaControllerMappingWindow(profiles:controllerProfiles,hidFire:Int(fireUsage),
@@ -1139,6 +1213,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private func togglePause() {
         // Escape while settling is consumed, not queued for a later resume.
         if paused && (busy || status.fault != 0){return}
+        if paused { checkSmartAssignmentBeforeResume() }
         paused.toggle();epoch &+= 1;game.pressed.removeAll();resetControllerRuntime();studioReturnGate.begin()
         if paused{pauseState.request(generation:pauseGeneration,inFlight:busy)}
         else{pauseState.clear()}
@@ -1181,12 +1256,20 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         var primary:UInt32=0,secondary:UInt32=0
         if window.isKeyWindow {
             let samples=controllerSamples()
-            let allow=studioReturnGate.allowsGameplay(allNeutral:samples.allSatisfy{$0.buttons==0 && $0.directions==0})
-            if !allow{resetControllerRuntime()}
+            let mappings = controllerProfiles
+            let fire = Int(fireUsage)
+            let inputs = smartRouting.frame(samples) { s in
+                mappings.models[s.model] ?? .defaults(for: s, hidFire: fire)
+            }
+            let neutral = smartRouting.session == nil
+                ? samples.allSatisfy { $0.buttons == 0 && $0.directions == 0 }
+                : inputs.allSatisfy { ($0?.sample.buttons ?? 0) == 0 && ($0?.sample.directions ?? 0) == 0 }
+            let allow = studioReturnGate.allowsGameplay(allNeutral: neutral)
+            if !allow { resetControllerRuntime() }
             for i in 0..<2 {
-                let sample=allow && samples.indices.contains(i) ? samples[i]:nil
-                let profile=sample.map{controllerProfiles.models[$0.model] ?? .defaults(for:$0,hidFire:Int(fireUsage))}
-                let flags=inputRuntime[i].output(sample,profile:profile,frame:status.frame,frameRate:activeVideo.nominalHz)
+                let input = allow ? inputs[i] : nil
+                let flags = inputRuntime[i].output(input?.sample, profile: input?.profile,
+                    frame: status.frame, frameRate: activeVideo.nominalHz)
                 if i==0{primary=flags}else{secondary=flags}
             }
         } else {resetControllerRuntime()}

@@ -113,11 +113,19 @@ Use Master volume and Mute in Audio or Quick Settings. ARK Original stereo PCM a
 3. Open Define Joystick Buttons, select a device, assign directions and Fire, save and test.
 4. Use Swap controller ports if the wrong player responds.
 
-The editor supports primary/alternate bindings, pressure modes, Hold, Toggle and Classic AutoFire as supported by the profile. Devices sharing a model identity can share a profile. Advanced per-device routing from Controller Engine Dev 5 is not yet integrated.
+The editor supports primary/alternate bindings, pressure modes, Hold, Toggle and Classic AutoFire as supported by the profile. Devices sharing a model identity can share a profile.
 
 Use Classic USB HID for Gamer-PRO Advanced and Bliss-Box. Status, pressure and finite rumble tests are explicit paused diagnostics; availability depends on firmware and controller. A USB acknowledgement does not prove motor movement. Firmware updates are not required to play.
 
 Controller Dev 10 Feedback Review is available in Controls, with independent P1/P2 and clear unsupported reasons. Only Original/off may be reviewed; no live wheel torque, dynamic rumble or analog driving is enabled by this panel.
+
+### Smart Assign (Dev 11)
+
+In Controls, open Smart Assign and choose P1 or P2. Release all controls, then hold a single button on the intended controller. The card lights up for mapped directions and Fire. To use the identification button as the only Fire button for that player, tick the Fire option before choosing the player. Repeat for the other controller if needed.
+
+Check the cards, release the buttons, confirm and click Apply. The assignment lasts for this session. Clear leaves a slot empty. Automatic order and Apply restore device order. Cancel discards your changes. The keyboard still controls P1 before the existing port swap. Changing the backend or restoring a backup resets the assignment. After editing a saved mapping, select that controller again to load the new profile.
+
+On Classic USB HID, GPA and Bliss-Box require a matching status report on identification, Apply and resume. They start with a digital mapping scoped to the adapter report. A saved model-wide mapping is ignored for these adapters. Pause and reassign after changing the original pad behind an adapter. If one device disappears the other keeps its player number.
 
 ## 8. Game Archive and Showcase
 
