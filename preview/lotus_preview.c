@@ -1,4 +1,4 @@
-/* Interactive preview CPU/MMIO: interpreted Musashi research model. */
+/* Interactive preview CPU/MMIO: Musashi or a pinned NEO68K bus profile. */
 #include "lotus_preview.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <stdio.h>
@@ -202,27 +202,43 @@ static void advance_display(void){
 static int fail(const char *reason){
  status.fault=1;fault_text=reason;return -1;
 }
-#ifdef LOTUS_NEO68K_RC1
-#include "lotus_rc1.inc"
+#ifdef LOTUS_NEO68K
+#include "lotus_neo68k.inc"
 #endif
-unsigned lotus_preview_rc1_available(void){
-#ifdef LOTUS_NEO68K_RC1
+unsigned lotus_preview_neo68k_available(void){
+#ifdef LOTUS_NEO68K
  return 1;
 #else
  return 0;
 #endif
 }
 int lotus_preview_select_rc1(void){
-#ifdef LOTUS_NEO68K_RC1
+#ifdef LOTUS_NEO68K
  if(opened)return 0;
- rc1_selected=1;return 1;
+ neo_profile=NEO_BCPU_PROFILE_CLASSIC_RC;return 1;
 #else
  return 0;
 #endif
 }
-uint64_t lotus_preview_rc1_retired(void){
-#ifdef LOTUS_NEO68K_RC1
- return rc1_selected?retired:0;
+int lotus_preview_select_t3(void){
+#ifdef LOTUS_NEO68K
+ if(opened)return 0;
+ neo_profile=NEO_BCPU_PROFILE_TIMING_T3;return 1;
+#else
+ return 0;
+#endif
+}
+int lotus_preview_t3_active(void){
+#ifdef LOTUS_NEO68K
+ return opened && neo_profile==NEO_BCPU_PROFILE_TIMING_T3
+     && cpu.strict_illegal==NEO_BCPU_PROFILE_TIMING_T3;
+#else
+ return 0;
+#endif
+}
+uint64_t lotus_preview_neo68k_retired(void){
+#ifdef LOTUS_NEO68K
+ return neo_profile?retired:0;
 #else
  return 0;
 #endif
@@ -246,8 +262,8 @@ int lotus_preview_open(const char *adf){
  if(memcmp(digest,expected,32))return 2;
  memcpy(mem+0x104,disk+0x46,0x4c);
  memcpy(mem+0x60000,disk+0xd3200,0x7600);
-#ifdef LOTUS_NEO68K_RC1
- if(rc1_selected){if(!rc1_open())return 3;}
+#ifdef LOTUS_NEO68K
+ if(neo_profile){if(!neo_open())return 3;}
  else {
 #endif
  m68k_init();m68k_set_cpu_type(M68K_CPU_TYPE_68000);m68k_pulse_reset();
@@ -256,7 +272,7 @@ int lotus_preview_open(const char *adf){
 #endif
  m68k_set_reg(M68K_REG_SR,0x2000); /* same experimental boot assumption as previous probes */
  m68k_set_reg(M68K_REG_A7,0x40000);m68k_set_reg(M68K_REG_PC,0x60008);
-#ifdef LOTUS_NEO68K_RC1
+#ifdef LOTUS_NEO68K
  }
 #endif
  copper_enabled=beam_enabled=blitter_enabled=cia_input_enabled=drive_script=1;
@@ -298,9 +314,9 @@ void lotus_native_state_report(void){
 int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames){
  if(!opened||status.fault)return -1;
  if(frames<1||frames>8)return fail("invalid frame step");
-#ifdef LOTUS_NEO68K_RC1
- if(rc1_selected){
-  int result=rc1_step(port1,port2,frames);
+#ifdef LOTUS_NEO68K
+ if(neo_profile){
+  int result=neo_step(port1,port2,frames);
 #ifdef LOTUS_ARK_PAULA
   if(ark_audio&&ark_paula_stats(ark_audio).failed)return fail("ARK audio consumer failed");
 #endif
@@ -358,8 +374,8 @@ int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames){
 }
 void lotus_preview_status(LotusPreviewStatus *out){
  status.frame=copper.frame;status.cycles=beam.cpu_cycles;status.blits=blit_stats.completed;
-#ifdef LOTUS_NEO68K_RC1
- if(rc1_selected)status.pc=cpu.runtime.cpu.pc;
+#ifdef LOTUS_NEO68K
+ if(neo_profile)status.pc=cpu.runtime.cpu.pc;
  else
 #endif
  status.pc=m68k_get_reg(NULL,M68K_REG_PC);

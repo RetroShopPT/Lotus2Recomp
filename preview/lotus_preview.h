@@ -18,10 +18,13 @@ typedef struct {
 } LotusPreviewStatus;
 /* Returns 0 on success; 1=read/size, 2=unsupported hash, 3=already open. */
 int lotus_preview_open(const char *adf);
-/* Before open only. RC1 is experimental; faults never replay via Musashi. */
-unsigned lotus_preview_rc1_available(void);
+/* Select before open only. Faults never replay via Musashi. */
+unsigned lotus_preview_neo68k_available(void);
 int lotus_preview_select_rc1(void);
-uint64_t lotus_preview_rc1_retired(void);
+int lotus_preview_select_t3(void);
+/* Verify the initialized CPU profile, independently of UI preferences. */
+int lotus_preview_t3_active(void);
+uint64_t lotus_preview_neo68k_retired(void);
 /* Before open only. 0 = original PAL; 1 = experimental non-interlaced NTSC.
    Returns 1 when accepted, 0 for invalid or already-open selection. */
 int lotus_preview_set_ntsc(unsigned ntsc);

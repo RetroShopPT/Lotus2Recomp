@@ -775,3 +775,14 @@ and motion quality remain subject to user evaluation.
 ## Controller feedback Dev 10 (experimental IE12 consumer)
 
 See [Controller feedback Dev 10](docs/CONTROLLER-FEEDBACK-DEV10.md). Native Controls capability preview only; original digital gameplay and physical feedback remain unchanged.
+
+## Progressive 0.30 CPU qualification
+
+The 68000 adapter now selects a pinned timing profile before opening
+the machine. The CPU Engine menu keeps Classic RC1 and Musashi available.
+See the [continuity log](docs/CONTINUITY.md) for the qualification scope.
+
+The progressive build selects **NEO68K 68000 Timing T3** on its first
+normal launch, including an upgrade from 0.29. See the [build and test
+record](qualification/neo68k-t3/README.md) for reproduction steps and
+limits on hardware accuracy.

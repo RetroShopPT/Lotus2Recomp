@@ -131,3 +131,31 @@ failures, require visible windows and check physical output separately.
 ## 15 December 2026 — Controller Engine Dev 11
 
 The experimental branch `experimental/controller-smart-assign-dev11` starts at D13 `e0df4cfbb5c49aba9cd451adc1c0e6d5b90e2d5e`. The [implementation and test report](CONTROLLER-DEV11.md) records the exact kit pin, build dependencies and limitations. Smart Assign is opt-in. The host checks connection tokens, confirms players explicitly and keeps lost slots neutral. Compatibility and Hybrid passed 50 checks each. The 50/60 Hz paired mapping tests and six offline manuals passed. Recheck physical pads and GPA mode changes next. No guest changes, release or persistent assignment.
+
+## 2026-12-15 · Progressive 0.30 development, Timing T2 baseline
+
+Starting from 22fa8b5, connected the opt-in MC68000 profile from AmigaRecompKit
+84b1aa3, retaining Classic RC1 and Musashi. Kept the shared audio runtime
+at ff52214 and Musashi at 313ebf1. Verified 51 portable tests, both adapter
+checks, migration, reset, CPU selection, pause rendering and the native test
+suite on arm64. Fixed the settings test to count its two new CPU edits.
+Across 600 fields, running one or two fields per call gave identical cycles,
+PC, reads, instruction count and PCM hash in each standard. The first
+unforced T2 PAL run reached 3,128 fields with 47,929,188 instructions,
+1,997 valid images, no render errors or dropped samples and PCM hash
+551daf8fcc904c53. Six manual sources passed catalogue checks.
+This checkpoint was never posted to Sparkle. Next, qualify the newer T3
+exception timing before selecting the profile for distribution. Physical
+timing, full board DMA and manual two-player coverage remain open.
+
+## 2026-12-15 · Progressive 0.30, build 30
+
+The released default is MC68000 Timing T3 from AmigaRecompKit 66ef6ea.
+The earlier T2 experiment at d5c795d remained internal. The first regular
+0.30 launch sets only the CPU preference once. Classic RC1 and Musashi
+remain selectable. See the [integration notes and results](../qualification/neo68k-t3/README.md)
+for pinning, qualification, the two ordered trace passes and the isolated
+Sparkle upgrade. The app uses the previously stored local reference.
+No disk image or game-derived AOT output was added to the release.
+Further work requires real board timing, live board-specific DMA grants
+and controlled one- and two-player sessions.
