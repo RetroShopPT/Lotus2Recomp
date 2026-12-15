@@ -1,6 +1,6 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
-**Progressive 0.31 candidate** · Open Interface Studio with Command-comma in a window or full screen. Audio now controls the active Paula HD RC6 session. The standalone Live Studio remains available for metering.
+**[Progressive 0.31](qualification/progressive-031/README.md)** · Open Interface Studio with Command-comma in a window or full screen. Audio now controls the active Paula HD RC6 session. The standalone Live Studio remains available for metering. Play → Max Performance reviews the display, Metal and NEON settings. CPU Engine includes optional Musashi 68010 and 68020 profiles. NEO68K 68000 Timing T3 remains the default.
 
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 

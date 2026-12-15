@@ -913,6 +913,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 self.resumeAfterConfiguration=true;return true
             },eraseCapture:{[weak self] in self?.attractCapture.clear()},
             makeAudioControls:{[weak self] in self?.makePaulaEditor(scope:scope)},
+            setupHost:{[weak self] in
+                guard let self=self else{return .fallback}
+                return LotusSetupHost(metalDevice:self.presenter.device.name,
+                    maximumFPS:self.window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60,
+                    neon:DisplayTextureHistory.neonAvailable)
+            },
             closed:{[weak self] in
                 guard let self=self else{return}
                 self.studioVisualScope=nil;self.mappingPanel?.close();self.configurationPanel=nil;self.studioReturnGate.begin()
@@ -1048,7 +1054,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if engine == .rc1{precondition(lotus_preview_select_rc1() != 0)}
             if engine == .t3{precondition(lotus_preview_select_t3() != 0)}
 
+            if let model=engine.musashiModel{precondition(lotus_preview_select_musashi_model(model) != 0)}
             let code=path.withCString{lotus_preview_open($0)}
+            if code==0,let model=engine.musashiModel{
+                precondition(lotus_preview_musashi_model()==model)
+                if self?.smoke==true || self?.audioSmoke==true {print("MUSASHI_MODEL \(model)")}
+            }
             if code == 0 {precondition((lotus_preview_t3_active() != 0) == (engine == .t3))}
             let pcmEnabled=code==0 ? lotus_preview_audio_enable() != 0:false
             let backend=lotus_preview_audio_backend()==1 ? "ARK Original":"Original"
@@ -1412,7 +1423,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let cpuDiagnostic=" engine=\(activeEngine.rawValue) native=\(packet.nativeCount) fetched=\(packet.fetchedCount)"
         let nativeOK=packet.fetchedCount>0 && (activeEngine == .hybrid ? packet.nativeCount>0 && packet.nativeCount<=packet.fetchedCount:packet.nativeCount==0)
         #else
-        let cpuStatus=activeEngine == .t3 ? "NEO68K 68000 T3" : (activeEngine == .rc1 ? "NEO68K RC1" : "Musashi")
+        let cpuStatus=activeEngine == .t3 ? "NEO68K 68000 T3" : (activeEngine == .rc1 ? "NEO68K RC1" : activeEngine.title)
         let cpuDiagnostic=" engine=\(activeEngine.rawValue) neoRetired=\(packet.neoRetired)"
         let nativeOK=(activeEngine == .rc1 || activeEngine == .t3) ? packet.neoRetired>0 : packet.neoRetired==0
         #endif
@@ -1573,7 +1584,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let modes=["--spatial-audio-smoke-test","--studio-audio-smoke-test","--paula-studio-private"]
             let chosen=modes.filter{args.contains($0)}
             let bufferFlags=PaulaBufferProfile.allCases.map{"--buffer="+$0.rawValue}
-            let allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--cpu-rc1","--cpu-t3","--windowed"]+bufferFlags)
+            let allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--cpu-rc1","--cpu-t3","--cpu-68010","--cpu-68020","--windowed"]+bufferFlags)
             let audioOnly=chosen.count==1 && args.dropFirst().filter({!$0.hasPrefix("--")}).count==1 &&
                 args.dropFirst().filter({$0.hasPrefix("--")}).allSatisfy{allowed.contains($0)} &&
                 args.filter({$0.hasPrefix("--buffer=")}).count<=1
@@ -1632,6 +1643,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let defaults=UserDefaults(suiteName:PreviewBuild.preferencesSuite)!
             let automated=smoke||audioSmoke
             var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.loadForProgressiveLaunch(defaults,neoAvailable:lotus_preview_neo68k_available() != 0)
+            if automated && args.contains("--max-performance") {
+                let host=LotusSetupHost(metalDevice:presenter.device.name,maximumFPS:NSScreen.main?.maximumFramesPerSecond ?? 60,neon:DisplayTextureHistory.neonAvailable)
+                config=LotusSetupPreset.maxPerformance.applying(to:config,host:host)
+                print("MAX_PERFORMANCE \(host.summary) adaptiveQueue=\(config.displayOptions.adaptiveQueue) protection=\(config.displayOptions.d10RealtimeProtection)")
+            }
             let timingFlags=["--pal","--ntsc-force","--ntsc-enhanced"].filter{args.contains($0)}
             if timingFlags.count>1{throw ConfigurationError.conflictingTiming}
             if args.contains("--ntsc-force"){config.selectVideo(.ntsc)}

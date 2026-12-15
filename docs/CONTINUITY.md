@@ -158,3 +158,15 @@ preview-check passed, including the hosted Audio page, EQ presets and
 page teardown. Physical routes and listening need manual qualification.
 Next, add a display-aware performance option, test CPU choices and verify
 the complete candidate with the existing isolated app procedure.
+
+## 2026-12-15 · Progressive 0.31 · Mac wizard and CPU models
+
+The Max Performance wizard keeps guest timing, CPU, sound and controller
+preferences. The optional 68010 and 68020 run through Musashi on the existing
+board with startup readback. The 68000 T3 default and earlier user choices
+remain unchanged. See [the qualified build](../qualification/progressive-031/README.md)
+for test commands and results. Eight packaged races, capture, HRTF HQ, pause,
+six offline manuals and a Sparkle installation on a disposable 0.30 app passed.
+D10 reduced the 120 Hz target to 60 Hz twice. The hidden-window 60 Hz control
+failed once and passed on repeat. Foreground testing, extended driving,
+listening and two-player verification remain open. No new game data is shipped.

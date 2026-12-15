@@ -21,6 +21,9 @@ int lotus_preview_open(const char *adf);
 /* Select before open only. Faults never replay via Musashi. */
 unsigned lotus_preview_neo68k_available(void);
 int lotus_preview_select_rc1(void);
+/* Progressive non-AOT builds only. Guest clock and memory map stay fixed. */
+int lotus_preview_select_musashi_model(unsigned model);
+unsigned lotus_preview_musashi_model(void);
 int lotus_preview_select_t3(void);
 /* Verify the initialized CPU profile, independently of UI preferences. */
 int lotus_preview_t3_active(void);
