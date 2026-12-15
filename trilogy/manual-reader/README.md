@@ -1,6 +1,6 @@
 # Collection host and embedded user manual
 
-Edition 0.1.4 — MG-03B development application.
+Edition 0.1.5 — MG-03C development application.
 
 ## Documentation policy
 
@@ -20,20 +20,24 @@ gate checks structure and version, not independent linguistic quality.
 ## Build and test
 
 On an Apple Silicon Mac with Xcode Command Line Tools, Python 3 and
-prebuilt Musashi at revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd:
+prebuilt Musashi at revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd,
+use AmigaRecompKit revision 75b037226912f610f1f7ce156a0d0e4808f67a51.
+The following command creates a new local app.
 
 ```sh
 python3 trilogy/manual-reader/package.py \
-  --localizations /path/to/private/manuals/0.1.4 \
+  --localizations /path/to/private/manuals/0.1.5 \
   --ark-source /path/to/AmigaRecompKit \
   --musashi /path/to/musashi \
-  --output 'build/Ultimate Lotus Trilogy - Development 0.1.4.app'
+  --output 'build/Ultimate Lotus Trilogy - Development 0.1.5.app'
 ```
 
 The private directory supplies pt-PT.md, es.md, fr.md, de.md, it.md and ja.md.
 English is always copied from the repository's MANUAL.md. The first lines
 identify edition and locale, followed by the same title and eight numbered
 chapters. The two fenced technical examples must match English exactly.
+Each chapter needs body text. The usage and troubleshooting chapters
+must name the Live Stereo control so every edition covers the option.
 The script checks bounded UTF-8 files, writes a SHA-256 manifest, builds
 the Swift/AppKit collection and reference worker, signs the local app,
 verifies the signature and runs self-tests before publishing a new local
@@ -48,12 +52,20 @@ validates exact size/hash, prepares a private read-only temporary copy
 before stopping the active guest and starts one worker. Advance 8 Fields
 or Run Boot Probe shows the last valid diagnostic raster and drained PCM
 counts. Run Live Preview schedules single PAL field requests, nominally
-50/s, with no accumulated requests after a stall. P1 uses arrows/Space,
-P2 WASD/F (physical key positions). Escape, Pause, focus loss and opening
-Help pause and neutralize keys. Resume only after the in-flight request
-finishes. No live audio is played. Stop Session terminates the child. A
-failed shutdown blocks replacement. Collection > Show Collection returns
+50/s, with no accumulated requests after a stall. Port 1 uses the arrows
+and Space. Port 2 uses WASD and F at their physical key positions.
+Escape, Pause, focus loss and Help pause the preview, release the keys
+and discard pending audio. Press Escape again once the request completes
+to resume. Stop Session ends the child and unlocks title selection.
+A failed shutdown blocks replacement. Collection > Show Collection returns
 to the catalog.
+
+To use the original stereo mix, enable Live Stereo in an active session
+before starting or resuming live preview. Untick to mute during playback.
+Audio is off in every new session. Diagnostics are silent. Help > Live Stereo
+opens the matching passage in the selected manual language. If the default
+output changes, pause, check the device, enable stereo again and resume.
+See [audio integration and test instructions](../collection/LIVE-STEREO.md).
 
 Help > User Manual opens the integrated window. It provides language
 selection, chapter navigation, native selectable text, search and a saved
@@ -74,7 +86,7 @@ automatic resource acquisition or arbitrary adapter loading.
 
 This is a local ad-hoc-signed development app, not a playable or
 notarized Trilogy release. Lotus I and III remain unavailable.
-Real-time Metal, audio playback, physical controllers, actual inter-title switching,
+Sustained Metal pacing, physical audio and controller tests, inter-title switching,
 save states and Sparkle remain separate integration milestones. The
 existing Lotus II application and update feed stay untouched.
 
@@ -98,11 +110,10 @@ languages was performed. See [validation](../VALIDATION.md) and
 
 ## INT-07 build supplement
 
-The collection package now links the qualified Session Engine source. Supply `--ark-source /path/to/AmigaRecompKit` to `package.py`; see [shared native collection qualification](../collection/ARK-INT07.md). Manual edition 0.1.2 and all private translation inputs are unchanged.
+The collection package now links the qualified Session Engine source. Supply `--ark-source /path/to/AmigaRecompKit` to `package.py`; see [shared native collection qualification](../collection/ARK-INT07.md). The original INT-07 record describes edition 0.1.2.
 
-The shared Session Engine pin and headless reproduction command are in
-[ARK-INT07.md](../collection/ARK-INT07.md). MG-03B extends that gate; use
-the 0.1.4 private manual directory.
+Use the current kit pin above and the 0.1.5 private manual directory for
+the native test. The complete command is in [LIVE-STEREO.md](../collection/LIVE-STEREO.md).
 
 ### IE13 collection tools
 
@@ -114,4 +125,4 @@ The 0.1.4 qualification package reconciles the D12 collection and IE13 recovery 
 
 ## Pause overlay build supplement
 
-The collection links the shared pinned `InterfacePauseOverlay.swift` source. Escape pauses and, after the outstanding request is complete, Escape resumes. See [pause overlay qualification](../collection/PAUSE-OVERLAY.md). Existing private manual editions remain unchanged.
+The collection links the shared pinned `InterfacePauseOverlay.swift` source. Escape pauses and, after the outstanding request is complete, Escape resumes. See [pause overlay qualification](../collection/PAUSE-OVERLAY.md). Edition 0.1.5 covers the overlay and stereo lifecycle in all seven manuals.

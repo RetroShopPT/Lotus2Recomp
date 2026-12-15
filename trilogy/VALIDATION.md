@@ -63,3 +63,15 @@ See [IE14 integration and qualification](collection/INTERFACE-IE14.md). The real
 ## Demoscene pause OSD
 
 See [pause overlay qualification](collection/PAUSE-OVERLAY.md) for the shared native overlay, generation-scoped Escape pause/resume and native test results.
+
+## MG-03C — Live Stereo and manual edition 0.1.5
+
+15 December 2026. Based on the [pause overlay](collection/PAUSE-OVERLAY.md) and [pinned kit sources](collection/LIVE-STEREO.md). The single-title app, main branch and update feed remain unchanged.
+
+On Apple M1 Pro, the native test alternated PAL and NTSC twice and reproduced each mode's trace across fresh workers. Each pass covered 1,280 fields. PAL produced 109 image batches and 1,226,827 PCM frames. NTSC produced 100 image batches and 1,023,071 PCM frames.
+
+The AppKit timer ran from field 1,280 to pause at 1,380 and resumed to 1,400. Two offline graphs reproduced 115,015 live stereo frames exactly in both channels, with zero padding, discarded or late frames in that run. Escape, neutral input, the Metal edit transaction, renderer retirement and stale generation checks passed. Another 15,360 synthetic stereo frames matched. Fault cases included queue exhaustion and an output change while filling.
+
+A deterministic ten-minute timing model used 200 polls/s and a repeating 115,015 frames per 120 fields. At simulated consumption rates of 47,995, 48,000 and 48,005 frames/s, bounded host timing correction kept the queue between 1,637 and 2,875 frames after startup. The model consumed zero padding. With fixed 20 ms requests the same model needed 41,329, 44,329 and 47,328 padding frames respectively. This simulation assumes prompt worker replies. It cannot predict scheduling stalls, headphone latency or audible continuity on a Mac.
+
+The arm64 development bundle passed deep strict ad-hoc signature verification. All seven private build inputs matched the bundled SHA-256 manifest and had eight chapters, offline search, direct stereo help and two matching technical examples. A stale edition, empty chapter and missing playback or recovery instructions failed the packaging check. The application contains no reference image or fixture. The Mac SDK reported deprecation warnings for existing audio APIs. The linker also reported the existing section alignment adjustment. No physical listening test, manual translation review by native speakers, physical controller validation or release was performed.

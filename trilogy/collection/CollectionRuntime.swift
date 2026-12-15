@@ -375,8 +375,8 @@ final class CollectionSupervisor {
 
     private func drain(recover: Bool) throws {
         if let worker = owner.worker {
-            // The serial queue owns STEP and all returned data. No HID,
-            // feedback, GPU submissions or audio device exist in MG-03A.
+            // The AppKit owner retires live audio and waits for Metal before
+            // requesting a switch or stop. Protocol-only clients own neither.
             guard recover ? worker.recover() : worker.shutdown() else {
                 _ = ark_session_fail(state, ticket)
                 throw CollectionError.shutdownFailed

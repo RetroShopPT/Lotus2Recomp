@@ -48,7 +48,9 @@ import CryptoKit
         try supervisor.stop()
         precondition(supervisor.phase == .idle)
         print("PASS native shared Session Engine in AppKit collection host, four real sessions and clean stop")
-        let window = CollectionWindow(library: library, worker: worker)
-        try window.testLiveReference(reference)
+        let audit = StereoAudit()
+        let output = LiveStereo(readRoute: { .init(id: 1, rate: 48000) }, audit: audit.verify)
+        let window = CollectionWindow(library: library, worker: worker, stereo: output)
+        try window.testLiveReference(reference, audit: audit)
     }
 }
