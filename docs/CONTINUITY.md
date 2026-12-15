@@ -141,3 +141,9 @@ Keep the one-shot PAL timer and separate 30 Hz panel input poll. Preserve held-b
 Branch `experimental/trilogy-019-live` starts at `bbac30b`. This is a development checkpoint. The separate Integrated branch, stable app and update channel are unchanged. See [the manual](../trilogy/MANUAL.md), [test procedure](../trilogy/collection/LIVE-019.md) and [results](../trilogy/VALIDATION.md).
 
 The new host meter separates delivery from image availability. The collection renderer now samples COLOR00 on eligible zero-bitplane rows. The paired test of the extracted build verified 2,159 existing images, recovered 841 and matched the audio. The long graphical test was interrupted at the owner's request. On resume run the final Standard and Big Picture tests from the beginning with a visible window, then check audio timing and physical controllers. The standalone zero-sample check now uses the same timer as Integrated a207957. The experimental patch for Integrated still needs an independent application check. No change was made to that branch.
+
+## 2026-12-15 · Design Studio DS01
+
+Trilogy 0.1.11 uses the shared interface-engine/InterfaceDesignStudio.swift from AmigaRecompKit cb2ac46 on interface/design-studio-01. Use MiSTer SDCard Studio and Ultimate Controller Studio as the references for future hosts. Keep the navy demoscene artwork in the strip, native adaptive surfaces below it and the library cards outside the renderer. The guide in interface-engine/DESIGN-STUDIO.md describes host adoption.
+
+Use experimental/trilogy-design-studio-01 for review. Keep the separate Lotus II app, INT-11 build, game resources and Sparkle distribution independent. Test Big Picture and physical pads before wider rollout.

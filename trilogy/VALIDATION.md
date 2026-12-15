@@ -293,3 +293,9 @@ The 3,000-field raster audit passed. Baseline 2,159 complete, 753 partial and 88
 The arm64 app and worker passed signing, ZIP integrity and the restored app self-test. All seven edition-matched private manuals matched their manifest and source bytes. The ZIP SHA-256 is `4c5f0ec9f21d2e43ed2acc0199ab1f1da2ca9642b2fcaf599879b2e27ecf72d3`. The English manual is tracked; translations are private build inputs. Ad hoc signature, SDK deprecation and linker alignment warnings remain.
 
 The worker still uses Musashi. The shared kit's latest research engine versions do not change the guest CPU, native chipset adapter or standalone Studio features automatically. Lotus I and III, audible playback, physical controllers and continuous unobscured display testing remain open. No update channel or installed app was changed.
+
+## 0.1.11 Design Studio DS01 · 2026-12-15
+
+Apple Silicon, standard presentation. The optimized local build passed packaging, strict signature verification, ZIP extraction, a byte comparison and the restored app self-test (30 PASS lines). Native window checks exercised 850 and 1000 points in Aqua and 1280 in Dark Aqua. The three library cards selected the corresponding menu items. Only the second enabled reference selection.
+
+The host qualification script reported 51 PASS lines including four Lotus II reference sessions of 1280 fields each (PAL, NTSC, PAL, NTSC), paused Metal editing, stereo continuity, GPU drain and restart. These checks overlap with the packaged suite. They do not establish full gameplay, hardware controller coverage or release readiness. The existing worker linker alignment and audioUnit deprecation warnings remain. No disk image is bundled.

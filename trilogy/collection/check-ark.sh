@@ -12,7 +12,7 @@ manuals=$(CDPATH= cd -- "$4" && pwd)
 cd "$root"
 sh trilogy/collection/check-kit.sh "$ark"
 set -- trilogy/interface/BackupEngine.swift
-for src in trilogy/interface/Interface*.swift InterfaceVisualProfileEditor.swift InterfaceVisualProfileEditorPanel.swift; do
+for src in trilogy/interface/Interface*.swift InterfaceDesignStudio.swift InterfaceVisualProfileEditor.swift InterfaceVisualProfileEditorPanel.swift; do
     set -- "$@" "$ark/interface-engine/${src##*/}"
 done
 build=build/ark-stereo-qualification

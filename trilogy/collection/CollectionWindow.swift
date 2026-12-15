@@ -3,6 +3,7 @@ import GameController
 import SwiftUI
 
 final class CollectionWindow: NSWindowController {
+    private let cover = TrilogyCover()
     private let workerQueue = DispatchQueue(label: "com.retroshoppt.trilogy.reference-worker", qos: .userInitiated)
     private let runtime: CollectionSupervisor
     private let manual: ManualWindowController
@@ -90,14 +91,13 @@ final class CollectionWindow: NSWindowController {
         window.title = "Ultimate Lotus Trilogy — Development"
         window.minSize = NSSize(width: 850, height: 680)
         window.center()
-        let root = NSView()
+        let root = InterfaceStudioSurface()
         window.contentView = root
-        let headline = NSTextField(labelWithString: "ULTIMATE LOTUS TRILOGY")
-        headline.font = .systemFont(ofSize: 29, weight: .heavy)
-        headline.textColor = .systemTeal
-        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   0.1.10   /   MG-03D   /   D12   /   IE16")
-        tagline.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
-        tagline.textColor = .secondaryLabelColor
+        root.wantsLayer = true
+
+        InterfaceDesignStudio.style(window)
+        let banner = InterfaceStudioBanner(title: "Ultimate Lotus Trilogy",
+                                           context: "AmigaRecompKit  ·  Mac", symbol: "car.fill", build: "Preview 0.1.11  ·  DS01")
         for g in CatalogGame.entries { selection.addItem(withTitle: "\(g.year) — \(g.title)") }
         selection.target = self
         selection.action = #selector(selectTitle)
@@ -164,22 +164,36 @@ final class CollectionWindow: NSWindowController {
         }
         pauseOverlay.frame=screen.bounds
         pauseOverlay.autoresizingMask=[.width,.height]
+        cover.frame = screen.bounds
+        cover.autoresizingMask = [.width,.height]
+        screen.addSubview(cover)
         screen.addSubview(pauseOverlay,positioned:.above,relativeTo:nil)
         let warning = NSTextField(wrappingLabelWithString: "PAL PREVIEW   ·   Escape to pause or resume   ·   D-pad or left stick to move   ·   A to fire   ·   Diagnostics stay silent.")
         warning.font = .systemFont(ofSize: 12, weight: .medium)
         warning.textColor = .secondaryLabelColor
-        let stack = NSStackView(views: [headline, tagline, selection, tools, information, sourceLabel,
+        InterfaceDesignStudio.tray(tools)
+        InterfaceDesignStudio.tray(inputs)
+        cover.pick = { [weak self] index in
+            guard let self, self.selection.isEnabled, !self.cover.isHidden else { return }
+            self.selection.selectItem(at:index)
+            self.selectTitle()
+        }
+        choose.bezelColor = InterfaceDesignStudio.rose
+        information.font = InterfaceDesignStudio.rounded(16)
+        let stack = NSStackView(views: [banner, tools, selection, information, sourceLabel,
                                         first, screen, inputs, second, status, warning])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 10
+        stack.spacing = 7
         stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 26),
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -26),
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 22),
+            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -20),
+            banner.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            tools.widthAnchor.constraint(equalTo: stack.widthAnchor),
             inputs.widthAnchor.constraint(equalTo: stack.widthAnchor),
             first.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
             selection.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -285,7 +299,11 @@ final class CollectionWindow: NSWindowController {
     }
 
     private func refresh() {
-        defer { refreshPausePanel() }
+        cover.isHidden = active || busy || screen.hasFrame || blocked || displayFault
+        defer {
+            cover.update(index:selection.indexOfSelectedItem,enabled:selection.isEnabled,subtitle:browse.title)
+            refreshPausePanel()
+        }
         sound.state = stereo.armed ? .on : .off
         soundStatus.stringValue = stereo.label
         soundStatus.textColor = stereo.problem != nil ? .systemOrange : (stereo.armed ? .systemTeal : .secondaryLabelColor)
@@ -390,6 +408,7 @@ final class CollectionWindow: NSWindowController {
               }) else{return}
         let large=collectionPresentation.mode == .bigPicture
         let sheet=CollectionMenuWindow(contentRect:NSRect(x:0,y:0,width:large ? 1040:780,height:large ? 650:500),styleMask:[.titled,.resizable],backing:.buffered,defer:false)
+        InterfaceDesignStudio.style(sheet)
         sheet.title=InterfaceText.gameLibrary.text(collectionLanguage)
         sheet.isReleasedWhenClosed=false;sheet.contentMinSize=NSSize(width:600,height:400)
         let complete:()->Void={[weak parent,weak sheet] in
@@ -398,7 +417,7 @@ final class CollectionWindow: NSWindowController {
         }
         sheet.navigationPage = { model.navigator.snapshot.scope.pageID }
         sheet.route={model.command($0,complete:complete)}
-        sheet.contentViewController=NSHostingController(rootView:CollectionMenuSheet(model:model,complete:complete))
+        sheet.contentViewController=NSHostingController(rootView:CollectionMenuSheet(model:model,complete:complete).designStudioSurface())
         catalogSheet=sheet;refresh()
         sheet.controller.start(on: sheet)
         parent.beginSheet(sheet){[weak self,weak sheet] _ in
@@ -463,13 +482,14 @@ final class CollectionWindow: NSWindowController {
                 alert.addButton(withTitle:InterfaceText.done.text(model.language));alert.addButton(withTitle:InterfaceText.cancel.text(model.language))
                 return alert.runModal() == .alertFirstButtonReturn ? input.stringValue:nil
             }
+            InterfaceDesignStudio.style(sheet)
             sheet.customNavigationAllowed = { model.navigationPage != nil }
             sheet.navigationPage = { model.navigationPage }
             sheet.route = { model.command($0, close: done) }
             self.visualSheet = sheet
             self.invalidateEditor = { [weak sheet] in sheet?.endNavigation(); model.invalidate() }
             sheet.contentViewController = NSHostingController(rootView:
-                CollectionVisualEditorSheet(model: model, typeText: typeText, done: done))
+                CollectionVisualEditorSheet(model: model, typeText: typeText, done: done).designStudioSurface())
             sheet.controller.start(on: sheet)
             parent.beginSheet(sheet){[weak self,weak sheet] _ in
                 guard let self=self,self.visualEditScope==scope else{return}
@@ -1252,6 +1272,16 @@ final class CollectionWindow: NSWindowController {
         print("PASS actual live window GPU drain, black reset, worker restart and stale frame rejection")
     }
 
+    func testStudioCards() -> Bool {
+        guard !cover.isHidden, cover.cards.count == 3 else { return false }
+        for i in [0,2,1] {
+            cover.cards[i].performClick(nil)
+            guard selection.indexOfSelectedItem == i, cover.cards[i].selected,
+                  choose.isEnabled == (i == 1) else { return false }
+        }
+        return true
+    }
+
     func testInitialState() -> Bool {
         !inputMode.isEnabled && gamepads.mode == .keyboard &&
             stereo.retired && !sound.isEnabled && !stereo.armed && selection.numberOfItems == 3 && selectedGame.id == "lotus2" &&
@@ -1298,5 +1328,61 @@ final class CollectionApp: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         window.prepareToQuit { sender.reply(toApplicationShouldTerminate: $0) }
         return .terminateLater
+    }
+}
+
+/// Host-only library. The renderer never receives the view hierarchy.
+private final class TrilogyCover: NSView {
+    var pick: ((Int)->Void)?
+    let heading = NSTextField(labelWithString:"")
+    let detail = NSTextField(labelWithString:"")
+    var cards = [InterfaceStudioCard]()
+    override var isFlipped: Bool { true }
+    override init(frame:NSRect) {
+        super.init(frame:frame)
+        heading.font = InterfaceDesignStudio.rounded(25)
+        detail.font = .systemFont(ofSize:13,weight:.medium)
+        detail.textColor = .secondaryLabelColor
+        addSubview(heading)
+        addSubview(detail)
+        let colors:[NSColor] = [.systemTeal,InterfaceDesignStudio.rose,.systemBlue]
+        for (i,g) in CatalogGame.entries.enumerated() {
+            let item = InterfaceStudioCard(title:g.title,subtitle:"\(g.year)   ·   Amiga",symbol:["flag.fill","car.fill","map.fill"][i],color:colors[i])
+            item.tag = i
+            item.target = self
+            item.action = #selector(selectCard(_:))
+            cards.append(item)
+            addSubview(item)
+        }
+    }
+    required init?(coder:NSCoder) { fatalError() }
+    @objc private func selectCard(_ item: NSButton) { pick?(item.tag) }
+    func update(index:Int,enabled:Bool,subtitle:String) {
+        heading.stringValue = subtitle
+        detail.stringValue = CatalogGame.entries[index].title
+        for item in cards {
+            item.selected = item.tag == index
+            item.setAccessibilityValue(item.selected ? 1 : 0)
+            item.isEnabled = enabled
+        }
+    }
+    override func layout() {
+        super.layout()
+        let w = bounds.width, h = bounds.height
+        let inset:CGFloat = 18
+        let height = min(145,max(100,h-100))
+        let top = max(10,(h-height-66)/2)
+        heading.frame = NSRect(x:inset,y:top,width:max(0,w-36),height:32)
+        detail.frame = NSRect(x:inset,y:top+34,width:max(0,w-36),height:20)
+        let span = max(0,(w-2*inset-24)/3)
+        for item in cards {
+            item.frame = NSRect(x:inset+CGFloat(item.tag)*(span+12),y:top+66,width:span,height:height)
+        }
+    }
+    override func draw(_ dirtyRect:NSRect) {
+        NSColor.controlBackgroundColor.setFill()
+        bounds.fill()
+        NSColor.separatorColor.setStroke()
+        NSBezierPath(roundedRect:bounds.insetBy(dx:1,dy:1),xRadius:10,yRadius:10).stroke()
     }
 }

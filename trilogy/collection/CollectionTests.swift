@@ -170,6 +170,28 @@ import CryptoKit
     }
     let window = CollectionWindow(library: library, worker: bundledWorker,defaults:d)
     try require(window.testInitialState(), "Collection window initial controls")
+    guard let host = window.window, let root = host.contentView else { throw CollectionError.invalidResource }
+    let initialSize = host.frame.size
+    for width: CGFloat in [850, 1000, 1280] {
+        host.appearance = NSAppearance(named:width == 1280 ? .darkAqua : .aqua)
+        host.setContentSize(NSSize(width: width, height: width == 850 ? 680 : 760))
+        root.layoutSubtreeIfNeeded()
+        if let dir = ProcessInfo.processInfo.environment["TRILOGY_STUDIO_CAPTURE"],
+           let bitmap = root.bitmapImageRepForCachingDisplay(in: root.bounds) {
+            root.cacheDisplay(in: root.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])?.write(
+                to: URL(fileURLWithPath: dir).appendingPathComponent("Lotus-\(Int(width)).png"))
+        }
+        guard let stack = root.subviews.compactMap({$0 as? NSStackView}).first,
+              let banner = stack.arrangedSubviews.first as? InterfaceStudioBanner,
+              host.appearance?.name == (width == 1280 ? .darkAqua : .aqua), banner.bounds.width >= width-53,
+              stack.arrangedSubviews.allSatisfy({ $0.isHidden || stack.bounds.insetBy(dx:-1,dy:-1).contains($0.alignmentRect(forFrame: $0.frame)) })
+        else { throw CollectionError.protocolError("Design Studio layout failed at width \(width)") }
+        print("PASS Design Studio layout at \(Int(width)) points")
+    }
+    host.appearance = nil
+    try require(window.testStudioCards(), "Studio game card selection")
+    host.setFrame(NSRect(origin:host.frame.origin,size:initialSize),display:false)
     try require(CatalogGame.entries.count == 3 && CatalogGame.entries.filter({ $0.spec != nil }).count == 1,
                 "Catalog qualification")
     try require(FileManager.default.isExecutableFile(atPath: bundledWorker.path), "Bundled reference worker")

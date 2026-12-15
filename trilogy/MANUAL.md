@@ -1,7 +1,7 @@
-<!-- manual-version: 0.1.10 -->
+<!-- manual-version: 0.1.11 -->
 <!-- locale: en -->
 # Ultimate Lotus Trilogy
-User and developer manual · Edition 0.1.10 · MG-03D / D12 / IE16 · 15 December 2026
+User and developer manual · Edition 0.1.11 · MG-03D / D12 / IE16 · 15 December 2026
 
 ## 1. About this edition
 Ultimate Lotus Trilogy is an independent research project for running the three classic Amiga Lotus games in one Apple Silicon macOS application, using AmigaRecompKit. It is not an official release of the original games.
@@ -13,7 +13,7 @@ Ultimate Lotus Trilogy is an independent research project for running the three 
 The current development app provides a three-title collection, embedded manual and experimental continuous Lotus II reference preview. Lotus I and III remain unavailable; the separate Ultimate Lotus II application is unchanged. Native ARM64 host execution does not imply a complete native translation of the original 68000 game.
 
 ## 2. Requirements and first test
-To run the packaged app, use an Apple Silicon Mac and your own supported Lotus II reference ADF. The worker checks its size and SHA-256. No game, ADF, ROM, artwork or music is bundled. Building the worker requires Xcode Command Line Tools, Python 3 and Musashi at 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. Building the app also requires AmigaRecompKit at c846111a7a1f8f6f634a76b298a3052a93f03e3d and the six private translations.
+To run the packaged app, use an Apple Silicon Mac and your own supported Lotus II reference ADF. The worker checks its size and SHA-256. No game, ADF, ROM, artwork or music is bundled. Building the worker requires Xcode Command Line Tools, Python 3 and Musashi at 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. Building the app also requires AmigaRecompKit at cb2ac46ffb338be8f88ef28038aa259451136512 and the six private translations.
 
 From the repository root, with Musashi already built:
 ```sh
@@ -47,6 +47,8 @@ Live Preview schedules the next field against the PAL clock. If the Mac falls be
 Read the Host meter during Live Preview. After 50 intervals, it shows the average number of fields delivered per second and counts intervals longer than 30 ms in that sample. Each new sample replaces the previous one. Resuming starts a fresh measurement. The stereo Gaps counter measures audio separately. To check display timing, use the development test that reads Metal presentation timestamps.
 
 The Images value counts how many of the 50 fields arrived with a complete image. When a field has no image, the last accepted picture stays on screen. Metal may also skip a submitted image. In this build, the fixed 320 × 200 display can use COLOR00 for background lines when all bitplanes are off. This keeps the rest of the picture visible through those transitions.
+
+Design Studio follows the Mac’s light or dark appearance. Select a game using its card or the menu. Only Lotus II supports a reference session. Escape pauses playback and V opens Visual Studio during a session.
 
 ## 4. Game settings and personal data
 

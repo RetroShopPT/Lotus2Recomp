@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.10"
+VERSION = "0.1.11"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
@@ -73,7 +73,7 @@ def main():
     run("sh", COLLECTION / "check-kit.sh", ark)
     shared = [ark / "interface-engine" / f.name for f in sorted(INTERFACE.glob("Interface*.swift"))]
     shared += [ark / "interface-engine" / f for f in
-               ("InterfaceVisualProfileEditor.swift", "InterfaceVisualProfileEditorPanel.swift")]
+               ("InterfaceDesignStudio.swift", "InterfaceVisualProfileEditor.swift", "InterfaceVisualProfileEditorPanel.swift")]
 
     if subprocess.check_output(["git", "-C", str(musashi), "rev-parse", "HEAD"], text=True).strip() != MUSASHI_PIN:
         parser.error("Musashi checkout does not match the pinned commit")
@@ -118,13 +118,13 @@ def main():
         (resources / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         metadata = {
             "CFBundleName": "Ultimate Lotus Trilogy",
-            "CFBundleDisplayName": "Ultimate Lotus Trilogy - INT-11",
-            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.int11.qualification",
+            "CFBundleDisplayName": "Ultimate Lotus Trilogy - Design Studio",
+            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ds01.qualification",
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
             "AmigaRecompKitRevision": ARK_PIN,
-            "CFBundleVersion": "10",
+            "CFBundleVersion": "11",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
