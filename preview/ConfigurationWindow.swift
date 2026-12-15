@@ -768,7 +768,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         append("display",.init("Picture preset",displayNames.indices.contains(config.displayMode) ? displayNames[config.displayMode]:nil,.setting))
         append("display",.init("ProMotion Enhanced",config.promotionEnabled ? "On":"Off",.setting))
         append("audio",.init("Master volume",config.muted ? "Muted":String(format:"%.0f%%",config.volume*100),.setting))
-        append("controller",.init("Input backend choice",config.classicHID ? "Classic USB HID":"GameController",.setting))
+        append("controller",.init("Input backend choice",config.controllerBackendTitle,.setting))
         append("chipset",.init("Active timing",activeVideo.title,.snapshot))
         append("chipset",.init("Next launch timing",config.video.title,.setting))
         append("interface",.init("Engine version",InterfaceEngine.version,.snapshot))
@@ -951,7 +951,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             }
         case 4:
             section("Input & ports","gamecontroller")
-            row("Controller backend",pop(["GameController","Classic USB HID"],config.classicHID ? 1:0,#selector(backendChanged(_:))))
+            row("Controller backend",pop(["GameController","Classic USB HID","Automatic"],config.controllerBackendIndex,#selector(backendChanged(_:))))
             row("Swap controller ports",toggle(config.swapPorts,#selector(swapChanged(_:))))
             row("Default HID Fire",pop(["Any","1","2","3","4"],config.fireButton,#selector(fireChanged(_:))))
             section("Mapping & diagnostics","slider.horizontal.3")
@@ -973,6 +973,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             if configureControllers != nil {row("Controller mapping",NSButton(title:"Define Joystick Buttons…",target:self,action:#selector(openMapping)))}
             let feedbackLabels=LotusInterfacePreferences.language(themeDefaults) == .portuguese ? AmigaFeedbackSettingsPanel.Labels.portuguese:.english
             row(feedbackLabels.title,NSButton(title:feedbackLabels.review+"…",target:self,action:#selector(openFeedbackSettings)))
+            note("Automatic detects Raphnet and Bliss-Box USB adapters, or uses GameController when available. Choose a manual backend if mixing device types.")
             note("GamerPro Advanced / Bliss-Box: choose Classic USB HID and open Controller Mapping. Adapter status, pressure snapshot and finite rumble test are explicit paused diagnostics; support depends on firmware and controller. A USB acknowledgement is not proof of motor response.")
             note("Move: arrows / WASD or D-pad / stick\nFire: Space / Return or gamepad A\nPause: Esc • \(settingsName): Command-,")
         case 5:
@@ -1125,7 +1126,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func maskCompensationChanged(_ s:NSButton){config.maskCompensation=s.state == .on;update();refreshMaskGallery()}
     @objc private func volumeChanged(_ s:NSSlider){config.volume=s.doubleValue;update()}
     @objc private func muteChanged(_ s:NSButton){config.muted=s.state == .on;update()}
-    @objc private func backendChanged(_ s:NSPopUpButton){config.classicHID=s.indexOfSelectedItem==1;update()}
+    @objc private func backendChanged(_ s:NSPopUpButton){config.selectControllerBackend(s.indexOfSelectedItem);update()}
     @objc private func swapChanged(_ s:NSButton){config.swapPorts=s.state == .on;update()}
     @objc private func fireChanged(_ s:NSPopUpButton){config.fireButton=s.indexOfSelectedItem;update()}
     @objc private func toggleFullscreen(){fullscreen()}

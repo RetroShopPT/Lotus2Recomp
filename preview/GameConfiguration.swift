@@ -92,6 +92,23 @@ struct AmigaGameConfiguration: Codable, Equatable {
     var volume:Double = 0.35
     var muted=false
     var classicHID=false
+    // nil migrates legacy manual HID to manual HID and legacy GC to Automatic.
+    var automaticControllerBackend:Bool?
+    var controllerBackendIndex:Int { (automaticControllerBackend ?? !classicHID) ? 2 : (classicHID ? 1:0) }
+    mutating func selectControllerBackend(_ index:Int){
+        guard (0...2).contains(index) else{return}
+        automaticControllerBackend=index==2;classicHID=index==1
+    }
+    var controllerBackendTitle:String { ["GameController","Classic USB HID","Automatic"][controllerBackendIndex] }
+    // One backend at a time: native adapters win, otherwise prefer a usable
+    // GameController and fall back to HID. Never merge duplicate devices.
+    func useClassicHID(hidAvailable:Bool,adapterPresent:Bool,gamepadPresent:Bool)->Bool {
+        switch controllerBackendIndex {
+        case 0:return false
+        case 1:return true
+        default:return hidAvailable && (adapterPresent || !gamepadPresent)
+        }
+    }
     var swapPorts=false
     var fireButton:Int=0
     var showDiagnostics=true
@@ -169,6 +186,16 @@ struct AmigaGameConfiguration: Codable, Equatable {
         let d=UserDefaults(suiteName:key)!
         defer {d.removePersistentDomain(forName:key)}
         precondition(load(d)==Self())
+        var input=Self()
+        precondition(input.controllerBackendIndex==2)
+        precondition(input.useClassicHID(hidAvailable:true,adapterPresent:false,gamepadPresent:false))
+        precondition(!input.useClassicHID(hidAvailable:true,adapterPresent:false,gamepadPresent:true))
+        precondition(input.useClassicHID(hidAvailable:true,adapterPresent:true,gamepadPresent:true))
+        precondition(!input.useClassicHID(hidAvailable:false,adapterPresent:true,gamepadPresent:false))
+        input.classicHID=true;precondition(input.controllerBackendIndex==1)
+        for index in 0...2 {input.selectControllerBackend(index);input.save(d);precondition(load(d).controllerBackendIndex==index)}
+        input.selectControllerBackend(0);precondition(!input.useClassicHID(hidAvailable:true,adapterPresent:true,gamepadPresent:false))
+        input.selectControllerBackend(1);precondition(input.useClassicHID(hidAvailable:false,adapterPresent:false,gamepadPresent:true))
         var p=Self();p.engine = .musashi;p.intensity=2;p.volume = -1;p.fireButton=22;p.displayMode=99;p.swapPorts=true;p.softPicture=true;p.smoothMotion=true;p.videoStandard = .ntsc;p.presentationFPS=90;p.showFPS=true
         p.save(d);let q=load(d)
         precondition(q.engine == .musashi && q.intensity==1 && q.volume==0 && q.fireButton==4 && q.displayMode==3 && q.swapPorts && q.softEnabled && q.motionEnabled && q.video == .ntsc && q.fpsLimit==90 && q.fpsVisible)

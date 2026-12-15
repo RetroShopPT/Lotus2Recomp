@@ -151,7 +151,7 @@ Use Master volume and Mute in Audio or Quick Settings. ARK Original stereo PCM a
 ## 7. Controllers
 
 1. Connect the controller or adapter.
-2. In Controllers, select GameController for modern devices recognised by macOS, or Classic USB HID for compatible adapters.
+2. In Controllers, select Automatic (default), GameController for modern devices recognised by macOS, or Classic USB HID for compatible adapters. Automatic prefers detected Raphnet and Bliss-Box adapters, otherwise selects an available GameController or falls back to USB HID. The backends are mutually exclusive; assign the active port with Smart Assign.
 3. Open Define Joystick Buttons, select a device, assign directions and Fire, save and test.
 4. Use Swap controller ports if the wrong player responds.
 

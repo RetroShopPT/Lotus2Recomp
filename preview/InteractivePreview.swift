@@ -860,18 +860,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.enableSetNeedsDisplay = !motionRendering
         game.isPaused = !motionRendering || paused
         pictureLabel?.stringValue=presenter.mode.name+(value.selectedMask == .original ? "":" / "+value.selectedMask.name)
-        if classicMode != value.classicHID {
-            smartRouting.set(nil)
-            stickSession.clear()
-            gcStickStates.removeAll()
-            gcTokens = AmigaConnectionTokens<ObjectIdentifier>()
-            retainedPads.removeAll()
-            hidDescriptions.removeAll()
-            studioReturnGate.begin()
-            classicMode=value.classicHID;game.pressed.removeAll();resetControllerRuntime()
-            if classicMode {hidAvailable=classic_hid_open() != 0}
-            else {classic_hid_close();hidAvailable=false}
-        }
+        reconcileControllerBackend(force:true)
         swapPorts=value.swapPorts;fireUsage=UInt32(value.fireButton)
         audio?.setVolume(value.volume,muted:value.muted || audioSmoke)
         game.draw()
@@ -1474,7 +1463,29 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         for i in inputRuntime.indices { inputRuntime[i].reset() }
         if classicMode { classic_hid_trace_frame(0,0) }
     }
+    private var lastControllerBackendPoll:TimeInterval = -1
+    private func reconcileControllerBackend(force:Bool=false){
+        let now=ProcessInfo.processInfo.systemUptime
+        guard force || (configuration.controllerBackendIndex==2 && now-lastControllerBackendPoll>=0.25) else{return}
+        lastControllerBackendPoll=now
+        if configuration.controllerBackendIndex != 0 {
+            if !hidAvailable {hidAvailable=classic_hid_open() != 0}
+        } else if hidAvailable {classic_hid_close();hidAvailable=false}
+        let automatic=configuration.controllerBackendIndex==2
+        let adapterPresent=automatic && hidAvailable && (0..<classic_hid_count()).contains { index in
+            let vendor=classic_hid_vendor_id(index), product=classic_hid_product_id(index)
+            return vendor==0x289b || (vendor==0x16d0 && (0x0d04...0x0d07).contains(product))
+        }
+        let gamepadPresent=automatic && GCController.controllers().contains{$0.extendedGamepad != nil}
+        let next=configuration.useClassicHID(hidAvailable:hidAvailable,adapterPresent:adapterPresent,gamepadPresent:gamepadPresent)
+        guard next != classicMode else{return}
+        smartRouting.set(nil);stickSession.clear();gcStickStates.removeAll()
+        gcTokens=AmigaConnectionTokens<ObjectIdentifier>();retainedPads.removeAll();hidDescriptions.removeAll()
+        studioReturnGate.begin();classic_hid_trace_reset()
+        classicMode=next;game.pressed.removeAll();resetControllerRuntime()
+    }
     private func controllerSamples(includeStick: Bool = false)->[AmigaControllerSample]{
+        reconcileControllerBackend()
         if classicMode {
             guard hidAvailable else{return []}
             let count = classic_hid_count()
