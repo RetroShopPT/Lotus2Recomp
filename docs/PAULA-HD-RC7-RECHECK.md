@@ -56,3 +56,33 @@ The offline audit accepts only the three ordered races for this reference worklo
 ## Remaining work
 
 Repeat on a dedicated visible desktop at a fixed drawable size with full-window visibility and presentation timestamps. The existing D13 evidence mode has a separate fixed matrix and cannot be mixed into these audio runs. Compare multiple runs before attributing changes to D16. Listening, loopback, two-player races and other CPUs remain unqualified by this comparison.
+
+## Post-resume evidence
+
+15 December 2026 · isolated 0.35 host based on aa04dd2. This follow-up adds an opt-in Paula race matrix separate from enhanced NTSC display testing. The three muted RC1 profiles run in a nonactivating panel. The runner enables D7 pacing callbacks in the child process. The application rejects extra flags, duplicate options and mixed test modes. Existing launches keep their behavior.
+
+Build with the same ARK cdb31c6 and Timing T3 66ef6ea sources as 0.35. RC1 is selected at runtime. Keep logs outside the repository. Run the audit even after a cadence failure.
+
+```sh
+make -j3 build/InteractivePreviewARK ARK_SOURCE="$ARK" NEO68K_SOURCE="$T3" MUSASHI="$MUSASHI"
+make display-d13-check
+export DYLD_FRAMEWORK_PATH="$HOME/Library/CodexBuilds/Dependencies/Sparkle-2.10.1"
+python3 -B qualification/ark-consumer/check-paula-rc7.py build/InteractivePreviewARK "$PRIVATE_DISK" --suite races --evidence > "$PRIVATE_LOG"
+python3 -B qualification/ark-consumer/audit_rc7.py "$PRIVATE_LOG" --require-window
+```
+
+The runner reports host cadence. The second command that reads the log also enforces a 120 Hz request, stable visibility from field 800 until the end, unchanged geometry and screen, no pacing resets, at least 150 submissions, 149 intervals and 95% valid timestamps. Exit 1 indicates failed checks and exit 2 invalid evidence. Legacy logs remain readable without the new option.
+
+The executable SHA-256 was c361ba7dc17944a94719e175454b2a4904c8e1a9a68124d062a8699f42688f70. The Swift build emitted deprecation warnings and a linker alignment warning. The preflight was interrupted to enable presentation callbacks before the full run. The three complete runs used a live desktop.
+
+| Profile | Fields/s | Visible draws | Hidden draws | Visibility changes | Resets | Last generation valid/submitted | Empty observations |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Digital HD NTSC | 52.928 | 1598 | 4190 | 1 | 851 | 0/2815 | 1 |
+| HRTF HQ PAL | 45.016 | 5507 | 156 | 6 | 713 | 2624/2725 | 2 |
+| HRTF HQ NTSC | 57.767 | 5253 | 0 | 0 | 851 | 2436/2439 | 0 |
+
+All three runs matched RC1 instruction and PCM reference counters with zero maximum sample error. Only spatial NTSC passed the recent cadence test. No run passed the full audit. All reported a drawable resize. PAL ended visible despite six visibility changes. Spatial NTSC had no hidden samples and its last generation had a recent p95 interval of 16.667 ms. The interval statistic covers at most 240 intervals.
+
+Visibility counts span all observed generations. D7 clears presentation counters on reset, so the timestamp column describes only the final generation. A reset invalidates whole-window coverage even if the last generation passes. Both NTSC runs recorded 851 resets despite different occlusion histories. The host calls resetMotion on invalid images or epoch changes, and that clears pacing too. These counters do not identify individual reset causes. Instrument those causes and track a separate fixed-size, in-race interval after transitions while retaining the whole-window audit. Do not infer a mixer fault or audible glitch. Keep Original and fixed buffering as defaults.
+
+Validation passed for the D13 Swift test, three display parser tests, 105 runner checks and seven audio audit tests. An incompatible Studio invocation and legacy evidence missing the window record both returned 2 as expected.

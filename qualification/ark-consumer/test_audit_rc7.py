@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from audit_rc7 import CASES, audit
+from audit_rc7 import CASES, audit, windows
 
 
 def sample():
@@ -21,7 +21,7 @@ AUDIO_BACKEND ARK Original
 PASS: actual game pause overlay, frozen field, audio queue flush and resume
 AUDIO_GUI_SMOKE engine=rc1 neoRetired={48082410 if pal else 46082650} nonzero={2277756 if pal else 2227298} gamePrompt={978 if pal else 1116} pause=true frame={count} pcm={total} scheduled={total} completed={total-100} coreDrops=0 errors=0 rejected=0 peak=3997
 REALTIME_RACE inputs=31 valid={1999 if pal else 2262} timing={region}
-D12_RUNTIME Output SDR | visible true | drawable 640x480
+D12_RUNTIME Output SDR | visible true | drawable 640x480 | headroom 1.0
 REALTIME_DISPLAY timing={region} fields={hz} render=110 target=120 samples=60 overlay=true
 AUDIO_BUFFER_PASS profile=lowLatency prefill=1600 target=2400 observedCompleted={total-100} meanPendingMs=45 empty=1
 {mode}
@@ -46,6 +46,31 @@ class Evidence(unittest.TestCase):
 
     def test_old_cpu_label(self):
         self.assertEqual(audit(sample()), audit(sample().replace("neoRetired", "rc1Retired")))
+
+    def test_window(self):
+        log = sample()
+        for region, end, nominal in [("pal", 3122, 50.08), ("ntsc", 3600, 60.05)]:
+            marker = f"REALTIME_DISPLAY timing={region}"
+            log = log.replace(marker, (
+                f"D13_WINDOW start=800 end={end} stable=true visible=200 hidden=0 focused=0 "
+                "hiddenSamples=0 changes=0 resets=0 screens=0 resized=false submitted=200 "
+                "callbacks=195 valid=190 zero=5 invalid=0 unobserved=5 intervals=189 "
+                "coverageOK=true p50ms=8.33 p95ms=16.67\n"
+                f"D13_GATES engine=rc1 nominal={nominal} rateOK=true audioOK=true recent=5\n"
+                + marker))
+        self.assertEqual(len(audit(log)), 3)
+        self.assertEqual([r[2] for r in windows(log)], [[], [], []])
+        for before, after, issue in [("hiddenSamples=0", "hiddenSamples=1", "window"),
+                                     ("coverageOK=true", "coverageOK=false", "coverage"),
+                                     ("end=3600", "end=1120", "field-window"),
+                                     ("resized=false", "resized=true", "window")]:
+            self.assertIn(issue, next(windows(log.replace(before, after)))[2])
+        reset = log.replace("visible=200", "visible=320").replace("resets=0", "resets=3")
+        self.assertEqual(next(windows(reset))[2], ["window", "coverage"])
+        for bad in [sample(), log.replace("visible=200", "visible=199"),
+                    log.replace("callbacks=195", "callbacks=196")]:
+            with self.assertRaises(ValueError):
+                list(windows(bad))
 
     def test_records(self):
         rows = audit(sample())

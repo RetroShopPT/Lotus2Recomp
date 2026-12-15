@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+[RC7 post-resume visibility and Metal timing](docs/PAULA-HD-RC7-RECHECK.md#post-resume-evidence) · 15 December 2026. A visible final sample can hide earlier occlusion.
+
 [Paula HD RC7 race recheck](docs/PAULA-HD-RC7-RECHECK.md) · 15 December 2026. Compare the muted 0.29 and 0.35 runs with RC1, including cadence, window visibility and queue accounting. Experimental only.
 
 **[Progressive 0.35 development checkpoint](qualification/progressive-035/README.md)** · Display Studio D16 merged with 0.34. Six-language manual revision, future CPU/chipset preflight and staged qualification. No rollout.

@@ -105,20 +105,44 @@ def audit(text):
     return rows
 
 
+def windows(text):
+    """Call only after validating the ordered audio cases with audit()."""
+    import runpy
+    assess = runpy.run_path(str(Path(__file__).resolve().parents[2] /
+                                "display-tests/display_evidence.py"))["assess"]
+    for label, block in zip(CASES, re.split(r"^BEGIN ", text, flags=re.M)[1:]):
+        lines = block.splitlines()[1:]
+        ntsc = "ntsc-force" in label
+        failures, size = assess(lines, "rc1", 120, timing="ntsc" if ntsc else "pal",
+                                end=3600 if ntsc else 3122)
+        if "malformed-or-missing" in failures or "counters" in failures:
+            raise ValueError(f"Bad presentation evidence for {label}")
+        w = fields(lines, "D13_WINDOW")
+        yield (size, w, failures)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--require-visible", action="store_true", help="Require a visible final window sample")
+    parser.add_argument("--require-window", action="store_true",
+                        help="Require stable post-resume visibility and D13 timestamp coverage at 120 Hz")
     options = parser.parse_args()
     try:
-        rows = audit(options.log.read_text())
+        log = options.log.read_text()
+        rows = audit(log)
+        reports = list(windows(log)) if options.require_window else []
     except (OSError, KeyError, ValueError, IndexError) as error:
         print("Invalid evidence", error, file=sys.stderr)
         return 2
     for label, (pcm, done, hz, ms, empty, visible, passed) in zip(CASES, rows):
         print(f"{label} pcm={pcm} completed={done} discarded={pcm-done} fieldsHz={hz:.3f} "
               f"pendingMs={ms:.3f} empty={empty} visibleAtEnd={visible} cadence={passed}")
-    return int(any(not row[-1] or (options.require_visible and not row[-2]) for row in rows))
+    for label, (size, w, failures) in zip(CASES, reports):
+        print(f"{label} drawable={size} visible={w['visible']} hidden={w['hidden']} "
+              f"resets={w['resets']} lastGenerationValid={w['valid']}/{w['submitted']} "
+              f"p95ms={w['p95ms']} issues={','.join(failures) or 'none'}")
+    return int(any(r[2] for r in reports) or any(not row[-1] or (options.require_visible and not row[-2]) for row in rows))
 
 
 if __name__ == "__main__":

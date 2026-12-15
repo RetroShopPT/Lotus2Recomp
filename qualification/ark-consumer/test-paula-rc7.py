@@ -37,6 +37,11 @@ def main():
                             if ("--realtime-race-test" in command) != race:
                                 raise AssertionError("Wrong race fixture")
                             checks += 1
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="")) as invoke:
+            run("Preview", "media", "spatial", "lowLatency", "pal", True, evidence=True)
+            assert "--paula-race-evidence" in invoke.call_args.args[0]
+            assert invoke.call_args.kwargs["env"]["LOTUS_D7_PACING"] == "1"
+            checks += 2
         with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("Preview", 1)):
             if run("Preview", "media", "studio", "classic", "pal"):
                 raise AssertionError("Timeout accepted")

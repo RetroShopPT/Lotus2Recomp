@@ -18,6 +18,20 @@ struct DisplayQualification {
             options.intersection(["--cpu-rc1", "--cpu-hybrid", "--cpu-musashi"]).count == 1
     }
 
+    // Separate from the enhanced NTSC display matrix. Never enable Studio UI.
+    static func acceptsPaula(_ arguments: [String]) -> Bool {
+        let flags = Set(arguments.filter { $0.hasPrefix("--") })
+        let paths = arguments.filter { !$0.hasPrefix("--") }
+        let required: Set<String> = ["--paula-race-evidence", "--cpu-rc1", "--windowed",
+                                     "--buffer=lowLatency", "--realtime-race-test"]
+        guard paths.count == 1, !paths[0].isEmpty, arguments.count == required.count + 3,
+              flags.count == required.count + 2, flags.isSuperset(of: required) else { return false }
+        let extra = flags.subtracting(required)
+        return extra == ["--studio-audio-smoke-test", "--ntsc-force"] ||
+               extra == ["--spatial-audio-smoke-test", "--pal"] ||
+               extra == ["--spatial-audio-smoke-test", "--ntsc-force"]
+    }
+
     private var generation: UInt64?
     private var lastVisible: Bool?
     private var previousSubmissions = 0

@@ -258,7 +258,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var d10Governor=DisplayD10Governor()
     private var d10DrawTiming=DisplayD10Timing(),d10WorkerTiming=DisplayD10Timing(),d10HandoffTiming=DisplayD10Timing()
     private var d10Requested=false
-    private let qualifyDisplay = CommandLine.arguments.contains("--display-evidence")
+    private let qualifyDisplay = CommandLine.arguments.contains("--display-evidence") || CommandLine.arguments.contains("--paula-race-evidence")
     private var qualification = DisplayQualification()
     private var measureHostTiming: Bool { d10Governor.enabled || qualifyDisplay }
     private var busy=false,paused=false,ready=false,closing=false
@@ -2014,6 +2014,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     static func main() {
         let args=CommandLine.arguments
         do {
+            let paulaEvidence = args.contains("--paula-race-evidence")
+            if paulaEvidence && !DisplayQualification.acceptsPaula(Array(args.dropFirst())) {
+                print("RC7_USAGE requires a muted windowed RC1 reference race")
+                exit(2)
+            }
             let evidence = args.contains("--display-evidence")
             if evidence && !DisplayQualification.accepts(Array(args.dropFirst())) {
                 print("D13_USAGE use the fixed windowed evidence matrix in check-d12-realtime.py")
@@ -2035,6 +2040,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             var allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--cpu-rc1","--cpu-t3","--cpu-68010","--cpu-68020","--windowed"]+bufferFlags)
             if chosen.count==1 && chosen[0] != "--paula-studio-private" {
                 allowed.insert("--realtime-race-test")
+                if paulaEvidence { allowed.insert("--paula-race-evidence") }
             }
             let audioOnly=chosen.count==1 && args.dropFirst().filter({!$0.hasPrefix("--")}).count==1 &&
                 args.dropFirst().filter({$0.hasPrefix("--")}).allSatisfy{allowed.contains($0)} &&
@@ -2164,7 +2170,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             // A private packaged game opens directly, with an explicit windowed override.
             let directStart=explicitPath==nil && bundledPath != nil && !automated
             let fullscreen=fullscreenSmoke || (!args.contains("--windowed") && (args.contains("--fullscreen") || (directStart && !PreviewBuild.updatesAllowed)))
-            let app=NSApplication.shared;app.setActivationPolicy(evidence ? .accessory : .regular)
+            let app=NSApplication.shared;app.setActivationPolicy((evidence || paulaEvidence) ? .accessory : .regular)
             let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke,configuration:config,activeEngine:engine,defaults:defaults,startFullscreen:fullscreen,fullscreenSmoke:fullscreenSmoke,displaySmoke:displaySmoke)
             delegate.restoreOnOpen=recovery
             app.delegate=delegate

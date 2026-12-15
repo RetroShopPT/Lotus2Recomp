@@ -7,17 +7,21 @@ import subprocess
 import sys
 
 
-def run(executable, media, mode, profile, region, race=False):
+def run(executable, media, mode, profile, region, race=False, evidence=False):
     args = [str(executable), "--cpu-rc1", "--windowed", "--" + region,
             "--buffer=" + profile, "--" + mode + "-audio-smoke-test"]
     if race:
         args.append("--realtime-race-test")
+    if evidence:
+        args.append("--paula-race-evidence")
     args.append(str(media))
     label = f"{mode} {profile} {region} {'race' if race else 'short'}"
     print("HOST_LOAD_1M", os.getloadavg()[0], flush=True)
     print("BEGIN", label, flush=True)
     env = os.environ.copy()
     env.pop("LOTUS_LEGACY_PAULA", None)
+    if evidence:
+        env["LOTUS_D7_PACING"] = "1"
     try:
         result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, errors="replace", timeout=240 if race else 150, env=env)
@@ -27,7 +31,7 @@ def run(executable, media, mode, profile, region, race=False):
 
     lines = result.stdout.splitlines()
     for line in lines:
-        if line.startswith(("AUDIO_", "REALTIME_", "D12_RUNTIME", "GUI fault:", "PASS: actual game")):
+        if line.startswith(("AUDIO_", "REALTIME_", "D12_RUNTIME", "D13_WINDOW", "D13_GATES", "GUI fault:", "PASS: actual game")):
             print(line, flush=True)
     required = ["AUDIO_BACKEND ARK Original", "AUDIO_GUI_SMOKE ", "AUDIO_BUFFER_PASS profile=" + profile + " ",
                 "AUDIO_AV_PASS ", "PASS: actual game"]
@@ -44,7 +48,10 @@ def main():
     parser.add_argument("executable", type=Path)
     parser.add_argument("media", type=Path)
     parser.add_argument("--suite", choices=["all", "ntsc", "races", "spatial"], default="all")
+    parser.add_argument("--evidence", action="store_true", help="Measure the post-resume window in muted races")
     args = parser.parse_args()
+    if args.evidence and args.suite != "races":
+        parser.error("--evidence requires --suite races")
     exe, media = args.executable.resolve(), args.media.resolve()
     if not exe.is_file() or not media.is_file():
         parser.error("Provide the native RC7 executable and a private reference disk.")
@@ -61,7 +68,7 @@ def main():
                       ("spatial", "lowLatency", "ntsc-force", True)])
     passed = 0
     for case in cases:
-        if run(exe, media, *case):
+        if run(exe, media, *case, evidence=args.evidence):
             passed += 1
     success = passed == len(cases)
     print("PASS" if success else "FAIL", f"RC7 {passed}/{len(cases)}")

@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — continuation 2026-12-12
 
+[RC7 post-resume visibility and Metal timing](PAULA-HD-RC7-RECHECK.md#post-resume-evidence) · 15 December 2026. A visible final sample can hide earlier occlusion.
+
 [Paula HD RC7 race recheck](PAULA-HD-RC7-RECHECK.md) · 15 December 2026. Compare the muted 0.29 and 0.35 runs with RC1, including cadence, window visibility and queue accounting. Experimental only.
 
 Existing loader research recovered from the October 2026 local project.

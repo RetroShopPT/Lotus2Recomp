@@ -16,6 +16,25 @@ import Foundation
                       "--race-smoke-test", "--studio-audio-smoke-test", "second-input"] {
             precondition(!DisplayQualification.accepts(args + [extra]))
         }
+        let base = ["--paula-race-evidence", "--cpu-rc1", "--windowed", "--buffer=lowLatency",
+                    "--realtime-race-test", "local-input"]
+        for mode in ["--studio-audio-smoke-test", "--spatial-audio-smoke-test"] {
+            for timing in ["--ntsc-force", "--pal"] {
+                let race = base + [mode, timing]
+                precondition(DisplayQualification.acceptsPaula(race) ==
+                             (timing == "--ntsc-force" || mode == "--spatial-audio-smoke-test"))
+                precondition(!DisplayQualification.accepts(race))
+                for i in race.indices {
+                    var partial = race
+                    partial.remove(at: i)
+                    precondition(!DisplayQualification.acceptsPaula(partial))
+                }
+                for extra in ["--display-evidence", "--paula-studio-private", "--pal", "extra"] {
+                    precondition(!DisplayQualification.acceptsPaula(race + [extra]))
+                }
+            }
+        }
+        precondition(!DisplayQualification.acceptsPaula(args))
         var q = DisplayQualification()
         var p = DisplayD7Pacing()
         var width = 1920
