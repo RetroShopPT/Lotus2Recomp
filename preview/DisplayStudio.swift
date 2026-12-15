@@ -120,13 +120,24 @@ final class StudioComparison: NSView {
 private final class StudioWorker {
     private let queue=DispatchQueue(label:"display.studio.preview",qos:.userInitiated)
     private var renderer: StudioRenderer?
-    func request(_ signal:StudioSignal, scale:Int, base:CRTProfile, draft:CRTProfile, fx:Bool,
+    func loadMonitors(_ done:@escaping ([CGImage])->Void) {
+        queue.async { [self] in
+            let pictures=autoreleasepool { () -> [CGImage] in
+                do {
+                    if renderer == nil {renderer=try StudioRenderer()}
+                    return try renderer?.gallery() ?? []
+                } catch {return []}
+            }
+            DispatchQueue.main.async {done(pictures)}
+        }
+    }
+    func request(_ signal:StudioSignal, scale:Int, base:CRTProfile, draft:CRTProfile, fx:Bool,time:Double?,
                  done:@escaping ((CGImage,CGImage)?)->Void) {
         queue.async { [self] in
             let images=autoreleasepool { () -> (CGImage,CGImage)? in
                 do {
                     if renderer == nil { renderer=try StudioRenderer() }
-                    return try renderer?.pair(signal,scale:scale,original:base,draft:draft,metalFX:fx)
+                    return try renderer?.pair(signal,scale:scale,original:base,draft:draft,metalFX:fx,time:time)
                 } catch { return nil }
             }
             DispatchQueue.main.async { done(images) }
@@ -138,6 +149,15 @@ final class DisplayStudioView: NSView {
     static let viewSize = NSSize(width:880,height:596)
     override var isFlipped: Bool { true }
     let displayCheck=StudioDisplayCheck(frame:NSRect(x:552,y:74,width:306,height:439))
+    let monitors=MonitorGallery(frame:NSRect(x:552,y:74,width:306,height:439))
+    private let showTubes=NSButton(title:"CRT monitors…",target:nil,action:nil)
+    private let rangeTitle=NSTextField(labelWithString:"")
+    private let pause=NSButton(title:"Pause",target:nil,action:nil)
+    private var galleryPending=false
+    private var motionTimer:Timer?
+    private var motionTime=0.0, epoch:Double?
+    private var motionPaused=false
+    private var moving:Bool {signal.selectedSegment==StudioSignal.sweep.rawValue}
     private let showCheck=NSButton(title:"Display check…",target:nil,action:nil)
     private var pictureControls=[NSView]()
     private let presetBar=NSView(frame:NSRect(x:0,y:0,width:512,height:47))
@@ -185,7 +205,7 @@ final class DisplayStudioView: NSView {
         let names:[Notification.Name]=[NSWindow.didChangeScreenNotification,NSWindow.didChangeScreenProfileNotification,
                                         NSWindow.didChangeOcclusionStateNotification,NSWindow.willCloseNotification]
         for name in names { NotificationCenter.default.removeObserver(self,name:name,object:nil) }
-        guard !closed,let window=window else{ if !closed {closeCheck()} else {displayCheck.leave()};return }
+        guard !closed,let window=window else{ stopTimer();if !closed {closeCheck()} else {displayCheck.leave()};return }
         for name in names {
             let handler = name == NSWindow.willCloseNotification ? #selector(closeCheck) : #selector(screenEvent)
             NotificationCenter.default.addObserver(self,selector:handler,name:name,object:window)
@@ -199,11 +219,12 @@ final class DisplayStudioView: NSView {
     @objc private func screenEvent() {
         guard !closed else{return}
         readScreen()
-        displayCheck.screenChanged()
+        displayCheck.screenChanged();syncTimer()
         if renderScale != screenScale {schedule()}
     }
     @objc private func closeCheck() {
         if displayCheck.active {toggleDisplayCheck()}
+        stopTimer()
     }
     @objc private func readScreen() {
         guard let d=device else { hardware.stringValue="Metal unavailable"; return }
@@ -264,11 +285,13 @@ final class DisplayStudioView: NSView {
         mark.symbolConfiguration=NSImage.SymbolConfiguration(pointSize:25,weight:.medium)
         mark.contentTintColor=StudioInk.cyan;add(mark,22,17,34,32)
         label("Display Studio",67,14,199,24,StudioInk.white,true)
-        label("D15",260,22,51,13,StudioInk.cyan,true)
+        label("D16",260,22,51,13,StudioInk.cyan,true)
         label("",351,14,506,12,StudioInk.white,true,hardware);hardware.alignment = .right
         label("",323,34,534,12,StudioInk.soft,false,display);display.alignment = .right
-        label("SDR PREVIEW",22,77,122,12,StudioInk.cyan,true)
-        segments(signal,["Sunset","Test card"],"Calibration signal",195,70,176,#selector(signalChanged))
+        label("SDR",22,77,66,12,StudioInk.cyan,true,rangeTitle)
+        pause.target=self;pause.action = #selector(pauseMotion)
+        add(pause,17,68,78,30)
+        segments(signal,["Sunset","Test card","Motion"],"Calibration signal",99,70,272,#selector(signalChanged))
         segments(zoom,["1×","2×","4×"],"Pixel magnification",382,70,152,#selector(zoomChanged))
         comparison.wantsLayer=true;comparison.layer?.cornerRadius=10;comparison.layer?.masksToBounds=true
         add(comparison,22,106,512,320)
@@ -310,6 +333,22 @@ final class DisplayStudioView: NSView {
         option("Scaling filter",DisplayScaleFilter.allCases.map{$0.title},filter,408)
         fx.target=self;fx.action = #selector(signalChanged);add(fx,572,472,270,23)
         pictureControls=subviews.filter{$0.frame.minX>=552 && $0.frame.minY>=74}
+        monitors.isHidden=true
+        monitors.onModel={ [weak self] model in self?.selectMonitor(model) }
+        monitors.onOptics={ [weak self] optics in
+            guard let self=self,!self.closed,self.fx.state == .off else{return}
+            self.draft.optics=optics;self.schedule()
+        }
+        monitors.onMotion={ [weak self] in
+            guard let self=self else{return}
+            self.signal.selectedSegment=self.moving ? 0:StudioSignal.sweep.rawValue
+            self.signalChanged()
+        }
+        addSubview(monitors)
+        showTubes.target=self;showTubes.action = #selector(toggleMonitors)
+        showTubes.keyEquivalent="g";showTubes.keyEquivalentModifierMask=[.command]
+        showTubes.toolTip="Compare CRT families and edit curvature, convergence and phosphor persistence. Command-G"
+        add(showTubes,280,552,157,31)
         displayCheck.isHidden=true
         displayCheck.readHeader={ [weak self] in self?.readScreen() }
         addSubview(displayCheck)
@@ -328,13 +367,61 @@ final class DisplayStudioView: NSView {
     }
     @objc func toggleDisplayCheck(){
         guard !closed else{return}
+        monitors.isHidden=true;showTubes.title="CRT monitors…"
         let show = !displayCheck.active
         for item in pictureControls { item.isHidden=show }
         showCheck.title=show ? "Picture controls" : "Display check…"
         if show {displayCheck.enter()} else {displayCheck.leave();readScreen()}
+        syncTimer()
+    }
+    @objc func toggleMonitors(){
+        guard !closed,fx.state == .off else{return}
+        if displayCheck.active {toggleDisplayCheck()}
+        let show=monitors.isHidden
+        for item in pictureControls {item.isHidden=show}
+        monitors.isHidden = !show
+        showTubes.title=show ? "Picture controls":"CRT monitors…"
+        if show && !monitors.hasImages && !galleryPending {
+            galleryPending=true
+            worker.loadMonitors { [weak self] pictures in
+                guard let self=self,!self.closed else{return}
+                self.galleryPending=false
+                self.monitors.install(pictures)
+                if pictures.isEmpty {self.status.stringValue="Monitor thumbnails unavailable. Reopen the gallery to retry."}
+            }
+        }
+        refresh()
+    }
+    func selectMonitor(_ model:StudioMonitor) {
+        guard !closed,fx.state == .off else{return}
+        draft=model.applying(to:draft);schedule()
+    }
+    private func stopTimer(){
+        motionTimer?.invalidate();motionTimer=nil;epoch=nil
+    }
+    private func syncTimer(){
+        rangeTitle.isHidden=moving;pause.isHidden = !moving
+        pause.title=motionPaused ? "Play":"Pause"
+        guard !closed,moving,!motionPaused,!displayCheck.active,let w=window,
+              w.isVisible,w.occlusionState.contains(.visible),!w.isMiniaturized else{stopTimer();return}
+        guard motionTimer==nil else{return}
+        epoch=ProcessInfo.processInfo.systemUptime-motionTime
+        let tick=Timer(timeInterval:1.0/30.0,target:self,selector:#selector(advance),userInfo:nil,repeats:true)
+        motionTimer=tick;RunLoop.main.add(tick,forMode:.common)
+    }
+    @objc private func advance(){
+        guard !busy,!closed,let start=epoch,moving,ready else{return}
+        motionTime=max(0,ProcessInfo.processInfo.systemUptime-start)
+        renderNext()
+    }
+    @objc private func pauseMotion(){
+        motionPaused.toggle();syncTimer()
     }
     @objc private func accessibilityChanged(){
         setBar(reduceTransparency:NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+        if moving && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            motionPaused=true;syncTimer()
+        }
     }
     private func setBar(reduceTransparency:Bool) {
         var glass=false
@@ -358,6 +445,8 @@ final class DisplayStudioView: NSView {
     }
     private func refresh() {
         let testing=fx.state == .on
+        showTubes.isEnabled = !testing
+        monitors.update(draft,isMotion:moving)
         for c in controls { c.isEnabled = !testing }
         mode.selectItem(at:draft.mode); mask.selectItem(at:draft.mask)
         filter.selectItem(at:(draft.scaleFilter ?? .legacy).rawValue)
@@ -389,7 +478,11 @@ final class DisplayStudioView: NSView {
     }
     @objc private func wipeChanged(){ comparison.split=CGFloat(wipe.doubleValue) }
     @objc private func zoomChanged(){ comparison.zoom=1 << zoom.selectedSegment }
-    @objc private func signalChanged(){ schedule() }
+    @objc private func signalChanged(){
+        stopTimer();motionTime=0
+        motionPaused=NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        syncTimer();schedule()
+    }
     @objc private func revert(){ draft=original;schedule() }
     @objc private func cancelSheet(){ let end=onClose;invalidate();end?() }
     @objc private func applySheet() {
@@ -399,14 +492,14 @@ final class DisplayStudioView: NSView {
     }
     func invalidate(){
         closed=true;revision &+= 1;onApply=nil;onClose=nil
-        displayCheck.leave()
+        stopTimer();displayCheck.leave()
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         comparison.pair=nil
     }
     private func schedule() {
         guard !closed else{return}
-        revision &+= 1;renderScale=screenScale;refresh()
+        revision &+= 1;renderScale=screenScale;syncTimer();refresh()
         status.stringValue="Rendering the test signal…"
         if !busy { renderNext() }
     }
@@ -416,17 +509,19 @@ final class DisplayStudioView: NSView {
         guard !closed, let scene=StudioSignal(rawValue:signal.selectedSegment) else{return}
         let id=revision, useFX=fx.state == .on
         busy=true
-        worker.request(scene,scale:screenScale,base:original,draft:draft,fx:useFX) { [weak self] images in
+        worker.request(scene,scale:screenScale,base:original,draft:draft,fx:useFX,time:moving ? motionTime:nil) { [weak self] images in
             guard let self=self,!self.closed else{return}
             self.busy=false
             guard self.revision==id else{self.renderNext();return}
+            let revised=self.rendered != id
             self.comparison.metalFX=useFX
             self.comparison.pair=images
             self.rendered=images==nil ? nil : id
-            self.refresh()
+            if revised || images==nil {self.refresh()}
             if images==nil {
+                self.stopTimer()
                 self.status.stringValue=useFX ? "MetalFX could not render this signal. Turn comparison off to return to CRT." : "Metal preview unavailable. Your original settings are unchanged."
-            } else {self.showHelp()}
+            } else if revised {self.showHelp()}
         }
     }
     private func showHelp() {
@@ -435,6 +530,9 @@ final class DisplayStudioView: NSView {
             status.stringValue=(comparison.metalFX ? "MetalFX test" : "Pixel detail")+"   ·   Scroll or Option-drag to pan. Double-click to center. Drag the divider to compare."
         } else if comparison.metalFX {
             status.stringValue="Test only   ·   A  Nearest    /    B  MetalFX Spatial    ·    Turn comparison off to edit the CRT picture."
+        } else if moving {
+            let ms=Int((draft.optics?.halfLifeMS ?? 0).rounded())
+            status.stringValue="Motion test    ·    Phosphor half-life "+(ms>0 ? "\(ms) ms":"off")+"    ·    Drag the divider to compare trails."
         } else {
             let pattern=CRTMask(rawValue:draft.mask) ?? .off
             status.stringValue="Drag the divider to compare.   "+pattern.name+"   ·   "+pattern.detail
@@ -445,6 +543,16 @@ final class DisplayStudioView: NSView {
 
     #if STUDIO_TEST
     // Exercise native target/action paths without taking focus or writing preferences.
+    var timerActive:Bool {motionTimer != nil}
+    func testPause(){pauseMotion()}
+    func testFrame(_ time:Double) {
+        precondition(moving && ready && !busy && !timerActive)
+        motionTime=time
+        revision &+= 1
+        renderNext()
+    }
+    func testRevert(){revert()}
+    var testTime:Double {motionTime}
     func testBar() {
         let saved=draft
         for reduced in [true,false,true] {

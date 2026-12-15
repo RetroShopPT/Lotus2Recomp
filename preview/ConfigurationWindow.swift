@@ -1047,6 +1047,14 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(scoped.selectedMask == .rgbSlot && scoped.displayOptions.d7EDR && scoped.displayOptions.d10RealtimeProtection)
         precondition(scoped.engine==live.engine && scoped.volume==live.volume && scoped.video==live.video && scoped.crtProfiles==live.crtProfiles)
         print("PASS D15 Display Studio routes and appearance-only CRT profile")
+        let monitor=StudioMonitor.television.applying(to:CRTProfile.capture(live))
+        monitor.apply(to:&scoped)
+        precondition(CRTProfile.capture(scoped)==monitor && scoped.displayOptions.d7EDR && scoped.displayOptions.d10RealtimeProtection)
+        precondition(scoped.engine==live.engine && scoped.volume==live.volume && scoped.video==live.video && scoped.crtProfiles==live.crtProfiles)
+        let encodedMonitor=try! JSONEncoder().encode(scoped)
+        let restoredMonitor=try! JSONDecoder().decode(AmigaGameConfiguration.self,from:encodedMonitor)
+        precondition(CRTProfile.capture(restoredMonitor)==monitor)
+        print("PASS D16 monitor optics preserved through host configuration without altering playback")
         tab(8)
         let labels=controls(panel.contents).compactMap{($0 as? NSTextField)?.stringValue}
         for feature in features {

@@ -2,7 +2,7 @@
 
 **Manual edition:** 0.29 | 15 December 2026
 
-Private test package 0.29: Display D15, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K Classic RC1 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.29: Display D16, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K Classic RC1 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 ## 1. Getting started
 
@@ -65,9 +65,9 @@ IE06 validates the whole F1 draft against the current session and configuration 
 
 Setup Wizard: open Interface Studio > Play > Optimize & Configure…. Select Optimal Performance (60 FPS presentation, sharp nearest pixels, no CRT mask/bloom/interpolation), Balanced (60 FPS, classic monitor, bilinear, subtle PVM grille), Authentic CRT (60 FPS, 4:3 classic monitor, Fine Slot mask, integer scaling, original motion) or Enhanced CRT (Auto presentation, bicubic, Fine Slot, half-resolution bloom and Smooth Motion). Balanced is the recommended starting profile. Review the description and press Apply Profile, or Cancel to leave settings untouched. All profiles enable bounded texture reuse and D10 protection; advanced launch-only effects require quitting and reopening. The wizard changes visual preferences only, preserving CPU, guest timing, volume, controllers and named profiles. These are deterministic starting points, not hardware benchmarks or promises of FPS.
 
-## 4. Picture and Display Engine D15
+## 4. Picture and Display Engine D16
 
-### Display Studio D15
+### Display Studio D16
 
 Pause and choose Open Display Studio… on the Display or CRT Studio page (Shift-Command-D). Choose Sunset or Test card and drag the divider to compare your settings on the left with the draft on the right. Use 2× or 4× to inspect the pixels. Try any of the six looks, then adjust the scanlines, mask, pitch or filter. Revert restores your starting settings. Cancel closes without saving. Apply updates only the picture.
 
@@ -78,6 +78,14 @@ At 2× and 4×, scroll or hold Option and drag to pan both halves together. Clic
 Choose Display check (Command-I), then Auto, 60 Hz or Max. Run 4 s test measures a small Metal strip. Keep the window visible on the same display. Link shows the callback rate. Presented uses valid Metal timestamps. The p95 value is the interval that 95% of the recorded intervals do not exceed. The chart shows the longest interval in each group. If the sample is incomplete, repeat the test.
 
 On a compatible screen, EDR highlights requests extra brightness for the last two steps. The strip stays within available headroom and caps the signal at twice reference white. The picture remains SDR. Select Picture controls to return to the draft. The test does not change game timing or screen settings.
+
+### CRT monitors and motion
+
+Choose CRT monitors… (Command-G). Try Broadcast, Home RGB, Triad TV, Arcade, VGA or Long glow. Each card sets the beam, mask and optics. Use Screen curvature to bend the picture. Red shift and Blue shift move the two channels horizontally relative to green, up to 1.5 source pixels in either direction. A positive value moves the channel to the right.
+
+Choose Long glow and Motion test. Compare the bright points on the two sides of the divider. Phosphor half-life is the time in milliseconds for a fading highlight to lose half its linear brightness. Set it to zero to remove trails. Pause freezes the pattern. With Reduce Motion enabled, press Play to begin.
+
+Zero effects clears the four optical controls and keeps the mask. The six quick looks below the picture also reset the optics. Choose Picture controls to fine-tune scanlines and mask pitch. Apply keeps the draft. Revert restores the original picture.
 
 ### Visual Studio IE12
 

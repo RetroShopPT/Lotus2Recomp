@@ -4,6 +4,10 @@ An independent Apple Silicon/macOS project exploring a game-specific native port
 
 **Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.11 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
+## Display Studio D16 on Progressive 0.29
+
+[Compare six CRT monitor presets](docs/DISPLAY-ENGINE-D16.md) from Display Studio with Command-G. Select Long glow and Motion test to see phosphor persistence. Adjust curvature and red or blue convergence, then return to Picture controls to fine-tune scanlines and mask pitch.
+
 ## Display Studio D15 on Progressive 0.29
 
 [Inspect the picture and check display cadence](docs/DISPLAY-ENGINE-D15.md) from Display or CRT Studio while paused. Use Command-I for the four-second display check. At 2× and 4×, scroll or Option-drag to pan the comparison. Run `make display-d15-check` to exercise the generated signals without game data.

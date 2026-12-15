@@ -4,12 +4,71 @@ import MetalFX
 
 // Original calibration signals, generated once. No game frames or screen capture.
 enum StudioSignal: Int, CaseIterable {
-    case horizon, chart
+    case horizon, chart, sweep
     static let width = 256, height = 160
     private static let signals = allCases.map { $0.generate() }
     var pixels: Data { Self.signals[rawValue] }
 
+    // A looping vector trace and three traveling patches. Each source frame
+    // is independent. All trails in the preview come from the Metal history.
+    private static let grid:Data = {
+        var bytes=Data(count:width*height*4)
+        bytes.withUnsafeMutableBytes { raw in
+            let p=raw.bindMemory(to:UInt8.self)
+            for y in 0..<height {for x in 0..<width {
+                let i=4*(y*width+x)
+                let cross=(x%16==0 && y%16==0)
+                let edge=(x==8 || x==247 || y==8 || y==151) && (8...247).contains(x) && (8...151).contains(y)
+                let line=(x%16==0 || y%16==0)
+                let level:UInt8=edge ? 68:(cross ? 45:line ? 20:6)
+                p[i]=level/2;p[i+1]=level;p[i+2]=level+16;p[i+3]=255
+                if (104...107).contains(y) && (16...239).contains(x) {
+                    let step=UInt8((x-16)*255/223)
+                    p[i]=step;p[i+1]=step;p[i+2]=step
+                }
+            }}
+        }
+        return bytes
+    }()
+    static func motion(at time:Double)->Data {
+        var bytes=grid
+        let cycle=2*Double.pi*(time.truncatingRemainder(dividingBy:4)/4)
+        bytes.withUnsafeMutableBytes { raw in
+            let p=raw.bindMemory(to:UInt8.self)
+            func point(_ x:Int,_ y:Int,_ rgb:(UInt8,UInt8,UInt8)) {
+                guard x>=0,x<width,y>=0,y<height else{return}
+                let i=(y*width+x)*4
+                p[i]=max(p[i],rgb.0);p[i+1]=max(p[i+1],rgb.1);p[i+2]=max(p[i+2],rgb.2)
+            }
+            let colors:[(UInt8,UInt8,UInt8)]=[(65,230,255),(255,67,179),(246,205,81)]
+            for lane in 0..<3 {
+                let phase=cycle*Double(lane+1)+Double(lane)*2.1
+                let color=colors[lane]
+                let cx=128+Int(103*sin(phase)), cy=116+lane*12
+                for d in -3...3 {
+                    for j in -2...2 {point(cx+d,cy+j,color)}
+                    point(128+d,cy,(42,70,100))
+                }
+            }
+            // Rotating Lissajous trace sampled at subpixel spacing.
+            for j in 0..<580 {
+                let u=2.0*Double.pi*Double(j)/580
+                let x=128+Int((91*sin(u+cycle)).rounded())
+                let y=59+Int((38*sin(2*u-cycle)).rounded())
+                let c=colors[(j/145)%3]
+                point(x,y,c);point(x,y+1,c)
+            }
+            for i in 0..<8 {
+                let t=cycle+Double(i)*Double.pi/4
+                let x=128+Int(104*cos(t)),y=58+Int(41*sin(t))
+                for dy in -2...2 {for dx in -2...2 where dx*dx+dy*dy<=5 {point(x+dx,y+dy,(255,255,255))}}
+            }
+        }
+        return bytes
+    }
+
     private func generate() -> Data {
+        if self == .sweep {return Self.motion(at:0)}
         let w = Self.width, h = Self.height
         var rgba = [UInt8](repeating: 255, count: w*h*4)
         func pixel(_ x: Int, _ y: Int, _ rgb: Int) {
@@ -130,6 +189,37 @@ enum StudioSignal: Int, CaseIterable {
     }
 }
 
+// Generic display families, with independent optical and mask controls.
+// No measurement of a specific manufacturer or tube is implied.
+enum StudioMonitor: Int, CaseIterable {
+    case broadcast, home, television, arcade, vga, longGlow
+    var name:String {["Broadcast","Home RGB","Triad TV","Arcade","VGA","Long glow"][rawValue]}
+    var details:String {[
+        "Fine vertical grille, very little curvature and a short decay.",
+        "A warm beige RGB monitor with a lightly bowed slot mask.",
+        "Rounded corners, a staggered triad and wider color separation.",
+        "Cabinet glass, pronounced scanlines and a coarse aperture.",
+        "Flat screen, fine mask and well-aligned color channels.",
+        "A long visible trail for comparing fast moving highlights."
+    ][rawValue]}
+    var casing:Int {[0x465269,0xd5cbb0,0x96654b,0x474071,0xa9b8bb,0x226361][rawValue]}
+    func applying(to base:CRTProfile)->CRTProfile {
+        let v:[(CRTMode,CRTMask,Double,Double,Double,Double,Double,Double)]=[
+            (.monitor,.fine,0.46,0.39,0.10, 0.00, 0.00, 5),
+            (.monitor,.rgbSlot,0.58,0.49,0.37, 0.20,-0.15,13),
+            (.monitor,.delta,0.62,0.64,0.90, 0.60,-0.50,32),
+            (.arcade,.arcade,0.94,0.61,0.73,-0.35, 0.40,19),
+            (.monitor,.fineSlot,0.27,0.28,0.00, 0.00, 0.00, 0),
+            (.scanlines,.roundDot,0.79,0.46,0.48,-0.25, 0.25,85)]
+        let (mode,mask,beam,strength,bend,r,b,life)=v[rawValue]
+        var p=base
+        p.mode=mode.rawValue;p.mask=mask.rawValue;p.intensity=beam;p.maskStrength=strength
+        p.maskPitch=1;p.maskCompensation=true
+        p.optics=CRTOptics(curvature:bend,red:r,blue:b,halfLifeMS:life).canonical
+        return p
+    }
+}
+
 enum StudioLook: Int, CaseIterable {
     case clean, scan, grille, slot, dots, mono
     var name: String { ["Pixel","Scanlines","Grille","Slots","Dots","Mono"][rawValue] }
@@ -142,7 +232,7 @@ enum StudioLook: Int, CaseIterable {
         var p=base
         p.mode=mode.rawValue; p.mask=mask.rawValue
         p.intensity=beam; p.maskStrength=strength
-        p.maskPitch=1; p.maskCompensation=true
+        p.maskPitch=1; p.maskCompensation=true;p.optics=nil
         return p
     }
 }
@@ -156,6 +246,18 @@ final class StudioRenderer {
     private var sources = [StudioSignal: MTLTexture]()
     private var scaler: MTLFXSpatialScaler?
     private var scalerWidth = 0
+    private let left=CRTPhosphor(),right=CRTPhosphor()
+    private var lastMotion:(CRTProfile,CRTProfile)?
+    private var lastTime:Double?
+    private var galleryIcons:[CGImage]?
+    func gallery() throws->[CGImage] {
+        if let icons=galleryIcons {return icons}
+        let icons=try StudioMonitor.allCases.map { monitor in
+            try render(.horizon,scale:1,profile:monitor.applying(to:.clean),metalFX:false)
+        }
+        galleryIcons=icons
+        return icons
+    }
     private var previous: (StudioSignal,Int,CRTProfile,CGImage)?
 
     init() throws {
@@ -165,8 +267,30 @@ final class StudioRenderer {
         guard let layout=RTGSurfaceLayout(width:StudioSignal.width,height:StudioSignal.height) else { throw PreviewError.texture }
         for s in StudioSignal.allCases { sources[s]=try presenter.upload(s.pixels,layout:layout) }
     }
+    #if STUDIO_TEST
+    func testTexture(_ bytes:Data,layout:RTGSurfaceLayout)throws->MTLTexture{
+        try presenter.upload(bytes,layout:layout)
+    }
+    func solid(_ layout:RTGSurfaceLayout,level:UInt8)throws->MTLTexture{
+        var data=Data(repeating:level,count:layout.width*layout.height*4)
+        for i in stride(from:3,to:data.count,by:4){data[i]=255}
+        return try testTexture(data,layout:layout)
+    }
+    #endif
     func pair(_ signal: StudioSignal, scale: Int, original: CRTProfile, draft: CRTProfile,
-              metalFX: Bool) throws -> (CGImage,CGImage) {
+              metalFX: Bool,time:Double?=nil) throws -> (CGImage,CGImage) {
+        if signal == .sweep,let t=time,t.isFinite {
+            guard let layout=RTGSurfaceLayout(width:StudioSignal.width,height:StudioSignal.height) else{throw PreviewError.texture}
+            let src=try presenter.upload(StudioSignal.motion(at:t),layout:layout)
+            if metalFX || lastMotion?.0 != original || lastMotion?.1 != draft || t <= (lastTime ?? -1) {
+                left.reset();right.reset()
+            }
+            lastMotion=metalFX ? nil:(original,draft);lastTime=t
+            let a=try render(signal,scale:scale,profile:metalFX ? .clean:original,metalFX:false,input:src,history:left,time:t)
+            let b=try render(signal,scale:scale,profile:draft,metalFX:metalFX,input:src,history:right,time:t)
+            return (a,b)
+        }
+        if lastTime != nil {left.reset();right.reset();lastTime=nil;lastMotion=nil}
         let base = metalFX ? CRTProfile.clean : original
         let a: CGImage
         if let prior=previous, prior.0==signal && prior.1==scale && prior.2==base {
@@ -178,8 +302,9 @@ final class StudioRenderer {
         let b = !metalFX && base == draft ? a : try render(signal,scale:scale,profile:draft,metalFX:metalFX)
         return (a,b)
     }
-    func render(_ signal: StudioSignal, scale: Int, profile: CRTProfile, metalFX: Bool) throws -> CGImage {
-        guard (1...2).contains(scale), let source=sources[signal], let command=queue.makeCommandBuffer() else {
+    func render(_ signal: StudioSignal, scale: Int, profile: CRTProfile, metalFX: Bool,
+                input:MTLTexture?=nil, history:CRTPhosphor?=nil,time:Double=0) throws -> CGImage {
+        guard (1...2).contains(scale), let source=input ?? sources[signal], let command=queue.makeCommandBuffer() else {
             throw PreviewError.command
         }
         let w=512*scale, h=320*scale
@@ -212,7 +337,7 @@ final class StudioRenderer {
             blit.copy(from:output,to:target)
             blit.endEncoding()
         } else {
-            try presenter.encode(command,source:source,target:target,profile:profile)
+            try presenter.encode(command,source:source,target:target,profile:profile,phosphor:history,time:time)
         }
         command.commit()
         command.waitUntilCompleted()

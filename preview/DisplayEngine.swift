@@ -97,7 +97,28 @@ enum DisplayScaleFilter:Int,Codable,CaseIterable {
     }
 }
 
+// D16 uses source-pixel offsets and a time constant independent of output Hz.
+// Canonical nil completely bypasses the new effects in old profiles.
+struct CRTOptics: Codable, Equatable {
+    var curvature=0.0, red=0.0, blue=0.0, halfLifeMS=0.0
+    var canonical:Self? {
+        func clamp(_ n:Double,_ lo:Double,_ hi:Double)->Double {n.isFinite ? min(hi,max(lo,n)):0}
+        let clean=Self(curvature:clamp(curvature,0,1),red:clamp(red,-1.5,1.5),
+                       blue:clamp(blue,-1.5,1.5),halfLifeMS:clamp(halfLifeMS,0,100))
+        return clean == Self() ? nil:clean
+    }
+    var shaderVector:SIMD4<Float> {
+        guard let v=canonical else{return .zero}
+        return SIMD4(Float(v.curvature)*0.16,Float(v.red),Float(v.blue),0)
+    }
+    func remaining(after seconds:Double)->Float {
+        guard let v=canonical,v.halfLifeMS>0,seconds.isFinite,seconds>0,seconds<0.5 else{return 0}
+        return Float(exp2(-1000*seconds/v.halfLifeMS))
+    }
+}
+
 struct DisplayEngineOptions: Codable, Equatable {
+    var optics:CRTOptics?
     var scaleFilter=DisplayScaleFilter.legacy
     var integerScaling=false
     var exactTextureReuse=false
@@ -125,6 +146,7 @@ struct DisplayEngineOptions: Codable, Equatable {
     var tone=DisplayTone.neutral
     static let standard=Self()
     mutating func normalize(){
+        optics=optics?.canonical
         if !(1...2).contains(queueDepth){queueDepth=2};tone.normalize()
         vignette=vignette.isFinite ? min(1,max(0,vignette)):0
         cornerRadius=cornerRadius.isFinite ? min(0.25,max(0,cornerRadius)):0
@@ -149,7 +171,7 @@ extension DisplayTone {
     }
 }
 extension DisplayEngineOptions {
-    private enum CodingKeys:String,CodingKey{case integerScaling,exactTextureReuse,texturePool,neonCompare,adaptiveQuality,optimizedSampling,phosphorGlow,d7EDR,d7Bloom,d7Radius,d7Motion,d7Pacing,d8HalfBloom,d8ReuseScratch,d9AdaptiveBloom,d10RealtimeProtection,d12DirectEDR,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
+    private enum CodingKeys:String,CodingKey{case optics,integerScaling,exactTextureReuse,texturePool,neonCompare,adaptiveQuality,optimizedSampling,phosphorGlow,d7EDR,d7Bloom,d7Radius,d7Motion,d7Pacing,d8HalfBloom,d8ReuseScratch,d9AdaptiveBloom,d10RealtimeProtection,d12DirectEDR,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
     init(from decoder:Decoder)throws{
         self = .standard
         guard let c=try? decoder.container(keyedBy:CodingKeys.self) else{return}
@@ -160,6 +182,7 @@ extension DisplayEngineOptions {
         neonCompare=(try? c.decode(Bool.self,forKey:.neonCompare)) ?? false
         adaptiveQuality=(try? c.decode(Bool.self,forKey:.adaptiveQuality)) ?? false
         optimizedSampling=(try? c.decode(Bool.self,forKey:.optimizedSampling)) ?? false
+        optics=(try? c.decode(CRTOptics.self,forKey:.optics))?.canonical
         phosphorGlow=(try? c.decode(Double.self,forKey:.phosphorGlow)) ?? 0
         d7EDR=(try? c.decode(Bool.self,forKey:.d7EDR)) ?? false
         d7Bloom=(try? c.decode(Double.self,forKey:.d7Bloom)) ?? 0
@@ -334,8 +357,10 @@ struct CRTProfile: Codable, Equatable {
     var tone=DisplayTone.neutral,vignette=0.0,cornerRadius=0.0
     var scaleFilter:DisplayScaleFilter?
     var phosphorGlow:Double?
+    var optics:CRTOptics?
     static let clean=Self()
     mutating func normalize(){
+        optics=optics?.canonical
         if scaleFilter == .legacy{scaleFilter=nil}
         if let g=phosphorGlow{phosphorGlow=g.isFinite && g>0 ? min(1,g):nil}
         mode=(0...3).contains(mode) ? mode:0
@@ -346,11 +371,11 @@ struct CRTProfile: Codable, Equatable {
         tone.normalize();vignette=vignette.isFinite ? min(1,max(0,vignette)):0
         cornerRadius=cornerRadius.isFinite ? min(0.25,max(0,cornerRadius)):0
     }
-    var options:DisplayEngineOptions{var o=DisplayEngineOptions.standard;o.tone=tone;o.vignette=vignette;o.cornerRadius=cornerRadius;o.integerScaling=integerScaling;o.scaleFilter=scaleFilter ?? .legacy;o.phosphorGlow=phosphorGlow ?? 0;o.normalize();return o}
+    var options:DisplayEngineOptions{var o=DisplayEngineOptions.standard;o.tone=tone;o.vignette=vignette;o.cornerRadius=cornerRadius;o.integerScaling=integerScaling;o.scaleFilter=scaleFilter ?? .legacy;o.phosphorGlow=phosphorGlow ?? 0;o.optics=optics;o.normalize();return o}
 
 }
 extension CRTProfile {
-    private enum CodingKeys:String,CodingKey{case mode,intensity,aspect43,softPicture,integerScaling,mask,maskStrength,maskPitch,maskCompensation,tone,vignette,cornerRadius,scaleFilter,phosphorGlow}
+    private enum CodingKeys:String,CodingKey{case optics,mode,intensity,aspect43,softPicture,integerScaling,mask,maskStrength,maskPitch,maskCompensation,tone,vignette,cornerRadius,scaleFilter,phosphorGlow}
     init(from decoder:Decoder)throws{
         let c=try decoder.container(keyedBy:CodingKeys.self)
         mode=try c.decode(Int.self,forKey:.mode);intensity=try c.decode(Double.self,forKey:.intensity)
@@ -360,6 +385,7 @@ extension CRTProfile {
         maskCompensation=try c.decode(Bool.self,forKey:.maskCompensation);tone=try c.decode(DisplayTone.self,forKey:.tone)
         vignette=try c.decode(Double.self,forKey:.vignette);cornerRadius=try c.decode(Double.self,forKey:.cornerRadius)
         scaleFilter=try? c.decode(DisplayScaleFilter.self,forKey:.scaleFilter)
+        optics=try? c.decode(CRTOptics.self,forKey:.optics)
         phosphorGlow=try? c.decode(Double.self,forKey:.phosphorGlow)
         normalize()
     }

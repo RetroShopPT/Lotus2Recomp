@@ -23,6 +23,90 @@ import MetalFX
         }
         print("PASS D14 stable legacy IDs, 18 profile round trips, periodicity and mirrored RGB/BGR slots")
     }
+    static func checkOptics() throws {
+        var p=CRTProfile.clean
+        let legacy=try JSONEncoder().encode(p)
+        precondition(!String(decoding:legacy,as:UTF8.self).contains("optics"))
+        let old=try JSONDecoder().decode(CRTProfile.self,from:legacy)
+        precondition(old==p && old.optics==nil)
+        let bad=CRTOptics(curvature:2,red:-3,blue:3,halfLifeMS:.nan)
+        precondition(bad.canonical==CRTOptics(curvature:1,red:-1.5,blue:1.5,halfLifeMS:0))
+        precondition(CRTOptics().canonical==nil)
+        var variants=[Data]()
+        let renderer=try StudioRenderer()
+        let miniatures=try renderer.gallery()
+        precondition(miniatures.count==6)
+        for monitor in StudioMonitor.allCases {
+            p=monitor.applying(to:.clean)
+            precondition(monitor.applying(to:p)==p)
+            let json=try JSONEncoder().encode(p)
+            let decoded=try JSONDecoder().decode(CRTProfile.self,from:json)
+            precondition(decoded==p && p.options.optics==p.optics)
+            let direct=try renderer.render(.horizon,scale:1,profile:p,metalFX:false)
+            let data=bytes(direct)
+            precondition(bytes(miniatures[monitor.rawValue])==data && !variants.contains(data))
+            variants.append(data)
+        }
+        let layout=RTGSurfaceLayout(width:256,height:160)!
+        let white=try renderer.solid(layout,level:255)
+        let black=try renderer.solid(layout,level:0)
+        var lines=Data(repeating:0,count:256*160*4)
+        for n in 0..<(256*160) {
+            lines[n*4+3]=255
+            if n%256==128 {for channel in 0...2 {lines[n*4+channel]=255}}
+        }
+        let bar=try renderer.testTexture(lines,layout:layout)
+        func draw(_ src:MTLTexture,_ optics:CRTOptics?,_ time:Double=0,_ history:CRTPhosphor?=nil) throws->Data {
+            var profile=CRTProfile.clean
+            profile.optics=optics
+            let result=try renderer.render(.horizon,scale:1,profile:profile,metalFX:false,input:src,history:history,time:time)
+            return bytes(result)
+        }
+        func pixel(_ b:Data,_ x:Int=256,_ y:Int=160)->[UInt8] {
+            let at=(y*512+x)*4
+            return [b[at+2],b[at+1],b[at]]
+        }
+        let native=try draw(bar,nil),flat=try draw(bar,CRTOptics())
+        precondition(native==flat && pixel(native)==[255,255,255])
+        let split=try draw(bar,CRTOptics(red:1,blue:-1))
+        precondition(pixel(split,254)==[0,0,255] && pixel(split)==[0,255,0] && pixel(split,258)==[255,0,0])
+        let rounded=try draw(white,CRTOptics(curvature:1))
+        for x in [0,511] {for y in [0,319]{precondition(pixel(rounded,x,y)==[0,0,0])}}
+        precondition(pixel(rounded)==[255,255,255] && pixel(rounded,256,2)==[255,255,255])
+        let hold=CRTOptics(halfLifeMS:50)
+        let playback=CRTPhosphor()
+        let none=try draw(black,nil,0,playback)
+        precondition(playback.surfaceCount==0 && pixel(none)==[0,0,0])
+        let full=try draw(white,hold,1,playback)
+        let half=try draw(black,hold,1.05,playback)
+        let quarter=try draw(black,hold,1.10,playback)
+        precondition(pixel(full)==[255,255,255] && pixel(half).allSatisfy{abs(Int($0)-188)<=1})
+        precondition(pixel(quarter).allSatisfy{abs(Int($0)-137)<=1} && playback.surfaceCount==2)
+        let reset=try draw(black,hold,1.75,playback)
+        precondition(reset==none)
+        _=try draw(white,hold,2,playback)
+        let rewind=try draw(black,hold,1,playback)
+        precondition(rewind==none)
+        for hz in [30,60,120] {
+            playback.reset()
+            _=try draw(white,hold,0,playback)
+            var last=Data()
+            for step in 1...(hz/10) {last=try draw(black,hold,Double(step)/Double(hz),playback)}
+            precondition(pixel(last).allSatisfy{abs(Int($0)-137)<=1})
+        }
+        _=try draw(black,nil,2,playback)
+        precondition(playback.surfaceCount==0)
+        let moving=StudioMonitor.longGlow.applying(to:.clean)
+        var direct=moving;direct.optics?.halfLifeMS=0
+        let t0=try renderer.pair(.sweep,scale:1,original:direct,draft:moving,metalFX:false,time:0)
+        let t1=try renderer.pair(.sweep,scale:1,original:direct,draft:moving,metalFX:false,time:1.0/30)
+        precondition(zip(bytes(t0.0),bytes(t0.1)).allSatisfy{abs(Int($0.0)-Int($0.1))<=2})
+        precondition(zip(bytes(t1.0),bytes(t1.1)).filter{Int($0.1)-Int($0.0)>30}.count>500)
+        let restart=try renderer.pair(.sweep,scale:1,original:direct,draft:moving,metalFX:false,time:0)
+        precondition(bytes(restart.1)==bytes(t0.1))
+        print("PASS D16 six distinct Metal previews, old profile bypass, curvature, red/green/blue positions and independent histories")
+        print("PASS D16 linear decay to 188 and 137, 30/60/120 Hz parity, two history surfaces, discontinuity and disabled release")
+    }
     static func checkMetal() throws {
         let renderer=try StudioRenderer()
         for signal in StudioSignal.allCases {
@@ -56,7 +140,7 @@ import MetalFX
                 precondition(bytes(neutral)==bytes(base))
             }
         }
-        print("PASS D14 two signals at both backing scales, six looks, four masks across three pitches and zero bypass")
+        print("PASS D16 three signals at both backing scales, six looks, four masks across three pitches and zero bypass")
     }
     @MainActor static func wait(_ view:DisplayStudioView) {
         let deadline=Date().addingTimeInterval(45)
@@ -143,6 +227,49 @@ import MetalFX
     }
     // Explicit, local opt-in. The panel draws only generated signals and
     // captures only its own view. It never requests keyboard focus.
+    @MainActor static func galleryTest() throws {
+        let w=NSWindow(contentRect:NSRect(origin:.zero,size:DisplayStudioView.viewSize),
+                       styleMask:.borderless,backing:.buffered,defer:false)
+        let v=DisplayStudioView(profile:.clean)
+        w.contentView=v
+        v.toggleMonitors()
+        for model in StudioMonitor.allCases {
+            v.monitors.testChoose(model.rawValue);wait(v)
+            precondition(v.draft==model.applying(to:.clean) && v.monitors.hasImages)
+        }
+        for (i,n) in [0.61,1.12,-0.52,49.0].enumerated(){v.monitors.testSlider(i,n)}
+        wait(v)
+        precondition(v.draft.optics==CRTOptics(curvature:0.61,red:1.12,blue:-0.52,halfLifeMS:49))
+        let mask=v.draft.mask
+        v.monitors.testClear();wait(v)
+        precondition(v.draft.optics==nil && v.draft.mask==mask)
+        v.testRevert();wait(v);precondition(v.draft == .clean)
+        v.monitors.testChoose(StudioMonitor.arcade.rawValue);wait(v)
+        try snapshot(v,"Display-Studio-D16-Gallery")
+        v.monitors.testChoose(StudioMonitor.longGlow.rawValue)
+        v.monitors.testMotion();wait(v)
+        precondition(!v.timerActive)
+        let movie=ProcessInfo.processInfo.environment["STUDIO_MOVIE_DIR"]
+        for i in 0..<(movie == nil ? 12:180) {
+            v.testFrame(Double(i)/30);wait(v)
+            if let folder=movie {
+                try autoreleasepool {
+                    v.layoutSubtreeIfNeeded();v.displayIfNeeded()
+                    guard let rep=v.bitmapImageRepForCachingDisplay(in:v.bounds) else{throw PreviewError.mismatch}
+                    v.cacheDisplay(in:v.bounds,to:rep)
+                    guard let data=rep.representation(using:.png,properties:[:]) else{throw PreviewError.mismatch}
+                    let name=String(format:"%04d.png",i)
+                    try data.write(to:URL(fileURLWithPath:folder).appendingPathComponent(name))
+                }
+            }
+        }
+        try snapshot(v,"Display-Studio-D16-Motion")
+        var count=0
+        v.onApply={p in precondition(p==StudioMonitor.longGlow.applying(to:.clean));count+=1;return true}
+        v.testApply();v.testApply()
+        precondition(count==1 && !v.timerActive)
+        print("PASS D16 six gallery actions, optical controls, clear, revert, hidden motion playback and one-shot commit")
+    }
     @MainActor static func live() throws {
         NSApp.finishLaunching()
         let w=NSPanel(contentRect:NSRect(origin:.zero,size:DisplayStudioView.viewSize),
@@ -157,6 +284,19 @@ import MetalFX
         defer{v.invalidate();w.orderOut(nil)}
         wait(v);spin(0.35)
         let test=v.displayCheck
+        v.toggleMonitors();v.monitors.testMotion();wait(v)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            spin(0.55);precondition(v.timerActive && v.testTime>0)
+            v.testPause()
+            let frozen=v.testTime
+            spin(0.18);precondition(!v.timerActive && v.testTime==frozen)
+            print("PASS D16 visible motion clock and pause")
+        } else {
+            precondition(!v.timerActive)
+            print("PASS D16 Reduce Motion starts paused")
+        }
+        v.monitors.testMotion();wait(v);v.toggleMonitors()
+        precondition(!v.timerActive && v.draft==saved)
         v.toggleDisplayCheck();spin(0.4)
         print("LIVE panel visible",w.isVisible,"occlusion",w.occlusionState.rawValue,"check hidden",test.isHiddenOrHasHiddenAncestor,"attached",test.window != nil,"screen",w.screen != nil)
         fflush(stdout)
@@ -176,7 +316,7 @@ import MetalFX
                          name,String(s.reliable),s.callbacks.count,s.submitted,s.sortedTimes.count,
                          StudioSample.rate(s.callbacks) ?? 0,StudioSample.rate(s.sortedTimes) ?? 0,s.p95 ?? 0,s.coverage,test.peak))
             fflush(stdout)
-            try snapshot(v,"Display-Studio-D15-"+name)
+            try snapshot(v,"Display-Studio-D16-"+name)
             guard !test.running && !s.callbacks.isEmpty && saved==v.draft else{print("LIVE incomplete:",test.testStatus);exit(2)}
         }
         test.testStart();spin(0.18)
@@ -197,6 +337,8 @@ import MetalFX
         _=NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
         if ProcessInfo.processInfo.environment["STUDIO_LIVE_CHECK"]=="1" { try live();return }
+        try checkOptics()
+        try galleryTest()
         try checkSamples()
         try checkMasks()
         try checkMetal()
@@ -229,16 +371,16 @@ import MetalFX
             frame.pan(dx:-23.55,dy:-89.24)
             precondition(frame.currentCrop==frame.currentCrop!.integral && frame.pair!.0===image && frame.split==split)
         }
-        try snapshot(view,"Display-Studio-D15-Zoom")
+        try snapshot(view,"Display-Studio-D16-Zoom")
         frame.zoom=1
         precondition(frame.currentCrop==CGRect(x:0,y:0,width:image.width,height:image.height))
         precondition(view.draft==oldDraft && view.ready)
         print("PASS D15 panning to both corners at 2x and 4x, integer crops, same texture, unchanged divider and profile")
-        try snapshot(view,"Display-Studio-D15")
+        try snapshot(view,"Display-Studio-D16")
         if let device=MTLCreateSystemDefaultDevice(),MTLFXSpatialScalerDescriptor.supportsDevice(device) {
             view.testSignal(.chart,fx:true);wait(view)
             view.testApply();precondition(approvals==0)
-            try snapshot(view,"Display-Studio-D15-MetalFX")
+            try snapshot(view,"Display-Studio-D16-MetalFX")
         }
         view.testSignal(.horizon,fx:false);wait(view)
         view.testApply();precondition(approvals==1 && closes==0)
