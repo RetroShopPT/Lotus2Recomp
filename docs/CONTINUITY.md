@@ -190,3 +190,16 @@ six offline manuals and a Sparkle installation on a disposable 0.30 app passed.
 D10 reduced the 120 Hz target to 60 Hz twice. The hidden-window 60 Hz control
 failed once and passed on repeat. Foreground testing, extended driving,
 listening and two-player verification remain open. No new game data is shipped.
+
+## 15 December 2026 · Controller Dev 13 on Progressive 0.31
+
+The experimental branch `experimental/controller-calibration-dev13` integrates
+[Dev 12 and Progressive 0.31](https://github.com/RetroShopPT/Lotus2Recomp/commit/7fc22540aef0d65920d52f6f3b6e16fa56a16160).
+The [Dev 13 report](CONTROLLER-DEV13.md) pins the generic kit, lists the
+verification commands and documents the session-only stick correction.
+Compatibility and Hybrid passed with 57 PASS lines each. Device-free routing
+passed at 50 and 60 Hz. Six offline manuals passed their catalogue checks.
+The private translations and local profiles remain outside Git. Only simulation
+was exercised. Next verify two physical sticks, reconnection, adapter identity,
+focus and port swapping before considering a release. No stable branch,
+installed app or update channel was changed by this experiment.

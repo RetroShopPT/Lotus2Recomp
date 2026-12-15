@@ -17,6 +17,8 @@ uint32_t classic_hid_directions(unsigned index);
 uint32_t classic_hid_vendor_id(unsigned index);
 uint32_t classic_hid_product_id(unsigned index);
 uint64_t classic_hid_connection_id(unsigned index);
+/* Return a matching live X/Y pair and only physical D-pad/hat directions. */
+int classic_hid_stick(unsigned index,uint64_t token,double *x,double *y,uint32_t *discrete);
 /* Dev 12. Serial main-run-loop diagnostics per live connection. */
 typedef struct {
     double x,y,median_ms,p95_ms,maximum_ms;

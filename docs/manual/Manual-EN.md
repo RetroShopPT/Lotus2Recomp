@@ -2,7 +2,7 @@
 
 **Manual edition:** 0.31 | 15 December 2026
 
-Private test package 0.31: Display D13, IE12, Paula HD Engine RC6 and Controller Dev 12. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.31: Display D13, IE12, Paula HD Engine RC6 and Controller Dev 13. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 ## 1. Getting started
 
@@ -142,6 +142,16 @@ In Controls, open Input Monitor. P1 and P2 follow the current selection before p
 With Classic USB HID, play for a while, then reopen the monitor. P50 is the median, P95 is the 95th percentile and Max is the largest delay among the last 128 digital state changes sampled during play. The measurement starts when the Mac processes the change and ends when the host samples it. USB transport, game response and display time are excluded. GameController has no equivalent measurement here.
 
 Superseded counts changes replaced before a sample. Discarded counts interrupted or invalid measurements. Reset HID timing clears the timing history for all connected HID devices. It leaves mappings and settings intact.
+
+### Calibrate Stick (Dev 13)
+
+Pause and open Controls > Calibrate Stick. Select P1 or P2 before swapping ports. Move both axes if X/Y is missing. GameController uses the left stick. Classic USB HID uses X and Y. For GPA or Bliss-Box, use Smart Assign first and repeat the assignment after changing the attached controller.
+
+Release the stick and click Start. Keep it still until the center has been measured. Trace a slow circle along the outer edge until all eight sectors light up. Let the stick return to center. If the test stops, check the connection, return to the window and restart.
+
+The white ring shows the raw reading. The colored dot previews the correction. Test the dead zone from 3% to 35% per axis. The initial setting is 10%. Release all controls and click Apply. Switching players or closing the window discards an unfinished test. Reset removes the selected player's correction immediately.
+
+The correction affects digital directions for this session. The D-pad, Fire and saved mappings keep their existing behavior. Input Monitor continues to show raw input. Recalibrate after reconnecting, losing an axis, switching input systems, applying a new assignment or restoring a backup.
 
 ## 8. Game Archive and Showcase
 

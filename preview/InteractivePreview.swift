@@ -112,6 +112,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var studioReturnGate=InterfaceReturnGate()
     private var mappingPanel:AmigaControllerMappingWindow?
     private var controllerProfiles=AmigaControllerProfiles()
+    private var stickSession = AmigaStickSession()
+    private var gcStickStates: [String:(AmigaAxisPair,UInt32)] = [:]
     private var smartRouting = AmigaSmartRouting()
     private var gcTokens = AmigaConnectionTokens<ObjectIdentifier>()
     private var retainedPads: [GCController] = []
@@ -634,7 +636,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     do{
                         _=try self.writeSettingsBackup()
                         try incoming.restore(to:self.defaults)
-                        self.smartRouting.set(nil);self.controllerProfiles=incoming.controllers;self.resetControllerRuntime();self.studioReturnGate.begin()
+                        self.stickSession.clear();self.smartRouting.set(nil);self.controllerProfiles=incoming.controllers;self.resetControllerRuntime();self.studioReturnGate.begin()
                         self.applyConfiguration(incoming.configuration,persist:false)
                         self.backupNotice("Settings restored","Previous settings saved in Backup Folder. Press Esc to resume or restart to apply CPU/timing changes.")
                     }catch{self.backupNotice("Restore failed",error.localizedDescription)}
@@ -743,6 +745,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         pictureLabel?.stringValue=presenter.mode.name+(value.selectedMask == .original ? "":" / "+value.selectedMask.name)
         if classicMode != value.classicHID {
             smartRouting.set(nil)
+            stickSession.clear()
+            gcStickStates.removeAll()
             gcTokens = AmigaConnectionTokens<ObjectIdentifier>()
             retainedPads.removeAll()
             hidDescriptions.removeAll()
@@ -932,6 +936,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             studioSampler:{[weak self] in self?.controllerSamples() ?? []},
             assignmentHost:{[weak self] in self?.smartAssignHost(scope:scope)},
             monitorHost:{[weak self] in self?.makeMonitorHost(scope:scope)},
+            stickHost:{[weak self] in self?.makeStickHost(scope:scope)},
             captureFrames:attractCapture.frames,recordCapture:{[weak self] in
                 guard let self=self,self.ready,self.paused,!self.closing,!self.smoke,!self.audioSmoke else{return false}
                 guard self.attractCapture.start(now:ProcessInfo.processInfo.systemUptime) else{return false}
@@ -1190,6 +1195,67 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         })
     }
 
+    private func makeStickHost(scope: UUID) -> AmigaStickPanel.Host? {
+        guard ready, paused, !closing, studioVisualScope == scope, mappingPanel == nil,
+              configurationPanel != nil, manualViewer == nil, quickOverlay == nil else { return nil }
+        let backend = classicMode
+        let valid: () -> Bool = { [weak self] in
+            guard let self = self else { return false }
+            return self.ready && self.paused && !self.closing && self.studioVisualScope == scope &&
+                self.classicMode == backend && self.mappingPanel == nil &&
+                self.configurationPanel?.window?.attachedSheet?.contentViewController is AmigaStickPanel
+        }
+        return .init(read:{ [weak self] in
+            guard let self = self, valid() else { return [] }
+            return self.stickReadings()
+        }, profiles:{ [weak self] in
+            guard let self = self, valid() else { return [nil,nil] }
+            return self.stickSession.profiles
+        }, apply:{ [weak self] i, correction in
+            guard let self = self, valid(), !self.busy, (0..<2).contains(i) else { return false }
+            self.checkSmartAssignmentBeforeResume()
+            let slots = self.stickReadings()
+            guard slots.indices.contains(i), let current = slots[i], let axes = current.pair,
+                  self.stickSession.apply(correction,player:i,sample:current.sample,axes:axes,
+                      verifiedSlot:self.smartRouting.session?.slots[i]) else { return false }
+            self.resetControllerRuntime()
+            self.studioReturnGate.begin()
+            return true
+        }, remove:{ [weak self] i in
+            guard let self = self, valid() else { return }
+            self.stickSession.remove(i)
+            self.resetControllerRuntime()
+            self.studioReturnGate.begin()
+        })
+    }
+
+    // Read the same axis pair and physical D-pad used by the game. No statistics
+    // sorting or synchronous HID report requests on this path.
+    private func stickState(_ sample: AmigaControllerSample) -> (AmigaAxisPair,UInt32)? {
+        if sample.gameController { return gcStickStates[sample.connection] }
+        guard let i = hidDescriptions.firstIndex(where:{ $0.connection == sample.connection }) else { return nil }
+        var x = 0.0, y = 0.0, discrete: UInt32 = 0
+        guard classic_hid_stick(UInt32(i),hidDescriptions[i].id,&x,&y,&discrete) == 1,
+              let pair = AmigaAxisPair(x,y) else { return nil }
+        return (pair,discrete)
+    }
+    private func stickReadings() -> [AmigaInputReading?] {
+        let samples = controllerSamples(includeStick:true)
+        let slots = AmigaInputReading.slots(samples,session:smartRouting.session)
+        return slots.enumerated().map { i,s in
+            let pair = s.flatMap { stickState($0)?.0 }
+            if let profile = stickSession.profiles[i],
+               pair == nil || s.map(AmigaStickSource.init) != profile.source { stickSession.remove(i) }
+            guard let sample = s else { return nil }
+            return AmigaInputReading(sample:sample,x:pair?.x,y:pair?.y,timing:nil)
+        }
+    }
+    private func calibrated(_ i: Int, _ sample: AmigaControllerSample?) -> AmigaControllerSample? {
+        guard stickSession.profiles[i] != nil else { return sample }
+        let state = sample.flatMap { stickState($0) }
+        return stickSession.filter(i,sample,axes:state?.0,discrete:state?.1 ?? 0)
+    }
+
     private func smartAssignHost(scope: UUID) -> AmigaSmartAssignPanel.Host? {
         guard ready, paused, !closing, studioVisualScope == scope, mappingPanel == nil,
               configurationPanel != nil, manualViewer == nil, quickOverlay == nil else { return nil }
@@ -1215,6 +1281,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 local: profiles.models[sample.model], shared: nil, hidFire: fire)?.profile
         }, family: { BlissBoxNativeInfo.name($0) }, apply: { [weak self] selection in
             guard let self = self, valid(), !self.busy else { return false }
+            self.stickSession.clear()
             self.smartRouting.set(selection)
             if self.classicMode { classic_hid_trace_reset() }
             self.game.pressed.removeAll()
@@ -1234,7 +1301,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         for i in inputRuntime.indices { inputRuntime[i].reset() }
         if classicMode { classic_hid_trace_frame(0,0) }
     }
-    private func controllerSamples()->[AmigaControllerSample]{
+    private func controllerSamples(includeStick: Bool = false)->[AmigaControllerSample]{
         if classicMode {
             guard hidAvailable else{return []}
             let count = classic_hid_count()
@@ -1259,6 +1326,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         // Retain the previous objects through reconciliation to prevent address reuse.
         let tokens = gcTokens.reconcile(pads.map { ObjectIdentifier($0) })
         retainedPads = pads
+        let captureStick = includeStick || stickSession.profiles[0] != nil || stickSession.profiles[1] != nil
+        if !gcStickStates.isEmpty { gcStickStates.removeAll(keepingCapacity:true) }
         return pads.compactMap { c in
             guard let token = tokens[ObjectIdentifier(c)] else { return nil }
             guard let g=c.extendedGamepad else{return nil}
@@ -1266,8 +1335,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             var mask:UInt64=0
             for (i,b) in buttons.enumerated() where b?.isPressed==true {mask |= 1<<UInt64(i)}
             let name=c.vendorName ?? "GameController"
-            let dirs=Controls.axes(x:g.dpad.xAxis.value,y:g.dpad.yAxis.value,fire:false)|Controls.axes(x:g.leftThumbstick.xAxis.value,y:g.leftThumbstick.yAxis.value,fire:false)
-            return AmigaControllerSample(model:"GC:"+name+":"+c.productCategory,connection:"GC:"+String(token),name:name,buttons:mask,directions:dirs,gameController:true)
+            let connection = "GC:"+String(token)
+            let x = g.leftThumbstick.xAxis.value, y = g.leftThumbstick.yAxis.value
+            let discrete = Controls.axes(x:g.dpad.xAxis.value,y:g.dpad.yAxis.value,fire:false)
+            if captureStick, let pair = AmigaAxisPair(Double(x),Double(y)) { gcStickStates[connection] = (pair,discrete) }
+            let dirs = discrete | Controls.axes(x:x,y:y,fire:false)
+            return AmigaControllerSample(model:"GC:"+name+":"+c.productCategory,connection:connection,name:name,buttons:mask,directions:dirs,gameController:true)
         }
     }
     private func blissBoxIndex(_ sample:AmigaControllerSample)->UInt32? {
@@ -1377,7 +1450,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
             for i in 0..<2 {
                 let input = allow ? inputs[i] : nil
-                let flags = inputRuntime[i].output(input?.sample, profile: input?.profile,
+                let sample = allow ? calibrated(i,input?.sample) : nil
+                let flags = inputRuntime[i].output(sample, profile: input?.profile,
                     frame: status.frame, frameRate: activeVideo.nominalHz)
                 if i==0{primary=flags}else{secondary=flags}
             }

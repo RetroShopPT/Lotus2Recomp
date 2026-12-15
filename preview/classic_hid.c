@@ -122,6 +122,14 @@ static void trace_snapshot(const ClassicDevice *d,ClassicHIDSnapshot *out){
   .superseded=stats.superseded,.discarded=stats.discarded
  };
 }
+static int read_stick(const ClassicDevice *d,uint64_t token,double *x,double *y,uint32_t *discrete){
+ if(!token || d->connection!=token || d->axis_mask!=3 || !x || !y || !discrete) return 0;
+ *x=d->axis_values[0]; *y=d->axis_values[1]; *discrete=d->hat|d->dpad;
+ return 1;
+}
+int classic_hid_stick(unsigned index,uint64_t token,double *x,double *y,uint32_t *discrete){
+ return index<count && read_stick(&devices[index],token,x,y,discrete);
+}
 int classic_hid_trace_read(uint64_t token,ClassicHIDSnapshot *out){
  if(!out)return 0;
  *out=(ClassicHIDSnapshot){0};
@@ -261,10 +269,19 @@ static void trace_test(void){
  analog_event(&d,0x31,-100,-100,100);
  trace_snapshot(&d,&s);
  assert(s.axes==3 && s.x==1 && s.y==1 && raw_directions(&d)==(RIGHT|UP));
+ double x=0,y=0;
+ uint32_t discrete=0;
+ d.hat=LEFT;d.dpad=DOWN;
+ assert(!read_stick(&d,20,&x,&y,&discrete) && !read_stick(&d,21,NULL,&y,&discrete));
+ assert(read_stick(&d,21,&x,&y,&discrete) && x==1 && y==1 && discrete==(LEFT|DOWN));
+ d.hat=d.dpad=0;
+ assert(!classic_hid_stick(count,21,&x,&y,&discrete));
  analog_event(&d,0x30,5,0,0);
  analog_event(&d,0x31,101,-100,100);
  trace_snapshot(&d,&s);
  assert(s.axes==0);
+ assert(!read_stick(&d,21,&x,&y,&discrete));
+ puts("PASS: Dev13 HID stick token, axes and independent D-pad/hat input");
  ce_trace_change(&d.trace,0,0,2000021);
  trace_frame(&d,0,0,0);
  trace_snapshot(&d,&s);
