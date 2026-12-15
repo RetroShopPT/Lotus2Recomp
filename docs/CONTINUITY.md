@@ -329,3 +329,5 @@ Native, portable and eight packaged accelerated race checks now pass, with PCM h
 ## Progressive 0.36 · C14 and NC13
 
 See [engine checkpoint](../qualification/progressive-036/README.md). C14 guarded batching and NC13 OCS primitives are wired into the existing host. Boundary and PRIME remain single-step to preserve replay counters. Full slot DMA and AGA/SAGA remain separate. Sparkle untouched.
+
+All 60 independent checkpoint comparisons, eight packaged races and six native manuals passed. The source and disk-free app archive are verified on the private Drive. No update-feed changes.

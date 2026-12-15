@@ -26,3 +26,20 @@ bash qualification/progressive-036/check-app.sh "$app" "$PRIVATE_ADF" "$PWD/buil
 Local test data is read-only. Parity compares 600 fields in T3, RC1 and Musashi 68000, PAL and NTSC, at ten checkpoints each (RAM digest, CPU/beam counters, Blitter/valid frames, cumulative PCM and RGBA digests). Physical timing and full slot-DMA integration remain unqualified. Existing replay format unchanged; a cross-version replay trial is still required.
 
 Native model, four adapter checks, T3 600-field stride parity and all six independent old/new cases passed (60 exact checkpoints). Six manual source catalogues and structure passed.
+
+## Packaged host result
+
+Source ce043883cfab5993c2cb8c1cc21071edad300152. Fresh M1 Pro native preview checks and six actual WebKit manuals passed. The ad hoc signed app-only candidate passed all eight accelerated regressions; no rendering errors or dropped PCM. Every hash matches 0.35.
+
+| Case | Fields | Valid images | PCM hash |
+| --- | ---: | ---: | --- |
+| default-ntsc | 3600 | 2254 | 683a5d13a90656c9 |
+| default-pal | 3128 | 1997 | 551daf8fcc904c53 |
+| max-68010-ntsc | 3600 | 2233 | ef520531dfd4429d |
+| max-68010-pal | 3128 | 1984 | 62c6f95516df9293 |
+| max-68020-ntsc | 3600 | 2900 | 640f85228364cc3b |
+| max-68020-pal | 3128 | 2535 | 442419817343d53 |
+| musashi-pal | 3128 | 2008 | 1d55728b099dbb93 |
+| rc1-pal | 3128 | 2005 | 9cc597dd54302633 |
+
+Private Drive verified SHA-256: source and translations 55fe4e965c5c9e72b354df48e4dac58b46c58143c9ac2f811a329423b672f9e3; app-only ZIP 382ddcf4ca2ddf58cc40c7b1444043cb892cf8bdb0466838bc8a68a1c4f07ced. Existing production appcast unchanged (SHA-256 f18a71f4859d44496adc5676b63073b2cc857814886630e101d52511fdcb9ab3). Signed-feed and cross-version replay qualification remain open. No installation or release.
