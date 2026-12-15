@@ -35,8 +35,12 @@ struct AmigaMixedGameSession {
         var outputs=[FrameInput?](repeating:nil,count:2)
         for i in slots.indices {
             guard let slot=slots[i] else{continue}
-            let matches=samples.filter{$0.connection==slot.connection}
-            guard matches.count==1,let s=matches.first,slot.matches(s) else{slots[i]=nil;continue}
+            var match: AmigaControllerSample?
+            for input in samples where input.connection == slot.connection {
+                if match != nil || !slot.matches(input) { match = nil; break }
+                match = input
+            }
+            guard let s = match else { slots[i] = nil; continue }
             outputs[i]=FrameInput(sample:s,profile:slot.profile)
         }
         return outputs

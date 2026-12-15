@@ -1,0 +1,97 @@
+import Foundation
+
+// Host-only evidence for the scripted post-pause window. No feedback into the
+// renderer, guest clock, quality governor or user defaults. All calls are on main.
+struct DisplayQualification {
+    // Only the muted, windowed, fixed D13 matrix. Keep other ARK commands
+    // under their own allowlists and reject mixed modes or duplicate flags.
+    static func accepts(_ arguments: [String]) -> Bool {
+        let required: Set<String> = ["--display-evidence", "--realtime-display-test", "--ntsc-enhanced",
+                                     "--no-smooth-motion", "--display-reuse", "--display-telemetry",
+                                     "--display-filter=nearest"]
+        let flags = arguments.filter { $0.hasPrefix("--") }
+        let paths = arguments.filter { !$0.hasPrefix("--") }
+        let options = Set(flags)
+        return paths.count == 1 && !paths[0].isEmpty && options.count == flags.count &&
+            options.isSuperset(of: required) && options.count == required.count + 2 &&
+            options.intersection(["--fps=60", "--fps=120"]).count == 1 &&
+            options.intersection(["--cpu-rc1", "--cpu-hybrid", "--cpu-musashi"]).count == 1
+    }
+
+    private var generation: UInt64?
+    private var lastVisible: Bool?
+    private var previousSubmissions = 0
+    private(set) var changes = 0
+    private(set) var resets = 0
+    private(set) var hiddenSamples = 0
+    private(set) var visibleDraws = 0
+    private(set) var hiddenDraws = 0
+    private(set) var focusedDraws = 0
+    private(set) var screenChanges = 0
+    private(set) var sizeChanged = false
+    private var initialSize: (Int, Int)?
+    private(set) var firstField: UInt64 = 0
+    var started: Bool { generation != nil }
+
+    mutating func begin(field: UInt64, pacing: DisplayD7Pacing) {
+        self = Self()
+        firstField = field
+        generation = pacing.generation
+        // The script calls begin immediately after resetMotion. Refuse a
+        // partial generation if another host ever starts measuring later.
+        previousSubmissions = pacing.submissions
+        if pacing.submissions != 0 { resets += 1 }
+    }
+
+    mutating func screenChanged() {
+        if started { screenChanges += 1 }
+    }
+
+    mutating func observe(visible: Bool, focused: Bool, width: Int, height: Int,
+                          pacing: DisplayD7Pacing) {
+        guard started else { return }
+        if let previous = lastVisible, previous != visible { changes += 1 }
+        lastVisible = visible
+        if !visible { hiddenSamples += 1 }
+        if let size = initialSize {
+            if size != (width, height) { sizeChanged = true }
+        } else {
+            initialSize = (width, height)
+        }
+        if generation != pacing.generation || pacing.submissions < previousSubmissions {
+            generation = pacing.generation
+            previousSubmissions = 0
+            resets += 1
+        }
+        // The host calls this after each encode as well as on AppKit events.
+        // Timestamps stay in the renderer generation that owns the callback.
+        let delta = pacing.submissions - previousSubmissions
+        previousSubmissions = pacing.submissions
+        if visible {
+            visibleDraws += delta
+            if focused { focusedDraws += delta }
+        } else {
+            hiddenDraws += delta
+        }
+    }
+
+    func report(pacing: DisplayD7Pacing, field: UInt64) -> String {
+        func ms(_ value: Double?) -> String {
+            value.map { String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), $0) } ?? "na"
+        }
+        let stable = started && firstField < field && lastVisible == true &&
+            hiddenSamples == 0 && changes == 0 && resets == 0 && screenChanges == 0 &&
+            !sizeChanged && (initialSize?.0 ?? 0) > 0 && (initialSize?.1 ?? 0) > 0 &&
+            generation == pacing.generation && visibleDraws == pacing.submissions && visibleDraws > 0
+        return [
+            "D13_WINDOW start=\(firstField) end=\(field) stable=\(stable)",
+            "visible=\(visibleDraws) hidden=\(hiddenDraws) focused=\(focusedDraws)",
+            "hiddenSamples=\(hiddenSamples) changes=\(changes) resets=\(resets)",
+            "screens=\(screenChanges) resized=\(sizeChanged)",
+            "submitted=\(pacing.submissions) callbacks=\(pacing.callbacks)",
+            "valid=\(pacing.validTimestamps) zero=\(pacing.dropped) invalid=\(pacing.invalid)",
+            "unobserved=\(pacing.unobserved) intervals=\(pacing.intervalCount)",
+            "coverageOK=\(pacing.sufficientCoverage) p50ms=\(ms(pacing.percentile(0.5))) p95ms=\(ms(pacing.percentile(0.95)))"
+        ].joined(separator: " ")
+    }
+}

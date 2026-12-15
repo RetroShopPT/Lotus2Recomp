@@ -1,8 +1,8 @@
 # Ultimate Lotus 2 — User manual
 
-**Manual edition:** 0.33 | 15 December 2026
+**Manual edition:** 0.34 | 15 December 2026
 
-Private test package 0.33: Display D12, IE17.1, Paula HD Engine RC7 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.34: Display D13, IE17.1, Paula HD Engine RC7 and Controller Dev 13. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 ## 1. Getting started
 
@@ -33,7 +33,7 @@ The qualification package has an ad hoc signature and is not notarised. Use only
 | Help > User Manual… | Built-in manual |
 | Command-Q | Quit |
 
-F5/F9 for save and restore are planned, not available in 0.33. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
+F5/F9 for save and restore are planned, not available in 0.34. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
 
 The new Demoscene pause overlay is shown over the frozen game image when Escape pauses the guest. PAUSING means the current worker request is still settling; wait for PAUSED before pressing Escape again. The overlay follows the shared UI language, consumes no input itself, and does not change guest timing. Audio is suspended, queued host PCM is flushed, and held controls are neutralized. Fresh Escape resumes only after the worker boundary. F1 and Studio retain their own input ownership.
 
@@ -67,7 +67,7 @@ Open Interface Studio > Play > Max Performance… to review the Mac renderer and
 
 Interface Studio > Play > Setup Wizard… also offers Max Performance alongside Optimal Performance (60 FPS presentation, sharp nearest pixels, no CRT mask/bloom/interpolation), Balanced (60 FPS, classic monitor, bilinear, subtle PVM grille), Authentic CRT (60 FPS, 4:3 classic monitor, Fine Slot mask, integer scaling, original motion) or Enhanced CRT (Auto presentation, bicubic, Fine Slot, half-resolution bloom and Smooth Motion). Balanced is the recommended starting profile. Review the description and press Apply Profile, or Cancel to leave settings untouched. All profiles enable bounded texture reuse and D10 protection; advanced launch-only effects require quitting and reopening. The wizard changes visual preferences only, preserving CPU, guest timing, volume, controllers and named profiles. These are deterministic starting points, not hardware benchmarks or promises of FPS.
 
-## 4. Picture and Display Engine D12
+## 4. Picture and Display Engine D13
 
 IE17.1 Visual Studio: open CRT Studio > Open Visual Studio… while paused. Browse the fourteen masks, four picture presets and six scaling filters; search and mark favorites. Compare A/B uses static magnified Display Engine mask swatches, not the live framebuffer; picture and scaling options do not yet have preview images. Apply sends the choice to the host and reads back the actual configuration. Cancel discards the draft, and Back closes the sheet. Apply or cancel before switching catalogs.
 
@@ -104,7 +104,7 @@ Direct EDR (no bloom) is a new D12 launch-only option, default off. It uses a di
 
 Changing CPU or video timing offers Restart Now or Later. Later saves your choice and leaves the race running on the current profile when you return to play. Restart Now starts a new game. Leave the checkpoint box selected to keep the previous race. If saving fails, the app stays open.
 
-NEO68K 68000 Timing T3 is the experimental default in 0.33. A first-time upgrade from before 0.30 selects T3 once. If you have already run 0.30, your CPU preference is kept. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
+NEO68K 68000 Timing T3 is the experimental default in 0.34. A first-time upgrade from before 0.30 selects T3 once. If you have already run 0.30, your CPU preference is kept. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
 
 Musashi 68010 and Musashi 68020 are experimental guest CPU options. They use the existing 24-bit board mapping, chipset and PAL/NTSC clocks. Instruction timing can change the pace of the game. Neither emulates an entire A1200. Use Timing T3 for the default 68000 experience. The launch flags are `--cpu-68010` and `--cpu-68020`.
 
@@ -125,11 +125,37 @@ Use Master volume and Mute in Audio or Quick Settings. ARK Original stereo PCM a
 3. Open Define Joystick Buttons, select a device, assign directions and Fire, save and test.
 4. Use Swap controller ports if the wrong player responds.
 
-The editor supports primary/alternate bindings, pressure modes, Hold, Toggle and Classic AutoFire as supported by the profile. Devices sharing a model identity can share a profile. Advanced per-device routing from Controller Engine Dev 5 is not yet integrated.
+The editor supports primary/alternate bindings, pressure modes, Hold, Toggle and Classic AutoFire as supported by the profile. Devices sharing a model identity can share a profile.
 
 Use Classic USB HID for Gamer-PRO Advanced and Bliss-Box. Status, pressure and finite rumble tests are explicit paused diagnostics; availability depends on firmware and controller. A USB acknowledgement does not prove motor movement. Firmware updates are not required to play.
 
 Controller Dev 10 Feedback Review is available in Controls, with independent P1/P2 and clear unsupported reasons. Only Original/off may be reviewed; no live wheel torque, dynamic rumble or analog driving is enabled by this panel.
+
+### Smart Assign (Dev 11)
+
+In Controls, open Smart Assign and choose P1 or P2. Release all controls, then hold a single button on the intended controller. The card lights up for mapped directions and Fire. To use the identification button as the only Fire button for that player, tick the Fire option before choosing the player. Repeat for the other controller if needed.
+
+Check the cards, release the buttons, confirm and click Apply. The assignment lasts for this session. Clear leaves a slot empty. Automatic order and Apply restore device order. Cancel discards your changes. The keyboard still controls P1 before the existing port swap. Changing the backend or restoring a backup resets the assignment. After editing a saved mapping, select that controller again to load the new profile.
+
+On Classic USB HID, GPA and Bliss-Box require a matching status report on identification, Apply and resume. They start with a digital mapping scoped to the adapter report. A saved model-wide mapping is ignored for these adapters. Pause and reassign after changing the original pad behind an adapter. If one device disappears the other keeps its player number.
+
+### Input Monitor (Dev 12)
+
+In Controls, open Input Monitor. P1 and P2 follow the current selection before port swapping. Check directions, pressed button numbers and the X/Y plot while paused. GameController shows the left stick. Classic USB HID shows the latest valid X and Y values, with positive Y pointing up. A dash means no value has been observed. Moving a stick here does not enable proportional steering.
+
+With Classic USB HID, play for a while, then reopen the monitor. P50 is the median, P95 is the 95th percentile and Max is the largest delay among the last 128 digital state changes sampled during play. The measurement starts when the Mac processes the change and ends when the host samples it. USB transport, game response and display time are excluded. GameController has no equivalent measurement here.
+
+Superseded counts changes replaced before a sample. Discarded counts interrupted or invalid measurements. Reset HID timing clears the timing history for all connected HID devices. It leaves mappings and settings intact.
+
+### Calibrate Stick (Dev 13)
+
+Pause and open Controls > Calibrate Stick. Select P1 or P2 before swapping ports. Move both axes if X/Y is missing. GameController uses the left stick. Classic USB HID uses X and Y. For GPA or Bliss-Box, use Smart Assign first and repeat the assignment after changing the attached controller.
+
+Release the stick and click Start. Keep it still until the center has been measured. Trace a slow circle along the outer edge until all eight sectors light up. Let the stick return to center. If the test stops, check the connection, return to the window and restart.
+
+The white ring shows the raw reading. The colored dot previews the correction. Test the dead zone from 3% to 35% per axis. The initial setting is 10%. Release all controls and click Apply. Switching players or closing the window discards an unfinished test. Reset removes the selected player's correction immediately.
+
+The correction affects digital directions for this session. The D-pad, Fire and saved mappings keep their existing behavior. Input Monitor continues to show raw input. Recalibrate after reconnecting, losing an axis, switching input systems, applying a new assignment or restoring a backup.
 
 ## 8. Game Archive and Showcase
 

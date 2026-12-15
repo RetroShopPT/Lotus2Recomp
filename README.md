@@ -1,10 +1,18 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+**[Progressive 0.34 qualification](qualification/progressive-034/README.md)** · Combines the 0.33 restart/checkpoint flow with Controller Dev13, Smart Assign, Input Monitor and Display D13. The existing RC7, IE17.1 and Timing T3 pins are retained. The [English manual](docs/manual/Manual-EN.md) and five private translations describe all three new controller panels. No new rollout is implied.
+
 **[Progressive 0.33](qualification/progressive-033/README.md)** · CPU and video timing changes now offer Restart Now or Later in Interface Studio. Save & Backup can keep a local experimental race checkpoint before restarting. Recovery replays both players with the original CPU and timing and pauses after verification. [Release notes](qualification/progressive-033/release-notes.md).
 
 **[Progressive 0.32](qualification/progressive-032/README.md)** · Build 32 shipped with Interface Engine 0.17.1 and Paula HD RC7. Open Interface Studio with Command-comma. The Audio page reports the maximum sample offset and fault count. Engine Dashboard opens the shared sound editor, CPU picker, Setup Wizard and Max Performance review. A new profile keeps NEO68K 68000 Timing T3 and Original stereo. Existing CPU selections persist.
 
 **[IE17 baseline](docs/INTERFACE-IE17.md)** · The previous [0.31 integration branch](https://github.com/RetroShopPT/Lotus2Recomp/commit/ba623d6e8537be510cf73028698914cae51f6e38) introduced the shared editor and shortcuts with RC6.
+
+**Controller Dev 13 experiment · 15 December 2026.** [Stick calibration](docs/CONTROLLER-DEV13.md) adds an optional correction for each player on Progressive 0.31 with Display D13. In Controls, choose Calibrate Stick to compare raw and corrected input. The [manual](docs/manual/Manual-EN.md) explains how to apply or reset it. Qualification used simulated controllers.
+
+**Controller Dev 12 experiment · 15 December 2026.** [Input Monitor](docs/CONTROLLER-DEV12.md) shows live axes, directions and buttons for both players. Classic HID records callback-to-sample time during play. The [manual](docs/manual/Manual-EN.md) covers the displays and reset behavior. That checkpoint combines D13, Smart Assign and the Progressive 0.30 Timing T3 host.
+
+**Controller Dev 11 experiment · 15 December 2026.** On the Fusion D13 branch line, Controls now offers [Smart Assign](docs/CONTROLLER-DEV11.md) for session-only P1/P2 selection. Automatic order remains the default. The [manual](docs/manual/Manual-EN.md) covers assignment, Fire and reconnect behavior. This checkpoint does not change installed builds or update channels.
 
 **[Progressive 0.31](qualification/progressive-031/README.md)** · Open Interface Studio with Command-comma in a window or full screen. Audio now controls the active Paula HD RC6 session. The standalone Live Studio remains available for metering. Play → Max Performance reviews the display, Metal and NEON settings. CPU Engine includes optional Musashi 68010 and 68020 profiles. NEO68K 68000 Timing T3 remains the default.
 
@@ -12,7 +20,15 @@ An independent Apple Silicon/macOS project exploring a game-specific native port
 
 **Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.11 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
-## Current milestone — 12 December 2026
+## Display diagnostics on Progressive 0.29
+
+[Display Engine D13](docs/DISPLAY-ENGINE-D13.md) adds an opt-in comparison
+of SDR and both EDR paths. It checks visibility during the measurement
+window, timestamp coverage, guest cadence and audio independently.
+Use `make display-d13-check` for the synthetic checks. The real comparison
+requires the private input and an explicit CPU selection.
+
+## Research milestone — 12 December 2026
 
 | Component | Evidence and limitations |
 | --- | --- |

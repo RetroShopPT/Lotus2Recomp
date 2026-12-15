@@ -393,3 +393,25 @@ with Live Studio. It reports sample error independently of display cadence.
 The scoped CPU picker, five visual presets and settings migration stay intact.
 See the [0.32 verification procedure](../qualification/progressive-032/README.md)
 for build inputs, synthetic checks and signed update trials.
+
+## Fusion Display D13 on Progressive 0.29 — 15 December 2026
+
+[Reproduction, measurements and limits](DISPLAY-ENGINE-D13.md) cover
+the opt-in visible-window comparison on Classic RC1 and Paula HD RC6.
+D13 separates cadence, window visibility, callback coverage and timeouts.
+The signed update feed, public defaults, private input and CPU pins are
+unchanged. No package or installation was produced.
+
+The SDR 120 request passed. Visible reference EDR missed guest cadence.
+Hidden direct EDR at 120 and hidden SDR at 60 both produced zero valid
+timestamps. The two 60 EDR runs timed out. Both matrices failed overall.
+Keep Direct EDR off by default. Repeat under light load with a visible
+window, starting once with direct EDR to check for order effects.
+
+## 15 December 2026 · Progressive 0.34
+
+[Qualification record](../qualification/progressive-034/README.md) combines
+Dev13/D13 with the 0.33 host, maintaining IE17.1, RC7 and Timing T3 pins and
+restart/recovery semantics. Exact shared source checks, native tests, six
+manuals and eight packaged race regressions pass. Later engines remain
+separate inputs. No installed app or update-feed change.

@@ -58,10 +58,10 @@ private enum PreviewBuild {
     static let updatesAllowed=true
     static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.33 Hybrid — Qualification"
+    static let version="0.34 Hybrid — Qualification"
     static let hybridAvailable=true
     #else
-    static let version="0.33 — Test"
+    static let version="0.34 — Test"
     static let hybridAvailable=false
     #endif
 }
@@ -198,6 +198,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var studioReturnGate=InterfaceReturnGate()
     private var mappingPanel:AmigaControllerMappingWindow?
     private var controllerProfiles=AmigaControllerProfiles()
+    private var stickSession = AmigaStickSession()
+    private var gcStickStates: [String:(AmigaAxisPair,UInt32)] = [:]
+    private var smartRouting = AmigaSmartRouting()
+    private var gcTokens = AmigaConnectionTokens<ObjectIdentifier>()
+    private var retainedPads: [GCController] = []
+    private var hidDescriptions: [(id: UInt64, model: String, connection: String, name: String)] = []
     private var inputRuntime=[AmigaControllerRuntime(),AmigaControllerRuntime()]
     private var resumeAfterConfiguration=false
     private var pictureLabel:NSTextField?
@@ -252,6 +258,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var d10Governor=DisplayD10Governor()
     private var d10DrawTiming=DisplayD10Timing(),d10WorkerTiming=DisplayD10Timing(),d10HandoffTiming=DisplayD10Timing()
     private var d10Requested=false
+    private let qualifyDisplay = CommandLine.arguments.contains("--display-evidence")
+    private var qualification = DisplayQualification()
+    private var measureHostTiming: Bool { d10Governor.enabled || qualifyDisplay }
     private var busy=false,paused=false,ready=false,closing=false
     private var status=LotusPreviewStatus()
     private var dashboardNativeCounts:(native:UInt64,fetched:UInt64)?
@@ -271,7 +280,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     func applicationDidFinishLaunching(_ notification:Notification) {
         let root=NSView()
-        window=NSWindow(contentRect:NSRect(x:0,y:0,width:960,height:680),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+        let frame = NSRect(x:0,y:0,width:960,height:680)
+        if qualifyDisplay {
+            let panel = NSPanel(contentRect:frame, styleMask:[.titled,.nonactivatingPanel], backing:.buffered, defer:false)
+            panel.hidesOnDeactivate = false
+            window = panel
+        } else {
+            window=NSWindow(contentRect:frame,styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+        }
         window.title="Ultimate Lotus 2 for Mac — \(PreviewBuild.version)"
         AmigaDemosceneTheme.apply(window)
         window.minSize=NSSize(width:840,height:440);window.center();window.delegate=self
@@ -364,8 +380,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             #endif
         }
         applyConfiguration(configuration,persist:false)
-        window.makeKeyAndOrderFront(nil);window.makeFirstResponder(game)
-        NSApp.activate(ignoringOtherApps:true)
+        if qualifyDisplay {
+            window.orderFront(nil)
+        } else {
+            window.makeKeyAndOrderFront(nil);window.makeFirstResponder(game)
+            NSApp.activate(ignoringOtherApps:true)
+        }
         if let p=initialPath {open(p)}
         else {
             let panel=NSOpenPanel();panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
@@ -711,7 +731,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     do{
                         _=try self.writeSettingsBackup()
                         try incoming.restore(to:self.defaults)
-                        self.controllerProfiles=incoming.controllers;self.resetControllerRuntime();self.studioReturnGate.begin()
+                        self.stickSession.clear();self.smartRouting.set(nil);self.controllerProfiles=incoming.controllers;self.resetControllerRuntime();self.studioReturnGate.begin()
                         let changed=LotusLaunchChoice(incoming.configuration).needsPrompt(from:LotusLaunchChoice(self.configuration),active:self.activeChoice)
                         self.applyConfiguration(incoming.configuration,persist:false)
                         if !changed {self.backupNotice("Settings restored","Previous settings saved in Backup Folder. Press Esc to resume or restart to apply CPU/timing changes.")}
@@ -828,6 +848,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.isPaused = !motionRendering || paused
         pictureLabel?.stringValue=presenter.mode.name+(value.selectedMask == .original ? "":" / "+value.selectedMask.name)
         if classicMode != value.classicHID {
+            smartRouting.set(nil)
+            stickSession.clear()
+            gcStickStates.removeAll()
+            gcTokens = AmigaConnectionTokens<ObjectIdentifier>()
+            retainedPads.removeAll()
+            hidDescriptions.removeAll()
+            studioReturnGate.begin()
             classicMode=value.classicHID;game.pressed.removeAll();resetControllerRuntime()
             if classicMode {hidAvailable=classic_hid_open() != 0}
             else {classic_hid_close();hidAvailable=false}
@@ -1021,6 +1048,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 return self.configuration
             },
             studioSampler:{[weak self] in self?.controllerSamples() ?? []},
+            assignmentHost:{[weak self] in self?.smartAssignHost(scope:scope)},
+            monitorHost:{[weak self] in self?.makeMonitorHost(scope:scope)},
+            stickHost:{[weak self] in self?.makeStickHost(scope:scope)},
             captureFrames:attractCapture.frames,recordCapture:{[weak self] in
                 guard let self=self,self.ready,self.paused,!self.closing,!self.smoke,!self.audioSmoke else{return false}
                 guard self.attractCapture.start(now:ProcessInfo.processInfo.systemUptime) else{return false}
@@ -1254,25 +1284,205 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
         }
     }
-    private func resetControllerRuntime(){for i in inputRuntime.indices{inputRuntime[i].reset()}}
-    private func controllerSamples()->[AmigaControllerSample]{
+    private func smartIdentity(_ sample: AmigaControllerSample) -> AmigaBlissBoxIdentity? {
+        guard paused, !busy, !closing, let index = blissBoxIndex(sample) else { return nil }
+        var bytes = [UInt8](repeating: 0, count: 5)
+        let ok = bytes.withUnsafeMutableBufferPointer {
+            classic_hid_blissbox_status(index, $0.baseAddress, 5)
+        }
+        guard ok == 1, blissBoxIndex(sample) == index else { return nil }
+        return AmigaBlissBoxIdentity.decode(bytes, sample: sample)
+    }
+    private func hidToken(_ sample: AmigaControllerSample?) -> UInt64 {
+        guard let s = sample, !s.gameController else { return 0 }
+        return hidDescriptions.first { $0.connection == s.connection }?.id ?? 0
+    }
+
+    private func monitorReadings() -> [AmigaInputReading?] {
+        let samples = controllerSamples()
+        let slots = AmigaInputReading.slots(samples, session: smartRouting.session)
+        let pads = retainedPads.compactMap { $0.extendedGamepad }
+        return slots.map { slot -> AmigaInputReading? in
+            guard let s = slot else { return nil }
+            if s.gameController {
+                guard let i = samples.firstIndex(where:{ $0.connection == s.connection }), pads.indices.contains(i) else { return nil }
+                let stick = pads[i].leftThumbstick
+                return AmigaInputReading(sample:s, x:Double(stick.xAxis.value), y:Double(stick.yAxis.value), timing:nil)
+            }
+            var value = ClassicHIDSnapshot()
+            guard classic_hid_trace_read(hidToken(s), &value) == 1 else { return nil }
+            let stats = AmigaInputReading.Timing(count:Int(value.count), median:value.median_ms,
+                p95:value.p95_ms, maximum:value.maximum_ms, superseded:value.superseded, discarded:value.discarded)
+            return AmigaInputReading(sample:s, x:value.axes & 1 != 0 ? value.x : nil,
+                y:value.axes & 2 != 0 ? value.y : nil, timing:stats)
+        }
+    }
+
+    private func makeMonitorHost(scope: UUID) -> AmigaInputMonitorPanel.Host? {
+        guard ready, paused, !closing, studioVisualScope == scope, mappingPanel == nil,
+              configurationPanel != nil, manualViewer == nil, quickOverlay == nil else { return nil }
+        let backend = classicMode
+        let valid: () -> Bool = { [weak self] in
+            guard let self = self else { return false }
+            return self.ready && self.paused && !self.closing && self.studioVisualScope == scope &&
+                self.classicMode == backend && self.mappingPanel == nil &&
+                self.configurationPanel?.window?.attachedSheet?.contentViewController is AmigaInputMonitorPanel
+        }
+        return .init(read:{ [weak self] in
+            guard valid() else { return [] }
+            return self?.monitorReadings() ?? []
+        }, reset:{
+            guard valid(), backend else { return }
+            classic_hid_trace_reset()
+        })
+    }
+
+    private func makeStickHost(scope: UUID) -> AmigaStickPanel.Host? {
+        guard ready, paused, !closing, studioVisualScope == scope, mappingPanel == nil,
+              configurationPanel != nil, manualViewer == nil, quickOverlay == nil else { return nil }
+        let backend = classicMode
+        let valid: () -> Bool = { [weak self] in
+            guard let self = self else { return false }
+            return self.ready && self.paused && !self.closing && self.studioVisualScope == scope &&
+                self.classicMode == backend && self.mappingPanel == nil &&
+                self.configurationPanel?.window?.attachedSheet?.contentViewController is AmigaStickPanel
+        }
+        return .init(read:{ [weak self] in
+            guard let self = self, valid() else { return [] }
+            return self.stickReadings()
+        }, profiles:{ [weak self] in
+            guard let self = self, valid() else { return [nil,nil] }
+            return self.stickSession.profiles
+        }, apply:{ [weak self] i, correction in
+            guard let self = self, valid(), !self.busy, (0..<2).contains(i) else { return false }
+            self.checkSmartAssignmentBeforeResume()
+            let slots = self.stickReadings()
+            guard slots.indices.contains(i), let current = slots[i], let axes = current.pair,
+                  self.stickSession.apply(correction,player:i,sample:current.sample,axes:axes,
+                      verifiedSlot:self.smartRouting.session?.slots[i]) else { return false }
+            self.resetControllerRuntime()
+            self.studioReturnGate.begin()
+            return true
+        }, remove:{ [weak self] i in
+            guard let self = self, valid() else { return }
+            self.stickSession.remove(i)
+            self.resetControllerRuntime()
+            self.studioReturnGate.begin()
+        })
+    }
+
+    // Read the same axis pair and physical D-pad used by the game. No statistics
+    // sorting or synchronous HID report requests on this path.
+    private func stickState(_ sample: AmigaControllerSample) -> (AmigaAxisPair,UInt32)? {
+        if sample.gameController { return gcStickStates[sample.connection] }
+        guard let i = hidDescriptions.firstIndex(where:{ $0.connection == sample.connection }) else { return nil }
+        var x = 0.0, y = 0.0, discrete: UInt32 = 0
+        guard classic_hid_stick(UInt32(i),hidDescriptions[i].id,&x,&y,&discrete) == 1,
+              let pair = AmigaAxisPair(x,y) else { return nil }
+        return (pair,discrete)
+    }
+    private func stickReadings() -> [AmigaInputReading?] {
+        let samples = controllerSamples(includeStick:true)
+        let slots = AmigaInputReading.slots(samples,session:smartRouting.session)
+        return slots.enumerated().map { i,s in
+            let pair = s.flatMap { stickState($0)?.0 }
+            if let profile = stickSession.profiles[i],
+               pair == nil || s.map(AmigaStickSource.init) != profile.source { stickSession.remove(i) }
+            guard let sample = s else { return nil }
+            return AmigaInputReading(sample:sample,x:pair?.x,y:pair?.y,timing:nil)
+        }
+    }
+    private func calibrated(_ i: Int, _ sample: AmigaControllerSample?) -> AmigaControllerSample? {
+        guard stickSession.profiles[i] != nil else { return sample }
+        let state = sample.flatMap { stickState($0) }
+        return stickSession.filter(i,sample,axes:state?.0,discrete:state?.1 ?? 0)
+    }
+
+    private func smartAssignHost(scope: UUID) -> AmigaSmartAssignPanel.Host? {
+        guard ready, paused, !closing, studioVisualScope == scope, mappingPanel == nil,
+              configurationPanel != nil, manualViewer == nil, quickOverlay == nil else { return nil }
+        let backend = classicMode
+        let valid: () -> Bool = { [weak self] in
+            guard let self = self else { return false }
+            return self.ready && self.paused && !self.closing && self.studioVisualScope == scope &&
+                self.classicMode == backend && self.mappingPanel == nil &&
+                self.configurationPanel?.window?.attachedSheet?.contentViewController is AmigaSmartAssignPanel
+        }
+        let profiles = controllerProfiles
+        let fire = Int(fireUsage)
+        return .init(session: smartRouting.session, sample: { [weak self] in
+            guard valid() else { return [] }
+            return self?.controllerSamples() ?? []
+        }, identity: { [weak self] sample in
+            guard valid() else { return nil }
+            return self?.smartIdentity(sample)
+        }, suggest: { sample, identity in
+            // Legacy shared GPA keys omit the input mode. Only use the reviewed
+            // digital default or the explicit session Fire binding for adapters.
+            AmigaSmartProfileSuggestion.make(sample: sample, identity: identity,
+                local: profiles.models[sample.model], shared: nil, hidFire: fire)?.profile
+        }, family: { BlissBoxNativeInfo.name($0) }, apply: { [weak self] selection in
+            guard let self = self, valid(), !self.busy else { return false }
+            self.stickSession.clear()
+            self.smartRouting.set(selection)
+            if self.classicMode { classic_hid_trace_reset() }
+            self.game.pressed.removeAll()
+            self.resetControllerRuntime()
+            self.studioReturnGate.begin()
+            return true
+        })
+    }
+    private func checkSmartAssignmentBeforeResume() {
+        guard smartRouting.session != nil else { return }
+        let samples = controllerSamples()
+        var checked = smartRouting
+        checked.validatePaused(samples, identity: smartIdentity)
+        smartRouting = checked
+    }
+    private func resetControllerRuntime(){
+        for i in inputRuntime.indices { inputRuntime[i].reset() }
+        if classicMode { classic_hid_trace_frame(0,0) }
+    }
+    private func controllerSamples(includeStick: Bool = false)->[AmigaControllerSample]{
         if classicMode {
             guard hidAvailable else{return []}
-            return (0..<classic_hid_count()).map{i in
-                let name=String(cString:classic_hid_name(i))
-                let vid=classic_hid_vendor_id(i),pid=classic_hid_product_id(i)
-                let model=String(format:"HID:%04X:%04X",vid,pid)+(vid==0 || pid==0 ? ":"+name:"")
-                return AmigaControllerSample(model:model,connection:"HID:"+String(classic_hid_connection_id(i)),name:name,buttons:classic_hid_buttons(i),directions:classic_hid_directions(i),gameController:false)
+            let count = classic_hid_count()
+            if hidDescriptions.count > Int(count) { hidDescriptions.removeLast(hidDescriptions.count - Int(count)) }
+            return (0..<count).map { i in
+                let index = Int(i)
+                let token = classic_hid_connection_id(i)
+                if index >= hidDescriptions.count || hidDescriptions[index].id != token {
+                    let name = String(cString: classic_hid_name(i))
+                    let vid = classic_hid_vendor_id(i), pid = classic_hid_product_id(i)
+                    let model = String(format: "HID:%04X:%04X", vid, pid) + (vid == 0 || pid == 0 ? ":" + name : "")
+                    let info = (token, model, "HID:" + String(token), name)
+                    if index < hidDescriptions.count { hidDescriptions[index] = info }
+                    else { hidDescriptions.append(info) }
+                }
+                let info = hidDescriptions[index]
+                return AmigaControllerSample(model: info.model, connection: info.connection, name: info.name,
+                    buttons: classic_hid_buttons(i), directions: classic_hid_directions(i), gameController: false)
             }
         }
-        return GCController.controllers().compactMap{c in
+        let pads = GCController.controllers()
+        // Retain the previous objects through reconciliation to prevent address reuse.
+        let tokens = gcTokens.reconcile(pads.map { ObjectIdentifier($0) })
+        retainedPads = pads
+        let captureStick = includeStick || stickSession.profiles[0] != nil || stickSession.profiles[1] != nil
+        if !gcStickStates.isEmpty { gcStickStates.removeAll(keepingCapacity:true) }
+        return pads.compactMap { c in
+            guard let token = tokens[ObjectIdentifier(c)] else { return nil }
             guard let g=c.extendedGamepad else{return nil}
             let buttons:[GCControllerButtonInput?]=[g.buttonA,g.buttonB,g.buttonX,g.buttonY,g.leftShoulder,g.rightShoulder,g.leftTrigger,g.rightTrigger,g.leftThumbstickButton,g.rightThumbstickButton,g.buttonMenu,g.buttonOptions]
             var mask:UInt64=0
             for (i,b) in buttons.enumerated() where b?.isPressed==true {mask |= 1<<UInt64(i)}
             let name=c.vendorName ?? "GameController"
-            let dirs=Controls.axes(x:g.dpad.xAxis.value,y:g.dpad.yAxis.value,fire:false)|Controls.axes(x:g.leftThumbstick.xAxis.value,y:g.leftThumbstick.yAxis.value,fire:false)
-            return AmigaControllerSample(model:"GC:"+name+":"+c.productCategory,connection:"GC:"+String(describing:ObjectIdentifier(c)),name:name,buttons:mask,directions:dirs,gameController:true)
+            let connection = "GC:"+String(token)
+            let x = g.leftThumbstick.xAxis.value, y = g.leftThumbstick.yAxis.value
+            let discrete = Controls.axes(x:g.dpad.xAxis.value,y:g.dpad.yAxis.value,fire:false)
+            if captureStick, let pair = AmigaAxisPair(Double(x),Double(y)) { gcStickStates[connection] = (pair,discrete) }
+            let dirs = discrete | Controls.axes(x:x,y:y,fire:false)
+            return AmigaControllerSample(model:"GC:"+name+":"+c.productCategory,connection:connection,name:name,buttons:mask,directions:dirs,gameController:true)
         }
     }
     private func blissBoxIndex(_ sample:AmigaControllerSample)->UInt32? {
@@ -1305,7 +1515,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             "Rumble unavailable • incompatible controller/firmware or USB transfer failed"
     }
     private func showControllerMapping(){
-        guard !closing,configurationPanel != nil else{return}
+        guard !closing, configurationPanel != nil, configurationPanel?.window?.attachedSheet == nil else{return}
         if let panel=mappingPanel{panel.window?.makeKeyAndOrderFront(nil);return}
         resetControllerRuntime()
         let panel=AmigaControllerMappingWindow(profiles:controllerProfiles,hidFire:Int(fireUsage),
@@ -1323,6 +1533,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private func togglePause() {
         // Escape while settling is consumed, not queued for a later resume.
         if paused && (busy || status.fault != 0){return}
+        if paused { checkSmartAssignmentBeforeResume() }
         paused.toggle();epoch &+= 1;game.pressed.removeAll();resetControllerRuntime();studioReturnGate.begin()
         if paused{pauseState.request(generation:pauseGeneration,inFlight:busy)}
         else{pauseState.clear()}
@@ -1366,16 +1577,29 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
         busy=true
         let packetEpoch=epoch
-        let d10Measure=d10Governor.enabled
+        let d10Measure=measureHostTiming
         var primary:UInt32=0,secondary:UInt32=0
         if window.isKeyWindow {
             let samples=controllerSamples()
-            let allow=studioReturnGate.allowsGameplay(allNeutral:samples.allSatisfy{$0.buttons==0 && $0.directions==0})
-            if !allow{resetControllerRuntime()}
+            let mappings = controllerProfiles
+            let fire = Int(fireUsage)
+            let inputs = smartRouting.frame(samples) { s in
+                mappings.models[s.model] ?? .defaults(for: s, hidFire: fire)
+            }
+            let neutral = smartRouting.session == nil
+                ? samples.allSatisfy { $0.buttons == 0 && $0.directions == 0 }
+                : inputs.allSatisfy { ($0?.sample.buttons ?? 0) == 0 && ($0?.sample.directions ?? 0) == 0 }
+            let allow = studioReturnGate.allowsGameplay(allNeutral: neutral)
+            if !allow { resetControllerRuntime() }
+            else if classicMode {
+                // Capture only the selected host inputs. The guest and port-swap path are unchanged.
+                classic_hid_trace_frame(hidToken(inputs[0]?.sample),hidToken(inputs[1]?.sample))
+            }
             for i in 0..<2 {
-                let sample=allow && samples.indices.contains(i) ? samples[i]:nil
-                let profile=sample.map{controllerProfiles.models[$0.model] ?? .defaults(for:$0,hidFire:Int(fireUsage))}
-                let flags=inputRuntime[i].output(sample,profile:profile,frame:status.frame,frameRate:activeVideo.nominalHz)
+                let input = allow ? inputs[i] : nil
+                let sample = allow ? calibrated(i,input?.sample) : nil
+                let flags = inputRuntime[i].output(sample, profile: input?.profile,
+                    frame: status.frame, frameRate: activeVideo.nominalHz)
                 if i==0{primary=flags}else{secondary=flags}
             }
         } else {resetControllerRuntime()}
@@ -1518,6 +1742,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             attractCapture.offer(rgba,now:ProcessInfo.processInfo.systemUptime,sequence:packet.status.frame,valid:packet.status.valid_image != 0)
         }
         observeD10()
+        if qualifyDisplay { sampleDisplayWindow() }
         updateFPS()
         #if PAULA_HD_RC2
         if !smoke {
@@ -1602,6 +1827,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 guard let self=self else{return}
                 precondition(self.status.frame==frozen && self.paused && !self.busy && !self.pauseOverlay.isHidden)
                 self.togglePause()
+                if self.qualifyDisplay {
+                    self.qualification.begin(field: self.status.frame, pacing: self.presenter.d7Pacing)
+                    self.sampleDisplayWindow()
+                }
                 precondition(!self.paused && self.pauseOverlay.isHidden && self.game.pressed.isEmpty)
                 print("PASS: actual game pause overlay, frozen field, audio queue flush and resume")
                 fflush(stdout)
@@ -1625,6 +1854,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             // Preserve the display result while independently retiring audio.
             // A slow host must never turn a failed cadence test into a pass.
             var displayPassed = !displaySmoke
+            if displaySmoke && qualifyDisplay {
+                sampleDisplayWindow()
+                print(qualification.report(pacing: presenter.d7Pacing, field: status.frame))
+                fflush(stdout)
+            }
             if displaySmoke && recentFPS.count>=3 {
                 let rates=(recentFPS.map{$0.0}.reduce(0,+)/Double(recentFPS.count),recentFPS.map{$0.1}.reduce(0,+)/Double(recentFPS.count))
                 let target=Double(game.preferredFramesPerSecond)
@@ -1633,6 +1867,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 print("D12_RUNTIME \(presenter.d12OutputSummary) | visible \(window.occlusionState.contains(.visible)) | drawable \(Int(game.drawableSize.width))x\(Int(game.drawableSize.height)) | headroom \(presenter.d7Headroom)")
                 print("REALTIME_DISPLAY timing=\(activeVideo.rawValue) target=\(target) render=\(rates.0) fields=\(rates.1) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden) motionPairs=\(presenter.compensatedPairs)")
                 let rateOK=abs(rates.1-1/activeVideo.interval)<3 && rates.0>5 && rates.0<=target+5
+                if qualifyDisplay {
+                    print("D13_GATES engine=\(activeEngine.rawValue) nominal=\(1/activeVideo.interval) rateOK=\(rateOK) audioOK=\(ok) recent=\(recentFPS.count)")
+                    fflush(stdout)
+                }
                 displayPassed = rateOK && fpsSamples>0 && !fpsLabel.isHidden
                 if activeVideo == .enhanced && configuration.motionEnabled(for:activeVideo){
                     let motionOK=DisplayD10SmokeGate.motionQualified(compensatedPairs:presenter.compensatedPairs,tier:presenter.d10Tier,downgrades:d10Governor.down,reducedDraws:presenter.d10ReducedDraws,policyViolations:presenter.d10PolicyViolations)
@@ -1731,8 +1969,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         return true
     }
     func draw(in view:MTKView) {
-        let start=d10Governor.enabled ? ProcessInfo.processInfo.systemUptime:0
-        defer{if d10Governor.enabled,!paused{d10DrawTiming.record(ProcessInfo.processInfo.systemUptime-start)}}
+        let start=measureHostTiming ? ProcessInfo.processInfo.systemUptime:0
+        defer {
+            if measureHostTiming,!paused { d10DrawTiming.record(ProcessInfo.processInfo.systemUptime-start) }
+            if qualifyDisplay { sampleDisplayWindow() }
+        }
         guard configureD7Output(view) else{return}
         guard presenter.canSubmit else{presenter.noteBackpressure();return}
         guard let pass=view.currentRenderPassDescriptor,let drawable=view.currentDrawable else{return}
@@ -1751,7 +1992,20 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
     }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
-    func windowDidChangeScreen(_ notification:Notification){d8ForcedSDR=false;if game != nil{updatePresentationRate()}}
+    private func sampleDisplayWindow() {
+        guard qualification.started else { return }
+        let visible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+        qualification.observe(visible: visible, focused: window.isKeyWindow && NSApp.isActive,
+                              width: Int(game.drawableSize.width), height: Int(game.drawableSize.height),
+                              pacing: presenter.d7Pacing)
+    }
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        if qualifyDisplay { sampleDisplayWindow() }
+    }
+    func windowDidChangeScreen(_ notification:Notification){
+        if qualifyDisplay { qualification.screenChanged() }
+        d8ForcedSDR=false;if game != nil{updatePresentationRate()}
+    }
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}
     func windowWillClose(_ notification:Notification) {closing=true;manualViewer?.close();closeQuickSettings(allowResume:false);interfaceHost.close();mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();if raw4Active || studioOwnsRaw4{worker.sync{lotus_preview_audio_raw4_stop()};raw4Active=false;studioOwnsRaw4=false};classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
@@ -1760,8 +2014,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     static func main() {
         let args=CommandLine.arguments
         do {
+            let evidence = args.contains("--display-evidence")
+            if evidence && !DisplayQualification.accepts(Array(args.dropFirst())) {
+                print("D13_USAGE use the fixed windowed evidence matrix in check-d12-realtime.py")
+                exit(2)
+            }
             #if LOTUS_ARK_AUDIO_QUALIFICATION
-            // Only local self-tests and accelerated, muted race qualification.
+            // Restrict the standalone binary to explicit local qualification modes.
             // This binary must never become a second installed application.
             let selfTests:Set<String>=["--update-test","--configuration-test","--backup-test","--quick-settings-test","--input-test","--metal-test","--audio-test","--hid-test"]
             let testOnly=args.count==2 && selfTests.contains(args[1])
@@ -1781,7 +2040,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 args.dropFirst().filter({$0.hasPrefix("--")}).allSatisfy{allowed.contains($0)} &&
                 args.filter({$0.hasPrefix("--buffer=")}).count<=1
             let packagedTester=Bundle.main.bundleIdentifier=="com.retroshoppt.ultimatelotus2.progressive"
-            guard packagedTester || testOnly || raceOnly || audioOnly else{print("ARK qualification requires an explicit private test or Studio session");exit(2)}
+            guard packagedTester || testOnly || raceOnly || audioOnly || evidence else{print("ARK qualification requires an explicit private test or Studio session");exit(2)}
             #endif
             if args.contains("--update-test"){
                 AmigaUpdateCheck.selfTest();PrivateGameData.selfTest()
@@ -1905,7 +2164,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             // A private packaged game opens directly, with an explicit windowed override.
             let directStart=explicitPath==nil && bundledPath != nil && !automated
             let fullscreen=fullscreenSmoke || (!args.contains("--windowed") && (args.contains("--fullscreen") || (directStart && !PreviewBuild.updatesAllowed)))
-            let app=NSApplication.shared;app.setActivationPolicy(.regular)
+            let app=NSApplication.shared;app.setActivationPolicy(evidence ? .accessory : .regular)
             let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke,configuration:config,activeEngine:engine,defaults:defaults,startFullscreen:fullscreen,fullscreenSmoke:fullscreenSmoke,displaySmoke:displaySmoke)
             delegate.restoreOnOpen=recovery
             app.delegate=delegate

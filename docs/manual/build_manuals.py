@@ -34,7 +34,7 @@ def build(source, destination, private=None):
         headings = re.findall(r"^## (\d+)\. ", raw, re.M)
         if headings != [str(i) for i in range(1,14)]:
             raise ValueError("Incomplete or out-of-order chapters: "+code)
-        if not all(token in raw for token in ("0.33", "IE17.1", "RC7", "A/V", "Max Performance", "Timing T3", "LOTUS_D8_MASK", "F5/F9", ".lotusbackup", "Sparkle", "GameController")):
+        if not all(token in raw for token in ("0.34", "IE17.1", "RC7", "A/V", "Max Performance", "Timing T3", "LOTUS_D8_MASK", "F5/F9", ".lotusbackup", "Sparkle", "GameController")):
             raise ValueError("Required manual topics absent: "+code)
         page = render(raw, code, index, footer).encode()
         filename = "Manual-"+code+".html"
@@ -44,7 +44,7 @@ def build(source, destination, private=None):
     for path in destination.glob("Manual-*.html"):
         if path.name not in {x[0] for x in pending}:path.unlink()
     for filename,page in pending:(destination/filename).write_bytes(page)
-    (destination/"manifest.json").write_text(json.dumps(dict(schema=1,edition="0.33",englishSHA256=digest,languages=catalogue),ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    (destination/"manifest.json").write_text(json.dumps(dict(schema=1,edition="0.34",englishSHA256=digest,languages=catalogue),ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print("Manual catalogue: "+", ".join(x["code"] for x in catalogue)+"; 13 chapters per language")
 
 if __name__=="__main__":

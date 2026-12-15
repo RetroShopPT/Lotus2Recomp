@@ -118,6 +118,20 @@ Next: trace recent PCs and reads/writes around 0x20df18, identify actual conditi
 - Built and installed separate ARM64 /Applications/Ultimate Lotus 2 — Interactive Preview 0.5 Hybrid.app, unique bundle ID com.retroshoppt.ultimatelotus2.interactivepreview05hybrid, min macOS 27.3, ad hoc codesign verified and binary compared. Previous 0.4 and original preserved. Host synthetic input, 307,200-pixel Metal, CRT, AVAudioEngine offline and classic HID tests PASS. Race GUI smoke: frame 3128, valid 2008, presented 392, errors 0, inputs 31, native 31,252,097 / fetched 48,369,906, PCM 2,998,058, nonzero 2,283,572, drops 0. Muted audio GUI smoke: frame 1120, presented 1120, errors 0, PCM 1,073,473 scheduled, 1,069,639 completed, peak 3834, zero core drops/rejections, flush 1917, pause true, native 11,600,259/fetched 17,196,698. No physical listening/controller test or completed manual race. Logs private/native-{profile,shadow,hybrid}-ea.log and private/preview05-{build,race-gui,audio-gui}.log. No new game data published.
 - Next: expand memory operand forms, immediate/absolute long and ALU memory, safe block recovery/translation, varied longer races and measured performance. Preserve all prior versions. Native dispatch ratio is not project completion.
 
+## 15 December 2026 — Fusion Display D13
+
+The development branch `experimental/fusion-display-d13` starts from
+Progressive 0.29 `22fa8b550ba9adf2bb2fdc32607d36df792a36f8`.
+The [D13 report](DISPLAY-ENGINE-D13.md) contains the reproduction
+commands, source pins, observed failures and follow-up. The private
+reference stays outside the source tree. No change to release channels.
+Next, compare both mode orders without concurrent builds. Preserve
+failures, require visible windows and check physical output separately.
+
+## 15 December 2026 — Controller Engine Dev 11
+
+The experimental branch `experimental/controller-smart-assign-dev11` starts at D13 `e0df4cfbb5c49aba9cd451adc1c0e6d5b90e2d5e`. The [implementation and test report](CONTROLLER-DEV11.md) records the exact kit pin, build dependencies and limitations. Smart Assign is opt-in. The host checks connection tokens, confirms players explicitly and keeps lost slots neutral. Compatibility and Hybrid passed 50 checks each. The 50/60 Hz paired mapping tests and six offline manuals passed. Recheck physical pads and GPA mode changes next. No guest changes, release or persistent assignment.
+
 ## 2026-12-15 · Progressive 0.30 development, Timing T2 baseline
 
 Starting from 22fa8b5, connected the opt-in MC68000 profile from AmigaRecompKit
@@ -145,6 +159,12 @@ Sparkle upgrade. The app uses the previously stored local reference.
 No disk image or game-derived AOT output was added to the release.
 Further work requires real board timing, live board-specific DMA grants
 and controlled one- and two-player sessions.
+
+## 15 December 2026 — Controller Engine Dev 12
+
+[Input Monitor](CONTROLLER-DEV12.md) joins the Controller Dev 11 and D13 work with Progressive 0.30 Timing T3 at merge `84aa4335ddf74f06628d7f954bdfb55d6ec9842b`. The component source matches kit `1a49eedf36cfa22a07c9e56a3eebbb44b9818aae`. The live plot follows the current two slots. Only selected Classic HID sources populate the host timing window during gameplay.
+
+Compatibility and Hybrid passed 53 checks each. The native probe reported no controllers, so physical checks and latency measurements are pending. The manual explains how to distinguish unavailable readings from a zero delay. No installed version or update channel changed. Next, exercise both physical slots, reconnect and focus behavior, GPA swaps and external timing measurements.
 
 ## 2026-12-15 · Progressive 0.31 · Interface Studio audio
 
@@ -258,3 +278,32 @@ serializable machine state and physical timing validation remain open.
 
 These checks use scripted input on a Mac. They do not measure original
 hardware timing, physical two-player controls or subjective sound quality.
+
+## 15 December 2026 · Controller Dev 13 on Progressive 0.31
+
+The experimental branch `experimental/controller-calibration-dev13` integrates
+[Dev 12 and Progressive 0.31](https://github.com/RetroShopPT/Lotus2Recomp/commit/7fc22540aef0d65920d52f6f3b6e16fa56a16160).
+The [Dev 13 report](CONTROLLER-DEV13.md) pins the generic kit, lists the
+verification commands and documents the session-only stick correction.
+Compatibility and Hybrid passed with 57 PASS lines each. Device-free routing
+passed at 50 and 60 Hz. Six offline manuals passed their catalogue checks.
+The private translations and local profiles remain outside Git. Only simulation
+was exercised. Next verify two physical sticks, reconnection, adapter identity,
+focus and port swapping before considering a release. No stable branch,
+installed app or update channel was changed by this experiment.
+
+## 2026-12-15 · Progressive 0.34 · Controller Dev13 integration
+
+Merge the 0.33 restart host and the independently qualified Dev13 source,
+resolving seven conflicted files. Preserve IE17.1 and Paula RC7, the existing
+Timing T3 and Musashi pins, signed-feed identity and audio retirement gates.
+18 controller files and 23 shared interface files match their kit revisions.
+Smart Assign, Input Monitor and session-only stick calibration now coexist
+with the 0.33 recovery flow. The English manual and five private translations
+have 13 chapters each. The actual WebKit reader passed all six languages.
+Native/portable checks and eight packaged accelerated races passed with the
+previous PCM hashes, zero dropped PCM and zero rendering errors. See
+[0.34 qualification](../qualification/progressive-034/README.md). Local package
+`build/Release034/Ultimate Lotus 2.app` is ad hoc signed, disk-free and not
+rolled out. Do not treat physical controllers, stable 120 Hz, cross-release
+replay recovery or the newer chipset/display branches as qualified here.

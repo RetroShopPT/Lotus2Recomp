@@ -1,4 +1,7 @@
 #include "classic_hid.h"
+#include <time.h>
+#include "../controller-engine/ControllerEngineInputTrace.h"
+#include "../controller-engine/HIDAxisValue.inc"
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/hid/IOHIDManager.h>
 #include <IOKit/hid/IOHIDKeys.h>
@@ -14,6 +17,9 @@ typedef struct {
  uint32_t vendor,product;
  unsigned fire;
  char name[192];
+ CEInputTrace trace;
+ double axis_values[2];
+ uint32_t axis_mask;
 } ClassicDevice;
 static ClassicDevice devices[MAX_DEVICES];
 static unsigned count;
@@ -63,25 +69,92 @@ static void detached(void *ctx,IOReturn result,void *sender,IOHIDDeviceRef ref){
  if((unsigned)n+1<count)memmove(devices+n,devices+n+1,(count-(unsigned)n-1)*sizeof devices[0]);
  memset(&devices[--count],0,sizeof devices[0]);
 }
+// Buttons and the discrete D-pad have no logical range to decode. Keep
+// those events out of the more expensive axis and hat paths.
+static void digital_event(ClassicDevice *d,uint32_t page,uint32_t use,int64_t v){
+ if(page==9 && use>=1 && use<=64){
+  const uint64_t bit=UINT64_C(1)<<(use-1);
+  if(v)d->buttons|=bit;else d->buttons&=~bit;
+ }else if(page==1 && use>=0x90 && use<=0x93){
+  static const uint32_t directions[]={UP,DOWN,RIGHT,LEFT};
+  const uint32_t bit=directions[use-0x90];
+  if(v)d->dpad|=bit;else d->dpad&=~bit;
+ }
+}
+static uint32_t raw_directions(const ClassicDevice *d){
+ return d->x|d->y|d->hat|d->dpad;
+}
+
+static void analog_event(ClassicDevice *d,uint32_t use,int64_t v,int64_t lo,int64_t hi){
+ if(use==0x39){d->hat=classic_hid_hat(v,lo,hi);return;}
+ const unsigned axis=use==0x31;
+ double normalized_value;
+ if(engine_axis_value(v,lo,hi,&normalized_value)){
+  /* Positive Y is up in the diagnostic plot. Gameplay keeps its existing mapping. */
+  d->axis_values[axis]=axis ? -normalized_value : normalized_value;
+  d->axis_mask|=1u<<axis;
+ }else{
+  d->axis_mask&=~(1u<<axis);
+  d->axis_values[axis]=0;
+ }
+ if(axis)d->y=classic_hid_axis(v,lo,hi,1);
+ else d->x=classic_hid_axis(v,lo,hi,0);
+}
+
+static void trace_frame(ClassicDevice *d,uint64_t first,uint64_t second,uint64_t now){
+ if(d->connection && (d->connection==first || d->connection==second))
+  ce_trace_sample(&d->trace,d->buttons,raw_directions(d),now);
+ else ce_trace_interrupt(&d->trace);
+}
+void classic_hid_trace_frame(uint64_t first,uint64_t second){
+ if(!count)return;
+ const uint64_t now=(first||second)?clock_gettime_nsec_np(CLOCK_UPTIME_RAW):0;
+ for(unsigned i=0;i<count;i++)trace_frame(&devices[i],first,second,now);
+}
+void classic_hid_trace_reset(void){
+ for(unsigned i=0;i<count;i++)ce_trace_clear(&devices[i].trace);
+}
+static void trace_snapshot(const ClassicDevice *d,ClassicHIDSnapshot *out){
+ CEInputStats stats=ce_trace_read(&d->trace);
+ *out=(ClassicHIDSnapshot){
+  .x=d->axis_values[0],.y=d->axis_values[1],.axes=d->axis_mask,
+  .count=stats.count,.median_ms=stats.median_ms,.p95_ms=stats.p95_ms,.maximum_ms=stats.maximum_ms,
+  .superseded=stats.superseded,.discarded=stats.discarded
+ };
+}
+static int read_stick(const ClassicDevice *d,uint64_t token,double *x,double *y,uint32_t *discrete){
+ if(!token || d->connection!=token || d->axis_mask!=3 || !x || !y || !discrete) return 0;
+ *x=d->axis_values[0]; *y=d->axis_values[1]; *discrete=d->hat|d->dpad;
+ return 1;
+}
+int classic_hid_stick(unsigned index,uint64_t token,double *x,double *y,uint32_t *discrete){
+ return index<count && read_stick(&devices[index],token,x,y,discrete);
+}
+int classic_hid_trace_read(uint64_t token,ClassicHIDSnapshot *out){
+ if(!out)return 0;
+ *out=(ClassicHIDSnapshot){0};
+ if(!token)return 0;
+ for(unsigned i=0;i<count;i++)if(devices[i].connection==token){
+  trace_snapshot(&devices[i],out);
+  return 1;
+ }
+ return 0;
+}
 static void changed(void *ctx,IOReturn result,void *sender,IOHIDValueRef value){
- (void)ctx;(void)sender;if(result!=kIOReturnSuccess)return;
+ (void)ctx;(void)sender;
+ if(result!=kIOReturnSuccess)return;
  IOHIDElementRef e=IOHIDValueGetElement(value);
+ uint32_t page=IOHIDElementGetUsagePage(e),use=IOHIDElementGetUsage(e);
+ int analog=page==1 && (use==0x30 || use==0x31 || use==0x39);
+ if(!analog && !(page==9 && use>=1 && use<=64) && !(page==1 && use>=0x90 && use<=0x93))return;
  int n=index_of(IOHIDElementGetDevice(e));if(n<0)return;
  ClassicDevice *d=&devices[n];
- uint32_t page=IOHIDElementGetUsagePage(e),use=IOHIDElementGetUsage(e);
  int64_t v=IOHIDValueGetIntegerValue(value);
- int64_t lo=IOHIDElementGetLogicalMin(e),hi=IOHIDElementGetLogicalMax(e);
- if(page==1){
-  if(use==0x30)d->x=classic_hid_axis(v,lo,hi,0);
-  else if(use==0x31)d->y=classic_hid_axis(v,lo,hi,1);
-  else if(use==0x39)d->hat=classic_hid_hat(v,lo,hi);
-  else if(use>=0x90&&use<=0x93){
-   static const uint32_t dir[]={UP,DOWN,RIGHT,LEFT};
-   if(v)d->dpad|=dir[use-0x90];else d->dpad&=~dir[use-0x90];
-  }
- }else if(page==9&&use>=1&&use<=64){
-  uint64_t bit=UINT64_C(1)<<(use-1);if(v)d->buttons|=bit;else d->buttons&=~bit;
- }
+ if(analog)analog_event(d,use,v,IOHIDElementGetLogicalMin(e),IOHIDElementGetLogicalMax(e));
+ else digital_event(d,page,use,v);
+ /* Timestamp only digital changes. Repeated analog/HID chatter is ignored. */
+ if(d->trace.armed && (d->trace.current_buttons!=d->buttons || d->trace.current_dpad!=raw_directions(d)))
+  ce_trace_change(&d->trace,d->buttons,raw_directions(d),clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
 }
 int classic_hid_open(void){
  if(manager)return 1;
@@ -182,7 +255,54 @@ uint32_t classic_hid_read(unsigned index){
  bool fire=d->fire?((d->buttons>>(d->fire-1))&1u)!=0:d->buttons!=0;
  return normalized(d->x|d->y|d->hat|d->dpad)|(fire?FIRE:0);
 }
+static void trace_test(void){
+ ClassicDevice d={0};d.connection=21;
+ ClassicHIDSnapshot s={0};
+ assert(!classic_hid_trace_read(0,&s) && !classic_hid_trace_read(21,NULL));
+ trace_frame(&d,21,0,10);
+ digital_event(&d,9,64,1);
+ ce_trace_change(&d.trace,d.buttons,raw_directions(&d),20);
+ trace_frame(&d,0,21,2000020);
+ trace_snapshot(&d,&s);
+ assert(s.count==1 && s.median_ms==2.0 && !s.axes);
+ analog_event(&d,0x30,255,0,255);
+ analog_event(&d,0x31,-100,-100,100);
+ trace_snapshot(&d,&s);
+ assert(s.axes==3 && s.x==1 && s.y==1 && raw_directions(&d)==(RIGHT|UP));
+ double x=0,y=0;
+ uint32_t discrete=0;
+ d.hat=LEFT;d.dpad=DOWN;
+ assert(!read_stick(&d,20,&x,&y,&discrete) && !read_stick(&d,21,NULL,&y,&discrete));
+ assert(read_stick(&d,21,&x,&y,&discrete) && x==1 && y==1 && discrete==(LEFT|DOWN));
+ d.hat=d.dpad=0;
+ assert(!classic_hid_stick(count,21,&x,&y,&discrete));
+ analog_event(&d,0x30,5,0,0);
+ analog_event(&d,0x31,101,-100,100);
+ trace_snapshot(&d,&s);
+ assert(s.axes==0);
+ assert(!read_stick(&d,21,&x,&y,&discrete));
+ puts("PASS: Dev13 HID stick token, axes and independent D-pad/hat input");
+ ce_trace_change(&d.trace,0,0,2000021);
+ trace_frame(&d,0,0,0);
+ trace_snapshot(&d,&s);
+ assert(s.count==1 && s.discarded==1 && !d.trace.armed);
+ ce_trace_clear(&d.trace);
+ trace_snapshot(&d,&s);
+ assert(!s.count && !s.superseded && !s.discarded);
+ puts("PASS: Dev12 Classic HID token routing, raw axes, invalid ranges, paused timing and reset");
+}
 int classic_hid_self_test(void){
+ trace_test();
+ ClassicDevice fake={0};
+ digital_event(&fake,9,1,1);digital_event(&fake,9,64,1);digital_event(&fake,9,64,1);
+ digital_event(&fake,9,0,1);digital_event(&fake,9,65,1);
+ assert(fake.buttons==((UINT64_C(1)<<63)|1));
+ digital_event(&fake,9,64,0);assert(fake.buttons==1);
+ digital_event(&fake,1,0x90,1);digital_event(&fake,1,0x93,1);
+ digital_event(&fake,1,0x91,1);assert(normalized(fake.dpad)==LEFT);
+ digital_event(&fake,1,0x91,0);assert(fake.dpad==(UP|LEFT));
+ digital_event(&fake,1,0x93,0);digital_event(&fake,1,0x92,1);
+ assert(fake.dpad==(UP|RIGHT) && fake.buttons==1);
  assert(classic_hid_axis(0,0,255,0)==LEFT);
  assert(classic_hid_axis(255,0,255,0)==RIGHT);
  assert(classic_hid_axis(127,0,255,0)==0);

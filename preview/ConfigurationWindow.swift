@@ -35,6 +35,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private(set) var audioPageActive = false
     private let readVisual:(()->AmigaGameConfiguration?)?
     private let applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?
+    private var stickSheet: NSWindow?
+    private let stickHost: (() -> AmigaStickPanel.Host?)?
+    private var monitorSheet: NSWindow?
+    private let monitorHost: (() -> AmigaInputMonitorPanel.Host?)?
+    private var assignSheet: NSWindow?
+    private let assignmentHost: (() -> AmigaSmartAssignPanel.Host?)?
     private var feedbackSheet:NSWindow?
     private var visualSheet:NSWindow?
     private var menuSheet:NSWindow?
@@ -93,11 +99,14 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     init(title:String,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,hybridAvailable:Bool,
          displayNames:[String],activeVideo:AmigaVideoStandard = .pal,changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,buildVersion:String="Research preview",
          checkUpdates:(()->Void)?=nil,showAbout:(()->Void)?=nil,themeDefaults:UserDefaults = .standard,
-         dashboardSnapshot:[String:[InterfaceReading]]=[:],featureSnapshot:[InterfaceFeatureRow]=[],featureTicket:((LotusStudioAction)->InterfaceActionTicket?)?=nil,featureAction:((LotusStudioAction,InterfaceActionTicket)->Void)?=nil,readVisual:(()->AmigaGameConfiguration?)?=nil,applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?=nil,studioSampler:(()->[AmigaControllerSample])?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,makeAudioControls:(@MainActor ()->NSView?)?=nil,setupHost:@escaping ()->InterfaceSetupHost={.fallback},closed:@escaping()->Void) {
+         dashboardSnapshot:[String:[InterfaceReading]]=[:],featureSnapshot:[InterfaceFeatureRow]=[],featureTicket:((LotusStudioAction)->InterfaceActionTicket?)?=nil,featureAction:((LotusStudioAction,InterfaceActionTicket)->Void)?=nil,readVisual:(()->AmigaGameConfiguration?)?=nil,applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?=nil,studioSampler:(()->[AmigaControllerSample])?=nil,assignmentHost:(() -> AmigaSmartAssignPanel.Host?)?=nil,monitorHost:(() -> AmigaInputMonitorPanel.Host?)?=nil,stickHost:(() -> AmigaStickPanel.Host?)?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,makeAudioControls:(@MainActor ()->NSView?)?=nil,setupHost:@escaping ()->InterfaceSetupHost={.fallback},closed:@escaping()->Void) {
         config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
         self.activeVideo=activeVideo;self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.configureControllers=configureControllers;self.closed=closed
         self.buildVersion=buildVersion;self.checkUpdates=checkUpdates;self.showAbout=showAbout
         self.captureFrames=captureFrames;self.recordCapture=recordCapture;self.eraseCapture=eraseCapture
+        self.monitorHost=monitorHost
+        self.stickHost=stickHost
+        self.assignmentHost=assignmentHost
         self.studioSampler=studioSampler;self.dashboardSnapshot=dashboardSnapshot;self.featureSnapshot=featureSnapshot;self.featureTicket=featureTicket;self.featureAction=featureAction
         self.setupHost=setupHost
         self.makeAudioControls=makeAudioControls
@@ -772,6 +781,21 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Controller backend",pop(["GameController","Classic USB HID"],config.classicHID ? 1:0,#selector(backendChanged(_:))))
             row("Swap controller ports",toggle(config.swapPorts,#selector(swapChanged(_:))))
             row("Default HID Fire",pop(["Any","1","2","3","4"],config.fireButton,#selector(fireChanged(_:))))
+            if assignmentHost != nil {
+                let pt = LotusInterfacePreferences.language(themeDefaults) == .portuguese
+                row(pt ? "Jogadores" : "Players", NSButton(title: pt ? "Atribuir comandos…" : "Smart Assign…",
+                    target: self, action: #selector(openSmartAssign)))
+            }
+            if monitorHost != nil {
+                let pt = LotusInterfacePreferences.language(themeDefaults) == .portuguese
+                row(pt ? "Diagnóstico" : "Diagnostics", NSButton(title: pt ? "Monitor de comandos…" : "Input Monitor…",
+                    target: self, action: #selector(openInputMonitor)))
+            }
+            if stickHost != nil {
+                let pt = LotusInterfacePreferences.language(themeDefaults) == .portuguese
+                row(pt ? "Analógicos" : "Analog sticks", NSButton(title: pt ? "Calibrar analógico…" : "Calibrate Stick…",
+                    target: self, action: #selector(openStick)))
+            }
             if configureControllers != nil {row("Controller mapping",NSButton(title:"Define Joystick Buttons…",target:self,action:#selector(openMapping)))}
             let feedbackLabels=LotusInterfacePreferences.language(themeDefaults) == .portuguese ? AmigaFeedbackSettingsPanel.Labels.portuguese:.english
             row(feedbackLabels.title,NSButton(title:feedbackLabels.review+"…",target:self,action:#selector(openFeedbackSettings)))
@@ -924,6 +948,99 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func swapChanged(_ s:NSButton){config.swapPorts=s.state == .on;update()}
     @objc private func fireChanged(_ s:NSPopUpButton){config.fireButton=s.indexOfSelectedItem;update()}
     @objc private func toggleFullscreen(){fullscreen()}
+    @objc private func openSmartAssign() {
+        guard !closingStudio, let parent = window, parent.attachedSheet == nil,
+              assignSheet == nil, let host = assignmentHost?() else { return }
+        let pt = LotusInterfacePreferences.language(themeDefaults) == .portuguese
+        let sheet = NSWindow(contentRect: NSMakeRect(0,0,660,456), styleMask: [.titled],
+                             backing: .buffered, defer: false)
+        sheet.title = pt ? "Atribuir comandos" : "Smart Assign"
+        sheet.isReleasedWhenClosed = false
+        let controller = AmigaSmartAssignPanel(host: host, portuguese: pt) {
+            [weak self, weak parent, weak sheet] accepted in
+            guard let self = self, !self.closingStudio, let parent = parent, let sheet = sheet,
+                  self.assignSheet === sheet, parent.attachedSheet === sheet else { return }
+            parent.endSheet(sheet, returnCode: accepted ? .OK : .cancel)
+        }
+        assignSheet = sheet
+        studioInput.reset()
+        sheet.contentViewController = controller
+        parent.beginSheet(sheet) { [weak self, weak sheet, weak controller] _ in
+            controller?.invalidate()
+            sheet?.orderOut(nil)
+            guard let self = self, self.assignSheet === sheet else { return }
+            self.assignSheet = nil
+            self.studioInput.reset()
+        }
+    }
+    private func closeSmartAssign() {
+        guard let sheet = assignSheet else { return }
+        (sheet.contentViewController as? AmigaSmartAssignPanel)?.invalidate()
+        if window?.attachedSheet === sheet { window?.endSheet(sheet, returnCode: .cancel) }
+        assignSheet = nil
+    }
+    @objc private func openInputMonitor() {
+        guard !closingStudio, let parent = window, parent.attachedSheet == nil,
+              monitorSheet == nil, let host = monitorHost?() else { return }
+        let pt = LotusInterfacePreferences.language(themeDefaults) == .portuguese
+        let sheet = NSWindow(contentRect: NSMakeRect(0,0,690,524), styleMask: [.titled],
+                             backing: .buffered, defer: false)
+        sheet.title = pt ? "Monitor de comandos" : "Input Monitor"
+        sheet.isReleasedWhenClosed = false
+        let controller = AmigaInputMonitorPanel(host: host, portuguese: pt) {
+            [weak self, weak parent, weak sheet] in
+            guard let self = self, !self.closingStudio, let parent = parent, let sheet = sheet,
+                  self.monitorSheet === sheet, parent.attachedSheet === sheet else { return }
+            parent.endSheet(sheet, returnCode: .OK)
+        }
+        monitorSheet = sheet
+        studioInput.reset()
+        sheet.contentViewController = controller
+        parent.beginSheet(sheet) { [weak self, weak sheet, weak controller] _ in
+            controller?.invalidate()
+            sheet?.orderOut(nil)
+            guard let self = self, self.monitorSheet === sheet else { return }
+            self.monitorSheet = nil
+            self.studioInput.reset()
+        }
+    }
+    private func closeInputMonitor() {
+        guard let sheet = monitorSheet else { return }
+        (sheet.contentViewController as? AmigaInputMonitorPanel)?.invalidate()
+        if window?.attachedSheet === sheet { window?.endSheet(sheet, returnCode: .cancel) }
+        monitorSheet = nil
+    }
+    @objc private func openStick() {
+        guard !closingStudio, let parent = window, parent.attachedSheet == nil,
+              stickSheet == nil, let host = stickHost?() else { return }
+        let pt = LotusInterfacePreferences.language(themeDefaults) == .portuguese
+        let sheet = NSWindow(contentRect: NSMakeRect(0,0,704,520), styleMask: [.titled],
+                             backing: .buffered, defer: false)
+        sheet.title = pt ? "Calibrar analógico" : "Calibrate Stick"
+        sheet.isReleasedWhenClosed = false
+        let controller = AmigaStickPanel(host: host, portuguese: pt) {
+            [weak self, weak parent, weak sheet] in
+            guard let self = self, !self.closingStudio, let parent = parent, let sheet = sheet,
+                  self.stickSheet === sheet, parent.attachedSheet === sheet else { return }
+            parent.endSheet(sheet, returnCode: .OK)
+        }
+        stickSheet = sheet
+        studioInput.reset()
+        sheet.contentViewController = controller
+        parent.beginSheet(sheet) { [weak self, weak sheet, weak controller] _ in
+            controller?.invalidate()
+            sheet?.orderOut(nil)
+            guard let self = self, self.stickSheet === sheet else { return }
+            self.stickSheet = nil
+            self.studioInput.reset()
+        }
+    }
+    private func closeStick() {
+        guard let sheet = stickSheet else { return }
+        (sheet.contentViewController as? AmigaStickPanel)?.invalidate()
+        if window?.attachedSheet === sheet { window?.endSheet(sheet, returnCode: .cancel) }
+        stickSheet = nil
+    }
     @objc private func openMapping(){configureControllers?()}
     /// Current Lotus guest interface exposes digital port flags only. The new
     /// panel is a capability preview, with no physical feedback or saved state.
@@ -1013,6 +1130,11 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             changed:{state=$0;updates+=1},fullscreen:{full+=1},buildVersion:"Test",themeDefaults:testDefaults,
             featureSnapshot:features,featureTicket:{testHost.actionTicket(for:$0)},
             featureAction:{action,ticket in precondition(testHost.canOpen(action,ticket:ticket));studioAction=action},
+            assignmentHost:{
+                AmigaSmartAssignPanel.Host(session:nil, sample:{ [] }, identity:{ _ in nil },
+                    suggest:{ _,_ in nil }, family:{ _ in "" }, apply:{ _ in preconditionFailure("Unrequested apply") })
+            },monitorHost:{ .init(read:{[]},reset:{preconditionFailure("Unrequested reset")}) },
+            stickHost:{ .init(read:{[]},profiles:{[nil,nil]},apply:{_,_ in false},remove:{_ in}) },
             makeAudioControls:{
                 #if PAULA_HD_RC2
                 return InterfacePaulaControls.host(model:PaulaStudioModel(),supported:Set(InterfacePaulaAction.allCases),language:.english,send:{_ in})
@@ -1157,6 +1279,50 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let feedback=panel.makeFeedbackPanel(generation:UUID(),revision:UUID(),reviewed:{_ in preconditionFailure("Unexpected review")},cancelled:{})
         _=feedback.view
         precondition(state==feedbackSnapshot && updates==feedbackUpdates)
+        let smartButton = controls(panel.contents).compactMap { $0 as? NSButton }.first { $0.action == #selector(openSmartAssign) }!
+        precondition(NSApp.sendAction(smartButton.action!, to: smartButton.target, from: smartButton))
+        guard let sheet = panel.assignSheet, sheet.contentViewController is AmigaSmartAssignPanel else {
+            preconditionFailure("Missing Smart Assign sheet")
+        }
+        panel.openSmartAssign()
+        precondition(panel.assignSheet === sheet)
+        panel.closeSmartAssign()
+        precondition(panel.assignSheet == nil && state == feedbackSnapshot && updates == feedbackUpdates)
+        let monitorButton = controls(panel.contents).compactMap { $0 as? NSButton }.first { $0.action == #selector(openInputMonitor) }!
+        precondition(monitorButton.isEnabled)
+        let probe = AmigaConfigurationWindow(title:"Input Monitor Test",configuration:state,activeEngine:state.engine,
+            hybridAvailable:true,displayNames:names,changed:{_ in preconditionFailure("Unexpected change")},
+            fullscreen:{},themeDefaults:testDefaults,monitorHost:{ .init(read:{[]}, reset:{}) },closed:{})
+        precondition(NSApp.sendAction(monitorButton.action!, to:probe, from:monitorButton))
+        guard let monitor = probe.monitorSheet, monitor.contentViewController is AmigaInputMonitorPanel else {
+            preconditionFailure("Missing monitor sheet")
+        }
+        probe.openInputMonitor()
+        precondition(probe.monitorSheet === monitor)
+        probe.closeInputMonitor()
+        precondition(probe.monitorSheet == nil && state == feedbackSnapshot && updates == feedbackUpdates)
+        probe.close()
+        print("PASS: Dev12 monitor launch, duplicate guard, close and configuration isolation")
+        AmigaInputMonitorPanel.selfTest()
+        let stickButton = controls(panel.contents).compactMap { $0 as? NSButton }.first { $0.action == #selector(openStick) }!
+        precondition(stickButton.isEnabled)
+        let calibration = AmigaConfigurationWindow(title:"Stick Test",configuration:state,activeEngine:state.engine,
+            hybridAvailable:true,displayNames:names,changed:{_ in preconditionFailure("Unexpected change")},
+            fullscreen:{},themeDefaults:testDefaults,
+            stickHost:{ .init(read:{[]},profiles:{[nil,nil]},apply:{_,_ in false},remove:{_ in}) },closed:{})
+        precondition(NSApp.sendAction(stickButton.action!,to:calibration,from:stickButton))
+        guard let sheet = calibration.stickSheet, sheet.contentViewController is AmigaStickPanel else {
+            preconditionFailure("Missing calibration sheet")
+        }
+        calibration.openStick()
+        precondition(calibration.stickSheet === sheet)
+        calibration.closeStick()
+        precondition(calibration.stickSheet == nil && state == feedbackSnapshot && updates == feedbackUpdates)
+        calibration.close()
+        print("PASS: Dev13 calibration launch, duplicate guard, close and configuration isolation")
+        AmigaStickPanel.selfTest()
+        AmigaSmartAssignPanel.selfTest()
+        print("PASS: Dev11 Controls sheet launch, duplicate open, teardown and configuration isolation")
         AmigaFeedbackSettingsPanel.selfTest()
         print("PASS: Lotus Controls page exposes Dev10 capability preview; no game settings or physical output changed")
         // D1 controls must not change unrelated game configuration.
@@ -1217,5 +1383,5 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     func windowDidResignKey(_ notification:Notification){studioInput.reset()}
     func windowDidBecomeKey(_ notification:Notification){studioInput.reset()}
-    func windowWillClose(_ notification:Notification){closingStudio=true;audioPageActive=false;featureButtons.removeAll();if let sheet=feedbackSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};feedbackSheet=nil;invalidateMenu?();invalidateMenu=nil;menuCommand=nil;if let sheet=menuSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};menuSheet=nil;invalidateVisualSheet?();invalidateVisualSheet=nil;if let sheet=visualSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};visualSheet=nil;inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
+    func windowWillClose(_ notification:Notification){closingStudio=true;audioPageActive=false;closeStick();closeInputMonitor();closeSmartAssign();featureButtons.removeAll();if let sheet=feedbackSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};feedbackSheet=nil;invalidateMenu?();invalidateMenu=nil;menuCommand=nil;if let sheet=menuSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};menuSheet=nil;invalidateVisualSheet?();invalidateVisualSheet=nil;if let sheet=visualSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};visualSheet=nil;inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
 }
