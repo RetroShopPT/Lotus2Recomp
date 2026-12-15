@@ -58,10 +58,10 @@ private enum PreviewBuild {
     static let updatesAllowed=true
     static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.36.1 Hybrid — Qualification"
+    static let version="0.37 Hybrid — Qualification"
     static let hybridAvailable=true
     #else
-    static let version="0.36.1 — Monica HD Engine"
+    static let version="0.37 DS01 — Monica HD Engine"
     static let hybridAvailable=false
     #endif
 }
@@ -1294,7 +1294,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     self.restoreOnOpen=nil
                     self.statusLabel.stringValue="Checkpoint verified · Esc to resume"
                 }
-                if self.startFullscreen {self.toggleFullScreen()}
+                if !self.smoke && !self.audioSmoke && ProcessInfo.processInfo.environment["LOTUS_OPEN_STUDIO"] == "1" {
+                    self.showConfiguration()
+                    self.configurationPanel?.openHostPage(1)
+                } else if self.startFullscreen {self.toggleFullScreen()}
                 self.timer=Timer.scheduledTimer(withTimeInterval:0.002,repeats:true){[weak self] _ in self?.tick()}
             }
         }

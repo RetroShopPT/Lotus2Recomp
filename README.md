@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+**[Ultimate Lotus 2 · Progressive 0.37](qualification/design-studio/README.md)** · Command-comma opens Design Studio in the single-title app. The adaptive workspace retains the Monica HD Engine preferences, the three earlier themes and the existing private Sparkle channel.
+
 **[Monica HD Engine · local 0.36.1](qualification/monica-hd/README.md)** · Open Display Studio D16 with Shift-Command-D. Look for the small CRT mark on Display and CRT Studio. The [English manual](docs/manual/Manual-EN.md) covers the editor.
 
 **[Progressive 0.36 engine checkpoint](qualification/progressive-036/README.md)** · C14 guarded CPU batching and NC13 OCS primitives in the existing host calendar. No rollout.

@@ -335,3 +335,7 @@ All 60 independent checkpoint comparisons, eight packaged races and six native m
 ## 15 December 2026 · Monica HD Engine · 0.36.1
 
 The [local integration record](../qualification/monica-hd/README.md) starts at 0.36 `88708f955c7c521250a84395b23581446a829816` and pins [the INT-11 editor and logo](https://github.com/RetroShopPT/AmigaRecompKit/commit/3f321b1759a76ed3f4b41645665968ec1ceb4888). The new View command reuses Display Studio's guarded Apply path. The preferences mark passed all three themes. Six private offline manuals and local installation were verified. Preserve the existing feed and verify signed delivery independently before release.
+
+## 15 December 2026 · Ultimate Lotus 2 · Design Studio 0.37
+
+The owner selected the single-title app for the Studio design shared by MiSTer SDCard Studio and Ultimate Controller Studio. Continue on experimental/lotus2-design-studio from Monica HD 868a285. Use [the DS01 build and validation record](../qualification/design-studio/README.md) for private Progressive build 37. Keep Trilogy separate. Preserve the selected update folder, key, local disk and existing settings. Future release builds must increment the build number.

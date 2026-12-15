@@ -5,18 +5,39 @@ import UniformTypeIdentifiers
 
 // Interface Studio — host-side chrome only. No Metal or guest timing changes.
 // AppKit adapter for the reusable, Foundation-only Interface Engine palette.
-private extension InterfaceTheme {
+private struct StudioChrome {
+    let theme: InterfaceTheme
+    let adaptive: Bool
+    var palette: InterfacePalette { theme.palette }
     static func color(_ rgb: UInt32) -> NSColor {
         NSColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255,
                 green: CGFloat((rgb >> 8) & 255) / 255,
                 blue: CGFloat(rgb & 255) / 255, alpha: 1)
     }
-    var background: NSColor { Self.color(palette.background) }
-    var sidebar: NSColor { Self.color(palette.sidebar) }
-    var accent: NSColor { Self.color(palette.accent) }
-    var selected: NSColor { Self.color(palette.selected) }
-    var ink: NSColor { Self.color(palette.ink) }
-    var muted: NSColor { Self.color(palette.muted) }
+    var background: NSColor { adaptive ? .controlBackgroundColor : Self.color(palette.background) }
+    var sidebar: NSColor { adaptive ? .windowBackgroundColor : Self.color(palette.sidebar) }
+    var accent: NSColor {
+        guard adaptive else { return Self.color(palette.accent) }
+        return NSColor(name:nil) { appearance in
+            appearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+                ? InterfaceDesignStudio.rgb(0xff76ad) : InterfaceDesignStudio.rgb(0xb00850)
+        }
+    }
+    var selected: NSColor { adaptive ? InterfaceDesignStudio.rose.withAlphaComponent(0.13) : Self.color(palette.selected) }
+    var ink: NSColor { adaptive ? .labelColor : Self.color(palette.ink) }
+    var muted: NSColor { adaptive ? .secondaryLabelColor : Self.color(palette.muted) }
+}
+
+private final class StudioBackground: NSView {
+    var fill: NSColor = .controlBackgroundColor { didSet { needsDisplay = true } }
+    override func draw(_ dirtyRect: NSRect) {
+        fill.setFill()
+        bounds.fill()
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
 }
 
 private final class LotusStudioDocumentView: NSView {
@@ -82,10 +103,14 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private var controllerNavigation=false, controlIndex:Int?=nil
     private weak var highlighted:NSControl?
     private let inputHint=NSTextField(wrappingLabelWithString:"")
-    private let rootView=NSView(), sidebarView=NSView(), accentRule=NSView()
+    private let rootView=StudioBackground(), sidebarView=StudioBackground()
     private let contents=NSStackView(), scroll=NSScrollView()
-    private let brand=NSTextField(labelWithString:"")
-    private let studioTitle=NSTextField(labelWithString:"")
+    private static let studioKey = "Lotus2.DesignStudio.v1"
+    private var adaptive: Bool { themeDefaults.object(forKey:Self.studioKey) as? Bool ?? true }
+    private var chrome: StudioChrome { StudioChrome(theme:studioTheme,adaptive:adaptive) }
+    private lazy var strip = InterfaceStudioBanner(title:interfaceProfile.gameTitle,
+        context:"Interface Studio  ·  "+InterfaceEngine.name+" "+InterfaceEngine.version,
+        symbol:"car.fill",build:"Design Studio  ·  DS01")
     private let pageTitle=NSTextField(labelWithString:"")
     private let pageDetail=NSTextField(wrappingLabelWithString:"")
     var requestRestart:(()->Void)? {didSet{updateReadouts()}}
@@ -157,7 +182,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         guard controllerNavigation else{inputHint.stringValue=studioSampler == nil ? "Mouse / keyboard navigation":"Enable controller navigation in Play (mouse/keyboard).";return}
         let controls=studioControls()
         guard let i=controlIndex,controls.indices.contains(i) else{controlIndex=nil;inputHint.stringValue="D-pad ↑↓ pages • A / button 1: controls • B / button 2: return";return}
-        let c=controls[i];c.wantsLayer=true;c.layer?.borderColor=studioTheme.accent.cgColor;c.layer?.borderWidth=2;c.layer?.cornerRadius=4;highlighted=c
+        let c=controls[i];c.wantsLayer=true;c.layer?.borderColor=chrome.accent.cgColor;c.layer?.borderWidth=2;c.layer?.cornerRadius=4;highlighted=c
         c.scrollToVisible(c.bounds)
         let label=c.accessibilityLabel() ?? (c as? NSButton)?.title ?? "Control"
         inputHint.stringValue="\(label) • ↑↓ focus • ←→ adjust • A select • B pages"
@@ -204,23 +229,26 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         controllerNavigation=b.state == .on;themeDefaults.set(controllerNavigation,forKey:"InterfaceEngine.ControllerNavigation.v1");controlIndex=nil;studioInput.reset();refreshStudioFocus()
     }
     private func makeStudio(){
-        rootView.wantsLayer=true;sidebarView.wantsLayer=true;accentRule.wantsLayer=true
+        rootView.wantsLayer=true;sidebarView.wantsLayer=true
         sidebarView.layer?.cornerRadius=10
-        brand.stringValue=interfaceProfile.gameTitle.uppercased()
-        studioTitle.stringValue=interfaceProfile.studioTitle.uppercased()+"  /  "+InterfaceEngine.name.uppercased()+" v"+InterfaceEngine.version
-        brand.font=NSFont.monospacedSystemFont(ofSize:23,weight:.heavy)
-        studioTitle.font=NSFont.monospacedSystemFont(ofSize:11,weight:.semibold)
-        pageTitle.font=NSFont.systemFont(ofSize:24,weight:.bold)
+        pageTitle.font=InterfaceDesignStudio.rounded(24)
         pageDetail.font=NSFont.systemFont(ofSize:12,weight:.medium)
         pageDetail.maximumNumberOfLines=2
         footerStatus.font=NSFont.monospacedSystemFont(ofSize:10,weight:.medium)
         footerStatus.lineBreakMode = .byTruncatingTail
         footerStatus.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         let nav=NSStackView();nav.orientation = .vertical;nav.alignment = .leading;nav.spacing=4
+        let symbols = ["play.fill","display","tv","waveform","gamecontroller.fill",
+                       "cpu","slider.horizontal.3","arrow.triangle.2.circlepath","books.vertical","square.grid.2x2.fill"]
         for (index,item) in interfaceProfile.pages.enumerated(){
-            let b=NSButton(title:String(format:"%02d",Int32(index+1))+"  "+item.title,target:self,action:#selector(navigate(_:)))
+            let b=NSButton(title:"  "+item.title,target:self,action:#selector(navigate(_:)))
             b.tag=item.id;b.setButtonType(.pushOnPushOff);b.isBordered=false;b.alignment = .left
-            b.font=NSFont.monospacedSystemFont(ofSize:12,weight:.semibold)
+            b.font=NSFont.systemFont(ofSize:13,weight:.semibold)
+            if symbols.indices.contains(index) {
+                b.image = NSImage(systemSymbolName:symbols[index],accessibilityDescription:nil)
+                b.imagePosition = .imageLeading
+                b.imageScaling = .scaleProportionallyDown
+            }
             b.wantsLayer=true;b.layer?.cornerRadius=6
             let key=interfaceProfile.shortcut(for:item.id) ?? ""
             b.keyEquivalent=key;b.keyEquivalentModifierMask=[.control]
@@ -235,6 +263,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         themeLabel.font=NSFont.monospacedSystemFont(ofSize:10,weight:.semibold)
         themeLabel.textColor = .secondaryLabelColor
         let themes=pop(InterfaceTheme.allCases.map{interfaceProfile.title(for:$0)},InterfaceTheme.allCases.firstIndex(of:studioTheme) ?? 0,#selector(themeChanged(_:)))
+        themes.addItem(withTitle:"Design Studio · Auto")
         themes.setAccessibilityLabel("Interface theme");themeControl=themes
         for v in [nav,themeLabel,themes]{v.translatesAutoresizingMaskIntoConstraints=false;sidebarView.addSubview(v)}
         NSLayoutConstraint.activate([
@@ -260,24 +289,27 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let done=NSButton(title:"Return to Game",target:self,action:#selector(done));done.keyEquivalent="\r"
         inputHint.font=NSFont.systemFont(ofSize:11);inputHint.maximumNumberOfLines=2
         let footer=NSStackView(views:[reset,footerStatus,NSView(),restartButton,done]);footer.orientation = .horizontal;footer.alignment = .centerY;footer.spacing=10
-        for v in [brand,studioTitle,accentRule,sidebarView,pageTitle,pageDetail,inputHint,scroll,footer]{v.translatesAutoresizingMaskIntoConstraints=false;rootView.addSubview(v)}
+        for v in [strip,sidebarView,pageTitle,pageDetail,inputHint,scroll,footer]{v.translatesAutoresizingMaskIntoConstraints=false;rootView.addSubview(v)}
         NSLayoutConstraint.activate([
-            brand.leadingAnchor.constraint(equalTo:rootView.leadingAnchor,constant:22),brand.topAnchor.constraint(equalTo:rootView.topAnchor,constant:16),
-            studioTitle.leadingAnchor.constraint(equalTo:brand.leadingAnchor),studioTitle.topAnchor.constraint(equalTo:brand.bottomAnchor,constant:3),
-            accentRule.leadingAnchor.constraint(equalTo:brand.leadingAnchor),accentRule.trailingAnchor.constraint(equalTo:rootView.trailingAnchor,constant:-22),accentRule.topAnchor.constraint(equalTo:studioTitle.bottomAnchor,constant:10),accentRule.heightAnchor.constraint(equalToConstant:3),
-            sidebarView.leadingAnchor.constraint(equalTo:brand.leadingAnchor),sidebarView.topAnchor.constraint(equalTo:accentRule.bottomAnchor,constant:14),sidebarView.widthAnchor.constraint(equalToConstant:206),sidebarView.bottomAnchor.constraint(equalTo:footer.topAnchor,constant:-14),
-            pageTitle.leadingAnchor.constraint(equalTo:sidebarView.trailingAnchor,constant:22),pageTitle.topAnchor.constraint(equalTo:sidebarView.topAnchor,constant:4),pageTitle.trailingAnchor.constraint(equalTo:accentRule.trailingAnchor),
+            strip.leadingAnchor.constraint(equalTo:rootView.leadingAnchor),strip.trailingAnchor.constraint(equalTo:rootView.trailingAnchor),
+            strip.topAnchor.constraint(equalTo:rootView.topAnchor),strip.heightAnchor.constraint(equalToConstant:74),
+            sidebarView.leadingAnchor.constraint(equalTo:rootView.leadingAnchor,constant:22),sidebarView.topAnchor.constraint(equalTo:strip.bottomAnchor,constant:12),sidebarView.widthAnchor.constraint(equalToConstant:206),sidebarView.bottomAnchor.constraint(equalTo:footer.topAnchor,constant:-14),
+            pageTitle.leadingAnchor.constraint(equalTo:sidebarView.trailingAnchor,constant:22),pageTitle.topAnchor.constraint(equalTo:sidebarView.topAnchor,constant:4),pageTitle.trailingAnchor.constraint(equalTo:rootView.trailingAnchor,constant:-22),
             pageDetail.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor),pageDetail.trailingAnchor.constraint(equalTo:pageTitle.trailingAnchor),pageDetail.topAnchor.constraint(equalTo:pageTitle.bottomAnchor,constant:4),
             inputHint.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor),inputHint.trailingAnchor.constraint(equalTo:pageTitle.trailingAnchor),inputHint.topAnchor.constraint(equalTo:pageDetail.bottomAnchor,constant:6),
             scroll.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor),scroll.trailingAnchor.constraint(equalTo:pageTitle.trailingAnchor),scroll.topAnchor.constraint(equalTo:inputHint.bottomAnchor,constant:10),scroll.bottomAnchor.constraint(equalTo:sidebarView.bottomAnchor),
-            footer.leadingAnchor.constraint(equalTo:brand.leadingAnchor),footer.trailingAnchor.constraint(equalTo:accentRule.trailingAnchor),footer.bottomAnchor.constraint(equalTo:rootView.bottomAnchor,constant:-14)
+            footer.leadingAnchor.constraint(equalTo:rootView.leadingAnchor,constant:22),footer.trailingAnchor.constraint(equalTo:rootView.trailingAnchor,constant:-22),footer.bottomAnchor.constraint(equalTo:rootView.bottomAnchor,constant:-14)
         ])
     }
     private func refreshChrome(){
-        let t=studioTheme
-        window?.backgroundColor=t.background;rootView.layer?.backgroundColor=t.background.cgColor
-        sidebarView.layer?.backgroundColor=t.sidebar.cgColor;accentRule.layer?.backgroundColor=t.accent.cgColor
-        brand.textColor=t.accent;studioTitle.textColor=t.muted;pageTitle.textColor=t.ink;pageDetail.textColor=t.muted
+        let t=chrome
+        guard let panel = window else { return }
+        if adaptive {
+            if panel.appearance != nil { InterfaceDesignStudio.style(panel) }
+        } else if panel.appearance?.name != .darkAqua { AmigaDemosceneTheme.apply(panel) }
+        panel.backgroundColor=t.background;rootView.fill=t.background
+        sidebarView.fill=t.sidebar
+        pageTitle.textColor=t.ink;pageDetail.textColor=t.muted
         footerStatus.textColor=t.muted;inputHint.textColor=t.accent
         let item=navigation.selectedPage
         pageTitle.stringValue=item.title;pageDetail.stringValue=item.detail
@@ -286,7 +318,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             b.contentTintColor=active ? t.accent:t.ink
             b.layer?.backgroundColor=(active ? t.selected:NSColor.clear).cgColor
         }
-        themeControl?.selectItem(at:InterfaceTheme.allCases.firstIndex(of:t) ?? 0)
+        themeControl?.selectItem(at:adaptive ? InterfaceTheme.allCases.count : (InterfaceTheme.allCases.firstIndex(of:studioTheme) ?? 0))
         updateReadouts()
     }
     private func updateReadouts(){
@@ -309,7 +341,13 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         }
     }
     @objc private func themeChanged(_ p:NSPopUpButton){
+        if p.indexOfSelectedItem == InterfaceTheme.allCases.count {
+            themeDefaults.set(true,forKey:Self.studioKey)
+            render()
+            return
+        }
         guard InterfaceTheme.allCases.indices.contains(p.indexOfSelectedItem) else{return}
+        themeDefaults.set(false,forKey:Self.studioKey)
         studioTheme=InterfaceTheme.allCases[p.indexOfSelectedItem]
         studioTheme.save(themeDefaults)
         render()
@@ -556,9 +594,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         note("THE PRESS  /  OCTOBER–DECEMBER 1991")
         note("Original scores as indexed in Lemon Amiga / Amiga Magazine Rack. No modern reviews or budget rereleases. Scales are shown as printed. Archive links may be unavailable; import your own PDF to read it offline. No scans are included.")
         for (i,review) in LotusPressReview.original1991.enumerated(){
-            let score=NSTextField(labelWithString:review.score);score.font=NSFont.monospacedDigitSystemFont(ofSize:19,weight:.bold);score.textColor=studioTheme.accent
+            let score=NSTextField(labelWithString:review.score);score.font=NSFont.monospacedDigitSystemFont(ofSize:19,weight:.bold);score.textColor=chrome.accent
             score.alignment = .left;score.widthAnchor.constraint(equalToConstant:108).isActive=true
-            let name=NSTextField(labelWithString:review.magazine);name.font=NSFont.systemFont(ofSize:14,weight:.semibold);name.textColor=studioTheme.ink
+            let name=NSTextField(labelWithString:review.magazine);name.font=NSFont.systemFont(ofSize:14,weight:.semibold);name.textColor=chrome.ink
             let detail=text(review.date+"  •  Issue "+review.edition+"  •  Page "+review.page+(review.language.isEmpty ? "":"  •  "+review.language))
             detail.maximumNumberOfLines=2
             let info=NSStackView(views:[name,detail]);info.orientation = .vertical;info.alignment = .leading;info.spacing=2
@@ -570,7 +608,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             let heading=NSStackView(views:[score,info,NSView()]);heading.orientation = .horizontal;heading.alignment = .centerY;heading.spacing=8
             let tools=NSStackView(views:[button,add,read,NSView()]);tools.orientation = .horizontal;tools.spacing=5
             let card=NSStackView(views:[heading,tools]);card.orientation = .vertical;card.alignment = .leading;card.spacing=7
-            card.wantsLayer=true;card.layer?.cornerRadius=6;card.layer?.backgroundColor=studioTheme.sidebar.cgColor;card.edgeInsets=NSEdgeInsets(top:8,left:9,bottom:8,right:9)
+            card.wantsLayer=true;card.layer?.cornerRadius=6;card.layer?.backgroundColor=chrome.sidebar.cgColor;card.edgeInsets=NSEdgeInsets(top:8,left:9,bottom:8,right:9)
             contents.addArrangedSubview(card);card.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
         }
         row("Source",NSButton(title:"Lemon Amiga review index…",target:self,action:#selector(openPressIndex)))
@@ -582,8 +620,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         note(gameArchive.local(.manual) == nil ? "Manual not imported — use Original source, then Import." : "Private PDF available • read in Interface Studio")
         let gallery=NSStackView();gallery.orientation = .horizontal;gallery.distribution = .fillEqually;gallery.alignment = .top;gallery.spacing=14
         for item in [LotusArchiveItem.front,.back]{
-            let label=NSTextField(labelWithString:item.title);label.font=NSFont.systemFont(ofSize:13,weight:.semibold);label.textColor=studioTheme.ink
-            let image=NSImageView();image.imageScaling = .scaleProportionallyUpOrDown;image.imageAlignment = .alignCenter;image.wantsLayer=true;image.layer?.cornerRadius=6;image.layer?.backgroundColor=studioTheme.sidebar.cgColor
+            let label=NSTextField(labelWithString:item.title);label.font=NSFont.systemFont(ofSize:13,weight:.semibold);label.textColor=chrome.ink
+            let image=NSImageView();image.imageScaling = .scaleProportionallyUpOrDown;image.imageAlignment = .alignCenter;image.wantsLayer=true;image.layer?.cornerRadius=6;image.layer?.backgroundColor=chrome.sidebar.cgColor
             image.heightAnchor.constraint(equalToConstant:220).isActive=true
             if let url=gameArchive.local(item),let data=try? gameArchive.read(url,item:item){image.image=LotusArchiveReaderWindow.validatedImage(data,maxPixelSize:640)}
             image.setAccessibilityLabel(item.title)
@@ -597,12 +635,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     required init?(coder:NSCoder){fatalError("init(coder:) is not supported")}
     private func text(_ s:String)->NSTextField {
-        let t=NSTextField(wrappingLabelWithString:s);t.font=NSFont.systemFont(ofSize:12);t.textColor=studioTheme.muted
+        let t=NSTextField(wrappingLabelWithString:s);t.font=NSFont.systemFont(ofSize:12);t.textColor=chrome.muted
         t.maximumNumberOfLines=6;return t
     }
     private func row(_ title:String,_ control:NSView,monicaLogo:Bool=false) {
         let label=NSTextField(labelWithString:title);label.font=NSFont.systemFont(ofSize:13,weight:.medium)
-        label.textColor=studioTheme.ink
+        label.textColor=chrome.ink
         control.setAccessibilityLabel(title)
         var views:[NSView]=[label,NSView(),control]
         if monicaLogo {
@@ -618,7 +656,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         }
         if let slider=control as? NSSlider{
             let value=NSTextField(labelWithString:String(format:"%.0f%%",slider.doubleValue*100))
-            value.font=NSFont.monospacedDigitSystemFont(ofSize:11,weight:.medium);value.textColor=studioTheme.muted
+            value.font=NSFont.monospacedDigitSystemFont(ofSize:11,weight:.medium);value.textColor=chrome.muted
             value.alignment = .right;value.widthAnchor.constraint(equalToConstant:42).isActive=true
             views.append(value);sliderReadouts.append((slider,value))
         }
@@ -664,18 +702,18 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         append("chipset",.init("Active timing",activeVideo.title,.snapshot))
         append("chipset",.init("Next launch timing",config.video.title,.setting))
         append("interface",.init("Engine version",InterfaceEngine.version,.snapshot))
-        append("interface",.init("Theme",interfaceProfile.title(for:studioTheme),.setting))
+        append("interface",.init("Theme",adaptive ? "Design Studio · Auto" : interfaceProfile.title(for:studioTheme),.setting))
         append("interface",.init("Controller navigation",controllerNavigation ? "On":"Off",.setting))
         // Bad adapter data must not prevent access to the settings or credits.
         guard let dashboard=(try? InterfaceDashboard(profile:interfaceProfile,destinations:LotusInterfaceProfile.dashboardDestinations,readings:readings)) ?? (try? InterfaceDashboard(profile:interfaceProfile,destinations:LotusInterfaceProfile.dashboardDestinations)) else{return}
         for item in dashboard.rows {
             let module=item.module
             let heading=NSTextField(labelWithString:module.title+"  /  "+module.state.rawValue)
-            heading.font=NSFont.systemFont(ofSize:13,weight:.semibold);heading.textColor=studioTheme.accent
+            heading.font=NSFont.systemFont(ofSize:13,weight:.semibold);heading.textColor=chrome.accent
             let detail=text(module.detail)
             let card=NSStackView(views:[heading,detail]);card.orientation = .vertical;card.alignment = .leading;card.spacing=4
             card.edgeInsets=NSEdgeInsets(top:8,left:9,bottom:8,right:9)
-            card.wantsLayer=true;card.layer?.cornerRadius=6;card.layer?.backgroundColor=studioTheme.sidebar.cgColor
+            card.wantsLayer=true;card.layer?.cornerRadius=6;card.layer?.backgroundColor=chrome.sidebar.cgColor
             contents.addArrangedSubview(card);card.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
             heading.lineBreakMode = .byTruncatingTail
             detail.widthAnchor.constraint(equalTo:card.widthAnchor,constant:-18).isActive=true
@@ -692,10 +730,10 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             note("INTERFACE ENGINE "+InterfaceEngine.version+" / HOST CAPABILITIES — ENTRY SNAPSHOT")
             for feature in featureSnapshot {
                 let heading=NSTextField(labelWithString:feature.feature.title+"  /  "+feature.status.access.rawValue)
-                heading.font=NSFont.systemFont(ofSize:13,weight:.semibold);heading.textColor=studioTheme.accent
+                heading.font=NSFont.systemFont(ofSize:13,weight:.semibold);heading.textColor=chrome.accent
                 let card=NSStackView(views:[heading]);card.orientation = .vertical;card.alignment = .leading;card.spacing=4
                 card.edgeInsets=NSEdgeInsets(top:8,left:9,bottom:8,right:9)
-                card.wantsLayer=true;card.layer?.cornerRadius=6;card.layer?.backgroundColor=studioTheme.sidebar.cgColor
+                card.wantsLayer=true;card.layer?.cornerRadius=6;card.layer?.backgroundColor=chrome.sidebar.cgColor
                 contents.addArrangedSubview(card);card.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
                 for line in [feature.status.detail]+feature.readings.map({$0.text}) {
                     let label=text(line);card.addArrangedSubview(label)
@@ -1218,7 +1256,10 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.page==5 && panel.navButtons.count==10)
         precondition(controls(panel.contents).contains{$0.action == #selector(openMaxPerformance)})
         precondition(panel.interfaceProfile.modules.count==6 && panel.interfaceProfile.modules.last?.id=="interface")
-        precondition(panel.studioTitle.stringValue.contains("INTERFACE ENGINE"))
+        panel.rootView.layoutSubtreeIfNeeded()
+        precondition(panel.strip.bounds.height == 74 && panel.strip.bounds.width == panel.rootView.bounds.width)
+        precondition(panel.adaptive && panel.window?.appearance == nil)
+        print("PASS Lotus 2 Design Studio strip and automatic appearance")
         precondition(panel.window?.title.contains("Interface Studio") == true)
         for item in panel.interfaceProfile.pages{tab(item.id);precondition(panel.navButtons.filter{$0.state == .on}.count==1)}
         #if PAULA_HD_RC2
@@ -1302,6 +1343,23 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             print("PASS Monica HD Engine 24 pt preference logo on Display and CRT Studio",theme.rawValue)
             tab(8)
         }
+        panel.themeControl!.selectItem(at:InterfaceTheme.allCases.count)
+        panel.themeChanged(panel.themeControl!)
+        precondition(panel.adaptive && panel.window?.appearance == nil)
+        for mode in [NSAppearance.Name.aqua,.darkAqua] {
+            tab(1)
+            panel.window?.appearance=NSAppearance(named:mode)
+            let root=panel.rootView
+            root.layoutSubtreeIfNeeded()
+            if let dir=ProcessInfo.processInfo.environment["LOTUS_MONICA_PROOF_DIR"] {
+                let bitmap=root.bitmapImageRepForCachingDisplay(in:root.bounds)!
+                root.cacheDisplay(in:root.bounds,to:bitmap)
+                let sample=bitmap.colorAt(x:4,y:bitmap.pixelsHigh/2)!.usingColorSpace(.sRGB)!
+                precondition(mode == .aqua ? sample.redComponent > 0.7 : sample.redComponent < 0.4)
+                try! bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:dir).appendingPathComponent("Lotus2-"+mode.rawValue+".png"))
+            }
+        }
+        panel.window?.appearance=nil
         tab(9);precondition(panel.showcase != nil)
         panel.archiveSection=1;panel.render()
         precondition(controls(panel.contents).compactMap{$0 as? NSButton}.filter{$0.action==#selector(openReview(_:))}.count==LotusPressReview.original1991.count)
