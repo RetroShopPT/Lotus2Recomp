@@ -2,7 +2,7 @@
 
 ## Copper pause panel, 15 December 2026
 
-This experimental build of Trilogy 0.1.5 uses the MG-03C stereo host at `431ff975ecfe44279d27cf7ce4cd63fdb224e177` and [AmigaRecompKit 114ca5b](https://github.com/RetroShopPT/AmigaRecompKit/commit/114ca5b42d7f786a7df0377936c57d7fa2617c16). The Standard and Big Picture layouts share a static Copper sky, chrome lettering and a localized ESC key prompt. The panel is drawn above Metal and accepts no clicks. The existing Run Live Preview button also resumes play.
+Trilogy 0.1.7 combines the [original Copper pause build](https://github.com/RetroShopPT/Lotus2Recomp/commit/22c3fc2562a474f4517c1deaaa04c9311982b8c5) with IE15, Live Stereo and [two gamepad ports](LIVE-GAMEPADS.md). The panel uses [AmigaRecompKit 114ca5b](https://github.com/RetroShopPT/AmigaRecompKit/commit/114ca5b42d7f786a7df0377936c57d7fa2617c16). The Standard and Big Picture layouts share a static Copper sky, chrome lettering and a localized ESC key prompt. The panel is drawn above Metal and accepts no clicks. The existing Run Live Preview button also resumes play.
 
 Press Escape in Live Preview. If a field is pending, the host stops scheduling requests and retires the audio graph. It accepts a final valid image from that same session and discards late audio. The wait message changes to the pause title and ESC key when the request finishes. A fresh key press then restarts the timer with neutral controls and a new audio ticket. Holding Escape or a gameplay key cannot trigger an unintended restart. A failed audio shutdown hides the resume instruction until recovery.
 

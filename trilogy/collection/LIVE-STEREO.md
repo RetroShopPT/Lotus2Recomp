@@ -1,6 +1,6 @@
 # Live Stereo for the collection
 
-Development edition 0.1.6 combines [IE15](IE15-STEREO.md) and MG-03C. Both parents build on the IE14, D12 and pause overlay work at `e0ef4c74684f03567109efee59817169faad6b84`. It keeps the original reference worker and adds a host output path for the PCM the worker already returns. See the [user manual](../MANUAL.md) for the controls.
+Development edition 0.1.7 extends [IE15](IE15-STEREO.md) and MG-03C. Both parents build on the IE14, D12 and pause overlay work at `e0ef4c74684f03567109efee59817169faad6b84`. It keeps the original reference worker and adds a host output path for the PCM the worker already returns. See the [user manual](../MANUAL.md) for the controls.
 
 ## Operating the preview
 
@@ -22,7 +22,7 @@ Only the live preview sends a single field at a time to the app's audio path. Th
 | Fixed target | 2,880 frames |
 | Maximum queued | 5,760 frames |
 | Clock correction | At most 0.25 ms either way per host request |
-| Default output check | Before opening, before playback and every 250 ms on the live timer |
+| Default output check | Before opening, before playback and asynchronously at most once per 250 ms while running |
 
 The queue can cross the start threshold by a packet. Above target the host delays its next request slightly. Below target it requests slightly earlier. The existing one-request limit remains in force. A short render fills the rest of the callback with silence. An invalid or oversized packet, a full queue, a detected output change or a failed start disables audio. Pause, check the selected output and re-enable manually. Output polling can miss transient changes and cannot prevent sound already delivered to the operating system from playing.
 
@@ -53,3 +53,9 @@ xcrun swiftc -swift-version 5 -O -framework AVFoundation -framework CoreAudio \
     build/ark-stereo-qualification/ark_stereo_queue.o -o build/stereo-clock
 build/stereo-clock
 ```
+
+## MG-03D output checks
+
+The live timer no longer waits for repeated device queries. A single background query per graph can be outstanding. Results must match the graph ticket before they can mute playback. Startup still checks the selected route. Gaps reports the number of frames the callback filled with silence in the current graph. The count resets when a new graph starts. A stopped output can have both pending frames and padding from earlier short pulls.
+
+Use the [separate zero-sample check](LIVE-GAMEPADS.md) to test the default output without playing game audio. It does not run as part of packaging or ordinary self-tests. See the [validation record](../VALIDATION.md) for limitations under load.

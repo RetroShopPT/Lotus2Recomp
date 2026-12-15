@@ -136,3 +136,34 @@ These short samples measure deliveries to the host on a shared development Mac. 
 - Eight AppKit captures covered search, failed apply, saved profile and duplicate entry at 640 × 500 and 1040 × 720 points. A visual check of the smaller profile and conflict screens found the action controls accessible.
 - The synthetic audio clock tests at 47,995, 48,000 and 48,005 frames/s reported zero missing frames with adaptive correction. The package rejected swapped kit inputs. The local ad hoc signature and self-tests passed after ZIP extraction. Each of the seven manuals matched its SHA-256 digest.
 - The linker reduced common-section alignment from 32,768 to 16,384 bytes. The SDK warned about deprecated AVFoundation connection and audio unit APIs. These warnings remain open. No physical gamepad, speaker, headphone or output-switch test was performed. No stable release, updater entry or installation was made.
+
+## Trilogy 0.1.7, build 7 · 15 December 2026
+
+This experimental build combines [IE15 and stereo](https://github.com/RetroShopPT/Lotus2Recomp/commit/3e1ef8e767f0465fa75eb9c58f8a2945d1366c1a) with [Copper pause](https://github.com/RetroShopPT/Lotus2Recomp/commit/22c3fc2562a474f4517c1deaaa04c9311982b8c5). It pins [AmigaRecompKit 114ca5b](https://github.com/RetroShopPT/AmigaRecompKit/commit/114ca5b42d7f786a7df0377936c57d7fa2617c16) and Musashi 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. The development app shares the 0.1.6 IE15 stereo preference domain. Keyboard input and muted audio are the defaults for each session.
+
+### Host and manual checks
+
+Follow the [native check instructions](collection/LIVE-GAMEPADS.md) on an Apple Silicon Mac with private inputs. The following measurements came from an M1 Pro running macOS 27.3. The tests used simulated extended gamepads and local key events. macOS reported zero attached controllers.
+
+| Presentation | Boot field | Paused field | First resume | After editor | Matched stereo frames across three graphs | Late frames excluded |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard | 1280 | 1383 | 1403 | 1423 | 136100 | 959 |
+| Big Picture | 1280 | 1382 | 1402 | 1422 | 135143 | 958 |
+
+Each layout passed four alternating 1280-field PAL and NTSC sessions. Both PAL runs produced 109 video updates and 1226827 PCM frames each. Each NTSC run produced 100 video updates and 1023071 PCM frames. The AppKit timer sampled two controllers and suppressed held input across Escape. Separate input checks covered disconnect, replacement, reversed enumeration, swapped ports, stick hysteresis and opposing keyboard input. The paused editor kept audio stopped. The renderer restored the saved raster and rejected stale work. Field counts depend on host scheduling.
+
+The restored ZIP passed strict ad hoc signature verification and its bundled self-test. All seven editions passed navigation, rendering, search and preference tests. The 56 chapters and two shared code examples per edition passed packaging checks. The SHA-256 manifest matched all seven input documents. The English copy matched [the repository manual](MANUAL.md) byte for byte. Eight negative cases rejected a wrong version, an empty chapter or missing help on stereo, input modes, pause, rearming and gaps.
+
+### Output continuity remains open
+
+The [separate output test](collection/LIVE-GAMEPADS.md) sent only zeros to the default stereo output at 48 kHz. Each trial used two graphs, 300 and 100 fields, and a 5 ms timer. The host was under severe concurrent load. The figures below include the background route check. Pulled plus discarded frames equal the 383382 submitted frames per trial. Padding counts extra frames the callback filled with silence.
+
+| Trial | Pulled | Discarded at stop | Padding | Longest interval between submissions |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 379942 | 3440 | 242650 | 156.46 ms |
+| 2 | 383382 | 0 | 170602 | 165.25 ms |
+| 3 | 381282 | 2100 | 153246 | 318.03 ms |
+
+**Accounting passed. Continuity failed in all three trials.** The final test returned status 3 as intended on nonzero padding. Offline PCM comparisons establish channel values only. These runs cannot establish an improvement from asynchronous route checks, audible quality or latency under typical load. Live Stereo remains optional. Use the Gaps count when reproducing this issue.
+
+Recheck with a lightly loaded host and physical controllers. Measure worker and timer delays separately before changing queue limits. Then test audible device changes, a physical Escape key and TV readability. The existing audio API deprecation and linker alignment warnings remain. Lotus I and III still lack adapters. This checkpoint leaves the installed app and update feed unchanged.

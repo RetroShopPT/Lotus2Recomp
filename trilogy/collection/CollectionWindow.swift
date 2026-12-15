@@ -1,4 +1,5 @@
 import AppKit
+import GameController
 import SwiftUI
 
 final class CollectionWindow: NSWindowController {
@@ -43,6 +44,10 @@ final class CollectionWindow: NSWindowController {
     private var liveStatus = LiveStatusGate()
     private var observeField: ((Double) -> Void)?
     private var keyboard = LiveKeyboard()
+    private var gamepads = LiveGamepads()
+    private let inputMode = NSPopUpButton()
+    private let portStatus = NSTextField(labelWithString: "")
+    private var testPads: [GCController]?
     private var liveTimer: Timer?
     private var keyMonitor: Any?
     private var focusObservers: [NSObjectProtocol] = []
@@ -82,7 +87,7 @@ final class CollectionWindow: NSWindowController {
         let headline = NSTextField(labelWithString: "ULTIMATE LOTUS TRILOGY")
         headline.font = .systemFont(ofSize: 29, weight: .heavy)
         headline.textColor = .systemTeal
-        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   0.1.7   /   MG-03C   /   D12   /   IE16")
+        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   0.1.7   /   MG-03D   /   D12   /   IE16")
         tagline.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         tagline.textColor = .secondaryLabelColor
         for g in CatalogGame.entries { selection.addItem(withTitle: "\(g.year) — \(g.title)") }
@@ -124,6 +129,21 @@ final class CollectionWindow: NSWindowController {
         let first = NSStackView(views: [choose, start, stopButton, sound, soundStatus])
         first.orientation = .horizontal
         first.spacing = 8
+        inputMode.addItems(withTitles: LiveGamepads.Mode.allCases.map(\.title))
+        inputMode.setAccessibilityLabel("Live input mode")
+        inputMode.target = self
+        inputMode.action = #selector(changeInput)
+        portStatus.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        portStatus.textColor = .secondaryLabelColor
+        portStatus.lineBreakMode = .byTruncatingTail
+        portStatus.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        portStatus.setAccessibilityLabel("Live input ports")
+        let inputHelp = NSButton(title: "?", target: self, action: #selector(openGamepadHelp))
+        inputHelp.bezelStyle = .helpButton
+        inputHelp.setAccessibilityLabel("Gamepads help")
+        let inputs = NSStackView(views: [inputMode, portStatus, inputHelp])
+        inputs.orientation = .horizontal
+        inputs.spacing = 10
         let second = NSStackView(views: [advance, probe, liveButton, help])
         second.orientation = .horizontal
         second.spacing = 8
@@ -134,11 +154,11 @@ final class CollectionWindow: NSWindowController {
         pauseOverlay.frame=screen.bounds
         pauseOverlay.autoresizingMask=[.width,.height]
         screen.addSubview(pauseOverlay,positioned:.above,relativeTo:nil)
-        let warning = NSTextField(wrappingLabelWithString: "EXPERIMENTAL PAL PREVIEW — P1 arrows + Space | P2 WASD + F (physical key positions). Live Stereo is optional. Diagnostics stay silent.")
+        let warning = NSTextField(wrappingLabelWithString: "PAL PREVIEW   ·   Escape to pause or resume   ·   D-pad or left stick to move   ·   A to fire   ·   Diagnostics stay silent.")
         warning.font = .systemFont(ofSize: 12, weight: .medium)
         warning.textColor = .secondaryLabelColor
         let stack = NSStackView(views: [headline, tagline, selection, tools, information, sourceLabel,
-                                        first, screen, second, status, warning])
+                                        first, screen, inputs, second, status, warning])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
@@ -149,6 +169,7 @@ final class CollectionWindow: NSWindowController {
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -26),
             stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 22),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -20),
+            inputs.widthAnchor.constraint(equalTo: stack.widthAnchor),
             first.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
             selection.widthAnchor.constraint(equalTo: stack.widthAnchor),
             information.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -167,6 +188,11 @@ final class CollectionWindow: NSWindowController {
             return self.consumePlayKey(event) ? nil : event
         }
         let center = NotificationCenter.default
+        focusObservers.append(center.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { [weak self] note in
+            guard let self = self, let pad = note.object as? GCController else { return }
+            self.gamepads.disconnect(pad)
+            self.refreshPorts()
+        })
         for (name, object) in [(NSWindow.didResignKeyNotification, window as AnyObject),
                                (NSWindow.willCloseNotification, window as AnyObject),
                                (NSApplication.didResignActiveNotification, NSApp as AnyObject)] {
@@ -200,6 +226,8 @@ final class CollectionWindow: NSWindowController {
         soundStatus.stringValue = stereo.label
         soundStatus.textColor = stereo.problem != nil ? .systemOrange : (stereo.armed ? .systemTeal : .secondaryLabelColor)
         sound.isEnabled = false
+        inputMode.isEnabled = false
+        refreshPorts()
         if isQuitting() || stereo.blocked {
             [choose, start, advance, probe, stopButton, liveButton, browse, visualLibrary, visualStudio, presentationSelector].forEach { $0.isEnabled = false }
             selection.isEnabled = false;languageSelector.isEnabled=false
@@ -217,6 +245,7 @@ final class CollectionWindow: NSWindowController {
         visualStudio.isEnabled=quiet && stereo.retired && active && !blocked && !displayFault && screen.metalActive &&
             activeGameID=="lotus2" && selectedGame.id==activeGameID
         selection.isEnabled = toolsAllowed
+        inputMode.isEnabled = quiet && active && !blocked && !displayFault && activeGameID == "lotus2"
         sound.isEnabled = active && !blocked && !displayFault && activeGameID == "lotus2" &&
             (quiet || (liveGate.running && stereo.armed))
         choose.isEnabled = eligible && quiet
@@ -226,6 +255,32 @@ final class CollectionWindow: NSWindowController {
         probe.isEnabled = active && quiet && !blocked && currentField == 0
         liveButton.title = liveGate.running ? "Pause Live Preview" : "Run Live Preview"
         liveButton.isEnabled = active && !blocked && !busy && visualSheet==nil && catalogSheet==nil && (liveGate.running || !liveGate.inFlight)
+    }
+
+    private func refreshPorts() {
+        let next: String
+        if gamepads.mode != .keyboard && !liveGate.running {
+            next = "Release controls before starting the preview"
+        } else {
+            next = gamepads.summary
+        }
+        if portStatus.stringValue != next { portStatus.stringValue = next }
+    }
+
+    private func resetPorts() {
+        gamepads.configure(.keyboard)
+        inputMode.selectItem(at: 0)
+    }
+
+    @objc private func changeInput() {
+        guard inputMode.isEnabled, !liveGate.running, !liveGate.inFlight,
+              let next = LiveGamepads.Mode(rawValue: inputMode.indexOfSelectedItem) else {
+            inputMode.selectItem(at: gamepads.mode.rawValue)
+            return
+        }
+        keyboard.neutralize()
+        gamepads.configure(next)
+        refreshPorts()
     }
 
     @objc private func changeSound() {
@@ -451,6 +506,7 @@ final class CollectionWindow: NSWindowController {
                     self.currentField = 0
                     self.liveAudioFrames = 0
                     self.stereo.reset()
+                    self.resetPorts()
                     self.keyboard.neutralize()
                     self.pauseState.clear()
                     self.activeGameID=game.id
@@ -542,6 +598,7 @@ final class CollectionWindow: NSWindowController {
         pauseLive(message: nil)
         guard stereo.retired else { status.stringValue = "Retry Stop Session."; return }
         stereo.reset()
+        resetPorts()
         begin("Stopping reference session…")
         screen.drain { [weak self] drained in
             guard let self=self else{return}
@@ -605,6 +662,7 @@ final class CollectionWindow: NSWindowController {
               stereo.retired, let generation = activeGeneration,
               liveGate.start(now: ProcessInfo.processInfo.systemUptime) else { return }
         liveStatus = LiveStatusGate()
+        gamepads.suspend()
         stereo.begin(generation: generation)
         keyboard.neutralize()
         pauseState.clear()
@@ -621,6 +679,7 @@ final class CollectionWindow: NSWindowController {
         liveTimer?.invalidate()
         liveTimer = nil
         stereo.close()
+        gamepads.suspend()
         keyboard.neutralize()
         if wasRunning,let generation=activeGeneration {
             pauseState.request(generation:generation,inFlight:liveGate.inFlight)
@@ -636,7 +695,20 @@ final class CollectionWindow: NSWindowController {
         if stereo.blocked { pauseLive(message: "Audio shutdown incomplete."); return }
         guard liveGate.take(now: now) else { return }
         let soundTicket = stereo.ticket
-        let ports = keyboard.ports
+        let devices: [GCController]
+        if gamepads.mode == .keyboard {
+            devices = []
+        } else if stereo.isOffline {
+            devices = testPads ?? []
+        } else if NSApp.isActive, NSApp.modalWindow == nil, window?.isKeyWindow == true,
+                  window?.attachedSheet == nil, !(window?.firstResponder is NSTextView) {
+            devices = GCController.controllers()
+        } else {
+            liveGate.complete()
+            pauseLive(message: "Preview paused — input focus changed.")
+            return
+        }
+        let ports = gamepads.poll(devices: devices, keys: keyboard.ports)
         workerQueue.async {
             do {
                 let frame = try self.runtime.step(port1: ports.0, port2: ports.1, fields: 1, generation: generation)
@@ -719,6 +791,11 @@ final class CollectionWindow: NSWindowController {
         }
     }
 
+    @objc func openGamepadHelp() {
+        openManual()
+        manual.locateControl("Gamepads + Keys")
+    }
+
     @objc func openStereoHelp() {
         openManual()
         manual.locateStereo()
@@ -751,6 +828,15 @@ final class CollectionWindow: NSWindowController {
               sound.isEnabled, !selection.isEnabled else {
             throw CollectionError.protocolError("Diagnostics started audio or unlocked the title")
         }
+        guard inputMode.isEnabled, gamepads.mode == .keyboard else {
+            throw CollectionError.protocolError("Live input default or pause controls unavailable")
+        }
+        if #available(macOS 12.0, *) {
+            testPads = [GCController.withExtendedGamepad(), GCController.withExtendedGamepad()]
+            inputMode.selectItem(at: LiveGamepads.Mode.automatic.rawValue)
+            changeInput()
+        }
+        defer { testPads = nil }
         sound.state = .on
         changeSound()
         toggleLive()
@@ -761,6 +847,13 @@ final class CollectionWindow: NSWindowController {
         defer { observeField = nil }
         let firstAudioTicket = stereo.ticket
         guard stereo.armed, firstAudioTicket != nil else { throw CollectionError.protocolError("Audio did not arm") }
+        if let pads = testPads {
+            try wait("Gamepads did not sample neutral", seconds: 5) { self.currentField >= baseline + 3 }
+            pads[0].extendedGamepad?.dpad.setValueForXAxis(-1, yAxis: 0)
+            pads[1].extendedGamepad?.buttonA.setValue(1)
+            try wait("Two-port gamepad sample unavailable", seconds: 5) { self.gamepads.last == (1, 16) }
+            guard !inputMode.isEnabled else { throw CollectionError.protocolError("Mode editable during play") }
+        }
         _ = keyboard.update(key: 123, down: true)
         _ = keyboard.update(key: 3, down: true)
         // Route real AppKit event objects locally. No synthetic system input or focus change.
@@ -794,6 +887,9 @@ final class CollectionWindow: NSWindowController {
         guard stereo.retired, stereo.armed, stereo.totals.retired == 1, audit.compared > 0 else {
             throw CollectionError.protocolError("Pause retained audio")
         }
+        guard gamepads.last == (0, 0), inputMode.isEnabled else {
+            throw CollectionError.protocolError("Pause retained pad input")
+        }
         let frozen = currentField
         let gaps = zip(arrivals.dropFirst(), arrivals).map { ($0 - $1) * 1000 }.sorted()
         guard UInt64(arrivals.count) == beforePause - baseline, arrivals.count >= 100,
@@ -822,6 +918,12 @@ final class CollectionWindow: NSWindowController {
         }
         print("PASS Escape pause OSD, final field, pending press, modified keys, held-key repeat guard, neutral input and scoped resume")
         try wait("Resume did not advance", seconds: 8) { self.currentField >= frozen + 20 }
+        if let pads = testPads {
+            guard gamepads.last == (0, 0) else { throw CollectionError.protocolError("Held input leaked across pause") }
+            pads[0].extendedGamepad?.dpad.setValueForXAxis(0, yAxis: 0)
+            pads[1].extendedGamepad?.buttonA.setValue(0)
+            print("PASS two gamepad snapshots through the AppKit timer, Copper pause and held-input suppression")
+        }
         let secondAudioTicket = stereo.ticket
         pauseLive(message: nil)
         try wait("Resume step did not drain", seconds: 10) { !self.liveGate.inFlight }
@@ -887,7 +989,7 @@ final class CollectionWindow: NSWindowController {
               screen.errors == 0, activeGeneration == workerGeneration else {
             throw CollectionError.protocolError("Post-editor settings or stereo readback failed")
         }
-        print("PASS IE16 + MG-03C: field \(currentField), \(audit.compared) exact stereo frames across three graphs, paused edits silent, settings retained")
+        print("PASS IE16 + MG-03D: field \(currentField), \(audit.compared) exact stereo frames across three graphs, paused edits silent, settings retained")
         stopSession()
         try wait("Worker stop did not finish", seconds: 15) { !self.busy && !self.active && !self.blocked }
         guard screen.drained,!screen.hasFrame,pauseOverlay.isHidden,pauseState.phase == .hidden else{
@@ -895,7 +997,8 @@ final class CollectionWindow: NSWindowController {
         }
         startReference()
         try wait("Reference restart did not finish",seconds:15){!self.busy && self.active}
-        guard stereo.retired, !stereo.armed, stereo.totals.accepted == 0,
+        guard gamepads.mode == .keyboard, gamepads.last == (0, 0),
+              stereo.retired, !stereo.armed, stereo.totals.accepted == 0,
               screen.generation != previousDisplay,!screen.hasFrame,pauseOverlay.isHidden,screen.visualSelection == .baseline,
               !screen.offer(Data(repeating:255,count:256000),field:1,generation:previousDisplay) else{
             throw CollectionError.protocolError("Stale renderer generation accepted after restart")
@@ -906,7 +1009,8 @@ final class CollectionWindow: NSWindowController {
     }
 
     func testInitialState() -> Bool {
-        stereo.retired && !sound.isEnabled && !stereo.armed && selection.numberOfItems == 3 && selectedGame.id == "lotus2" &&
+        !inputMode.isEnabled && gamepads.mode == .keyboard &&
+            stereo.retired && !sound.isEnabled && !stereo.armed && selection.numberOfItems == 3 && selectedGame.id == "lotus2" &&
             choose.isEnabled && !start.isEnabled && !advance.isEnabled && !stopButton.isEnabled && browse.isEnabled && visualLibrary.isEnabled && !visualStudio.isEnabled
     }
 }
@@ -928,6 +1032,9 @@ final class CollectionApp: NSObject, NSApplicationDelegate {
         let stereoHelp = NSMenuItem(title: "Live Stereo", action: #selector(CollectionWindow.openStereoHelp), keyEquivalent: "")
         stereoHelp.target = window
         menu.addItem(stereoHelp)
+        let gamepadHelp = NSMenuItem(title: "Gamepads", action: #selector(CollectionWindow.openGamepadHelp), keyEquivalent: "")
+        gamepadHelp.target = window
+        menu.addItem(gamepadHelp)
         let help = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
         help.submenu = menu
         main.addItem(help)

@@ -69,6 +69,14 @@ opens the matching passage in the selected manual language. If the default
 output changes, pause, check the device, enable stereo again and resume.
 See [audio integration and test instructions](../collection/LIVE-STEREO.md).
 
+Choose Gamepads + Keys after starting a session and before running the
+preview. Leave up to two extended gamepads at rest until their port labels
+appear. Gamepads swapped exchanges the pad assignments. The keys stay
+on the same ports. Help > Gamepads opens the instructions in chapter 3.
+When the Copper panel shows ESC, press Escape again to resume. For the
+larger layout, set TRILOGY_BIG_PICTURE=1 when running the native test.
+See [controller and output tests](../collection/LIVE-GAMEPADS.md).
+
 Help > User Manual opens the integrated window. It provides language
 selection, chapter navigation, native selectable text, search and a saved
 language preference independent of game settings. The initial language
@@ -88,7 +96,7 @@ automatic resource acquisition or arbitrary adapter loading.
 
 This is a local ad-hoc-signed development app, not a playable or
 notarized Trilogy release. Lotus I and III remain unavailable.
-Sustained Metal pacing, physical audio and controller tests, inter-title switching,
+Sustained Metal pacing, listening and physical controller tests, inter-title switching,
 save states and Sparkle remain separate integration milestones. The
 existing Lotus II application and update feed stay untouched.
 

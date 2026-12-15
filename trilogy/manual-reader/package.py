@@ -43,6 +43,10 @@ def check_document(path, locale):
         raise ValueError(f"{locale}: missing playback or recovery instructions")
     if "IE16" not in chapters[3] or "macOS" not in chapters[3] or "ESC" not in chapters[2]:
         raise ValueError(f"{locale}: missing keyboard and controller instructions")
+    if any(field not in chapters[2] for field in ("Gamepads + Keys", "Gamepads swapped", "Copper")):
+        raise ValueError(f"{locale}: missing gameplay or pause instructions")
+    if any(field not in chapters[7] for field in ("Release controls", "Gaps")):
+        raise ValueError(f"{locale}: missing input or output recovery instructions")
     return data, blocks
 
 
@@ -72,12 +76,13 @@ def main():
     shared += [ie / "interface-engine" / f for f in
                ("InterfaceVisualProfileEditor.swift", "InterfaceVisualProfileEditorPanel.swift")]
     if subprocess.run(["git", "-C", str(ark), "diff", "--quiet", ARK_SESSION_PIN, "--",
+                       "macos/ControllerMapping.swift", "macos/ControllerEngine/ControllerEngineRouting.swift",
                        "runtime/ark_session.c", "runtime/ark_session.h", "interface-engine/InterfacePauseOverlay.swift",
                        "runtime/ark_stereo_queue.c", "runtime/ark_stereo_queue.h", "runtime/apple/ARKNative.h",
                        "runtime/apple/ARKRealtimeStereo.swift",
                        "audio/paula_hd/apple/PaulaAdaptiveBuffer.swift",
                        "audio/paula_hd/apple/PaulaAudioRoutes.swift"]).returncode != 0:
-        parser.error("ARK session, interface or audio sources differ from the qualified pin")
+        parser.error("ARK session, controller, interface or audio sources differ from the qualified pin")
 
     if subprocess.check_output(["git", "-C", str(musashi), "rev-parse", "HEAD"], text=True).strip() != MUSASHI_PIN:
         parser.error("Musashi checkout does not match the pinned commit")
@@ -146,6 +151,8 @@ def main():
             "-import-objc-header", ark / "runtime/apple/ARKNative.h",
             ark / "runtime/apple/ARKRealtimeStereo.swift", ark / "audio/paula_hd/apple/PaulaAdaptiveBuffer.swift",
             ark / "audio/paula_hd/apple/PaulaAudioRoutes.swift",
+            ark / "macos/ControllerMapping.swift", ark / "macos/ControllerEngine/ControllerEngineRouting.swift",
+            COLLECTION / "LiveGamepads.swift", COLLECTION / "LiveGamepadTests.swift",
             COLLECTION / "LiveStereo.swift", COLLECTION / "LiveStereoTests.swift", stereo,
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionDisplayView.swift",
