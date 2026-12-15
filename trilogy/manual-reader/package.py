@@ -46,6 +46,8 @@ def check_document(path, locale):
         raise ValueError(f"{locale}: missing keyboard and controller instructions")
     if any(field not in chapters[2] for field in ("Gamepads + Keys", "Gamepads swapped", "Copper", "Menu", "X", "V")):
         raise ValueError(f"{locale}: missing gameplay or pause instructions")
+    if not all(token in chapters[2] for token in ("Host", "50", "30", "Gaps", "Images", "COLOR00")):
+        raise ValueError(f"{locale}: missing host delivery meter instructions")
     if any(field not in chapters[7] for field in ("Release controls", "Gaps")):
         raise ValueError(f"{locale}: missing input or output recovery instructions")
     return data, blocks
@@ -75,7 +77,7 @@ def main():
 
     if subprocess.check_output(["git", "-C", str(musashi), "rev-parse", "HEAD"], text=True).strip() != MUSASHI_PIN:
         parser.error("Musashi checkout does not match the pinned commit")
-    subprocess.run(["make", "build/lotus_preview.o", "MUSASHI=" + str(musashi)], cwd=ROOT, check=True)
+    subprocess.run(["make", "build/lotus_trilogy.o", "MUSASHI=" + str(musashi)], cwd=ROOT, check=True)
     canonical, english_blocks = check_document(MANUAL, "en")
     documents = {"en": canonical}
     for locale in LOCALES[1:]:
@@ -97,7 +99,7 @@ def main():
         helpers.mkdir()
         worker = helpers / "lotus2-worker"
         run("clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
-            ROOT / "trilogy" / "lotus2_worker.c", ROOT / "build" / "lotus_preview.o",
+            ROOT / "trilogy" / "lotus2_worker.c", ROOT / "build" / "lotus_trilogy.o",
             musashi / "m68kcpu.o", musashi / "m68kops.o", musashi / "m68kdasm.o",
             musashi / "softfloat" / "softfloat.o", "-o", worker)
         fixture = Path(temp) / "protocol-fixture"

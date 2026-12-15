@@ -32,6 +32,10 @@ $(BUILD)/ocs_metal_probe: $(SRC)/ocs_metal_probe.swift | $(BUILD)
 .PHONY: preview preview-app preview-check
 $(BUILD)/lotus_preview.o: preview/lotus_preview.c preview/lotus_preview.h $(HEADERS) $(OBJECTS) | $(BUILD)
 	$(CC) $(CFLAGS) -Werror -I "$(SRC)" -I "$(MUSASHI)" -I preview -c $< -o $@
+# The collection has its own raster options and a separate object so
+# a previous single-title build cannot silently select its configuration.
+$(BUILD)/lotus_trilogy.o: preview/lotus_preview.c preview/lotus_preview.h $(HEADERS) $(OBJECTS) | $(BUILD)
+	$(CC) $(CFLAGS) -Werror -DLOTUS_OCS_BACKGROUND -I "$(SRC)" -I "$(MUSASHI)" -I preview -c $< -o $@
 $(BUILD)/preview_core_test: preview/preview_core_test.c preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
 $(BUILD)/classic_hid.o: preview/classic_hid.c preview/classic_hid.h | $(BUILD)

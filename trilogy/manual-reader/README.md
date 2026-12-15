@@ -38,6 +38,8 @@ identify edition and locale, followed by the same title and eight numbered
 chapters. The two fenced technical examples must match English exactly.
 Each chapter needs body text. The usage and troubleshooting chapters
 must name the Live Stereo control so every edition covers the option.
+The live instructions also describe the Host sample of 50 intervals, its 30 ms
+threshold, Images count and the separate Gaps audio counter. The package checks these terms.
 The script checks bounded UTF-8 files, writes a SHA-256 manifest, builds
 the Swift/AppKit collection and reference worker, signs the local app,
 verifies the signature and runs self-tests before publishing a new local

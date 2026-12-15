@@ -145,8 +145,32 @@ static void observe_display(void *opaque,unsigned reg,uint16_t value){
   paula_write(&paula,audio_write_cycle,reg,value,mem,CHIP_RAM_LIMIT);
 
 }
+#ifdef LOTUS_RASTER_AUDIT
+static LotusRasterAudit collecting,completed;
+LotusRasterAudit lotus_preview_raster_audit(void){return completed;}
+static void audit_row(RasterResult rc){
+ if(rc==RASTER_RENDERED){
+  collecting.rendered++;
+  if((copper.regs[0x100/2]&0x7000)==0)collecting.background++;
+ }
+ else if((copper.dmacon&0x0300)!=0x0300)collecting.dma_off++;
+ else if(rc==RASTER_OUTSIDE)collecting.outside++;
+ else if(rc==RASTER_ADVANCED)collecting.geometry++;
+ else if(((copper.regs[0x100/2]>>12)&7)==0)collecting.no_planes++;
+ else if(copper.regs[0x102/2]!=0)collecting.scroll++;
+ else{
+  OcsSnapshot config;
+  if(!ocs_config(copper.regs,&config))collecting.unsupported++;
+  else collecting.invalid++;
+ }
+}
+#endif
 static void finish_frame(void){
  if(display_frame==UINT64_MAX)return;
+#ifdef LOTUS_RASTER_AUDIT
+ completed=collecting;
+ collecting=(LotusRasterAudit){0};
+#endif
  if(rows==200){if(status.valid_image&&memcmp(latest_rgb,working_rgb,sizeof latest_rgb))status.changed_rasters++;memcpy(latest_rgb,working_rgb,sizeof latest_rgb);status.valid_frames++;status.valid_image=1;}
  else{memset(latest_rgb,0,sizeof latest_rgb);status.invalid_frames++;status.valid_image=0;}
  has_image=1;
@@ -162,6 +186,9 @@ static void sample_display(uint64_t cycles){
  if(v>=44&&v<244&&copper.regs[0x8e/2]==0x2c81&&copper.regs[0x90/2]==0xf4c1&&copper.regs[0x92/2]==0x38&&copper.regs[0x94/2]==0xd0)
   row=working_rgb+(v-44)*960;
  RasterResult rc=raster_fetch_line(&display_dma,copper.regs,copper.dmacon,mem,CHIP_RAM_LIMIT,v,row,row?960:0);
+#ifdef LOTUS_RASTER_AUDIT
+ if(v>=44&&v<244)audit_row(rc);
+#endif
  if(rc==RASTER_RENDERED)rows++;
 }
 static void advance_display(void){

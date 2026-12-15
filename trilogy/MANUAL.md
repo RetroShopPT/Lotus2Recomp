@@ -44,6 +44,10 @@ On either assigned gamepad, press Menu to pause. Release it and press Menu again
 
 Live Preview schedules the next field against the PAL clock. If the Mac falls behind, the app skips missed timer deadlines and keeps at most one request in progress. This avoids bursts of commands. If motion looks uneven, pause and let other builds finish before resuming.
 
+Read the Host meter during Live Preview. After 50 intervals, it shows the average number of fields delivered per second and counts intervals longer than 30 ms in that sample. Each new sample replaces the previous one. Resuming starts a fresh measurement. The stereo Gaps counter measures audio separately. To check display timing, use the development test that reads Metal presentation timestamps.
+
+The Images value counts how many of the 50 fields arrived with a complete image. When a field has no image, the last accepted picture stays on screen. Metal may also skip a submitted image. In this build, the fixed 320 × 200 display can use COLOR00 for background lines when all bitplanes are off. This keeps the rest of the picture visible through those transitions.
+
 ## 4. Game settings and personal data
 
 The D12 Metal presenter now supports the real Visual Studio in a paused Lotus II reference session. Wait until the outstanding field request finishes, then open Visual Studio. The host drains the GPU before editing. Browse 18 shadow masks, four picture presets and six scaling filters; search, favorites and static mask A/B previews use the shared IE14 Visual Remote. Apply changes the actual presenter settings at the drained boundary and reads them back. Cancel or Back discards unapplied drafts. The Profiles page captures, renames, deletes and explicitly recalls named combinations of the three selections. Closing the studio reopens the display with its last raster; gameplay stays paused. A fresh worker starts with pixel-perfect, mask off and nearest sampling; explicitly recall a profile to reapply it. The fallback without Metal cannot edit these settings.

@@ -8,6 +8,13 @@ extern "C" {
 /* One instance; all API calls must be serialized on the same worker.
    ADF loaded read-only; exact supported reference hash is checked. */
 enum { LOTUS_WIDTH=320, LOTUS_HEIGHT=200, LOTUS_RGBA_BYTES=320*200*4 };
+#ifdef LOTUS_RASTER_AUDIT
+/* Counts for the last completed 200-line capture window. No image data. */
+typedef struct {
+ unsigned rendered, background, dma_off, outside, geometry, no_planes, scroll, unsupported, invalid;
+} LotusRasterAudit;
+LotusRasterAudit lotus_preview_raster_audit(void);
+#endif
 enum { LOTUS_INPUT_LEFT=1, LOTUS_INPUT_RIGHT=2, LOTUS_INPUT_UP=4, LOTUS_INPUT_DOWN=8, LOTUS_INPUT_FIRE=16 };
 typedef struct {
  uint64_t frame,steps,cycles,blits,valid_frames,invalid_frames;

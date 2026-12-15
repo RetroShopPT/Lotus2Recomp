@@ -107,6 +107,8 @@ final class PipeGuestWorker: GuestWorker {
     private let output = Pipe()
     private let timeout: TimeInterval
     private var buffer = Data()
+    // Only header reads can span the start of the next payload.
+    private var headerRead = [UInt8](repeating: 0, count: 4096)
     private var closed = false
     private var usable = false
     private var previous: (UInt64, UInt64, UInt64) = (0, 0, 0)
@@ -152,16 +154,14 @@ final class PipeGuestWorker: GuestWorker {
         }
     }
 
-    private func fill(deadline: TimeInterval) throws {
+    private func readSome(_ bytes: UnsafeMutableRawBufferPointer, deadline: TimeInterval) throws -> Int {
         let fd = output.fileHandleForReading.fileDescriptor
         while true {
             try ready(fd, event: Int16(POLLIN), deadline: deadline)
-            var bytes = [UInt8](repeating: 0, count: 65536)
-            let n = bytes.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
+            let n = Darwin.read(fd, bytes.baseAddress, bytes.count)
             if n < 0 && errno == EINTR { continue }
             guard n > 0 else { throw CollectionError.protocolError("Unexpected worker EOF.") }
-            buffer.append(contentsOf: bytes.prefix(n))
-            return
+            return n
         }
     }
 
@@ -177,16 +177,29 @@ final class PipeGuestWorker: GuestWorker {
                 return header
             }
             guard buffer.count <= 127 else { throw CollectionError.protocolError("Worker header too long.") }
-            try fill(deadline: deadline)
+            let n = try headerRead.withUnsafeMutableBytes { try readSome($0, deadline: deadline) }
+            buffer.append(contentsOf: headerRead.prefix(n))
         }
     }
 
     private func payload(_ count: Int) throws -> Data {
         guard count >= 0, count <= 256000 else { throw CollectionError.protocolError("Invalid payload size.") }
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        while buffer.count < count { try fill(deadline: deadline) }
-        let result = Data(buffer.prefix(count))
-        buffer.removeFirst(count)
+        guard count > 0 else { return Data() }
+        // Keep one deadline across partial reads. Read exactly this payload into
+        // its final storage so no image copy or read into the next PCM block is needed.
+        var result = Data(count: count)
+        try result.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
+            var offset = min(buffer.count, count)
+            if offset > 0 {
+                buffer.prefix(offset).copyBytes(to: bytes)
+                buffer.removeFirst(offset)
+            }
+            while offset < count {
+                let remainder = UnsafeMutableRawBufferPointer(rebasing: bytes[offset...])
+                offset += try readSome(remainder, deadline: deadline)
+            }
+        }
         return result
     }
 

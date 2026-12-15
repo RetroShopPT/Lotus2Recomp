@@ -16,15 +16,15 @@ for src in trilogy/interface/Interface*.swift InterfaceVisualProfileEditor.swift
     set -- "$@" "$ark/interface-engine/${src##*/}"
 done
 build=build/ark-stereo-qualification
-make BUILD="$build" MUSASHI="$musashi" "$build/lotus_preview.o"
-clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic trilogy/lotus2_worker.c "$build/lotus_preview.o" "$musashi/m68kcpu.o" "$musashi/m68kops.o" "$musashi/m68kdasm.o" "$musashi/softfloat/softfloat.o" -o "$build/lotus2-worker"
+make BUILD="$build" MUSASHI="$musashi" "$build/lotus_trilogy.o"
+clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic trilogy/lotus2_worker.c "$build/lotus_trilogy.o" "$musashi/m68kcpu.o" "$musashi/m68kops.o" "$musashi/m68kdasm.o" "$musashi/softfloat/softfloat.o" -o "$build/lotus2-worker"
 clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic trilogy/collection/protocol_fixture.c -o "$build/protocol-fixture"
 clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic -I "$ark/runtime" -c "$ark/runtime/ark_session.c" -o "$build/ark_session.o"
 clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic -I "$ark/runtime" -c "$ark/runtime/ark_stereo_queue.c" -o "$build/ark_stereo_queue.o"
 swiftc -DTRILOGY_QUALIFICATION -swift-version 5 -O -whole-module-optimization -num-threads 2 -framework AppKit -framework GameController -framework Metal -framework MetalKit -framework AVFoundation -framework CoreAudio -import-objc-header "$ark/runtime/apple/ARKNative.h" \
     "$ark/runtime/apple/ARKRealtimeStereo.swift" "$ark/audio/paula_hd/apple/PaulaAdaptiveBuffer.swift" "$ark/audio/paula_hd/apple/PaulaAudioRoutes.swift" \
     "$ark/macos/ControllerMapping.swift" "$ark/macos/ControllerEngine/ControllerEngineRouting.swift" \
-    trilogy/collection/LiveGamepads.swift trilogy/collection/LiveGamepadTests.swift \
+    trilogy/collection/LivePresentationProbe.swift trilogy/collection/LiveGamepads.swift trilogy/collection/LiveGamepadTests.swift \
     trilogy/collection/LiveStereo.swift trilogy/collection/LiveStereoTests.swift "$build/ark_stereo_queue.o" \
      trilogy/manual-reader/ManualReader.swift trilogy/collection/CollectionRuntime.swift trilogy/collection/CollectionWindow.swift trilogy/collection/CollectionDisplayView.swift "$ark/display-engine/DisplayEngine.swift" preview/GameConfiguration.swift preview/PresentationTimeline.swift "$ark/display-engine/CRTMaskLibrary.swift" "$ark/display-engine/DisplayD7.swift" preview/CRTDisplay.swift trilogy/collection/LivePreview.swift trilogy/collection/CollectionTests.swift trilogy/collection/CollectionController.swift trilogy/collection/CollectionIE16Tests.swift trilogy/collection/CollectionVisualTools.swift trilogy/collection/CollectionVisualEditor.swift "$@" "$ark/interface-engine/InterfacePauseOverlay.swift" trilogy/collection/ARKCollectionQualification.swift "$build/ark_session.o" -o "$build/collection-qualification"
 "$build/collection-qualification" "$manuals" "$build/protocol-fixture" "$build/lotus2-worker" "$fixture"

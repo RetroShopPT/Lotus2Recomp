@@ -63,7 +63,18 @@ import CryptoKit
     try require(supervisor.phase == .idle, "Idempotent stop")
     print("PASS catalog, preflight, subprocess switching, payloads, generation, repeated shutdown")
 
-    for mode: UInt8 in [1, 2, 5] {
+    let (split, splitSpec) = try resource(6)
+    _ = try supervisor.launch(game: game("fragments", splitSpec), source: split)
+    let samples = Data((0..<65536).map { UInt8(truncatingIfNeeded: $0 ^ 0xa5) })
+    for index in 1...4 {
+        let frame = try supervisor.step(fields: 1)
+        let pixels = index == 2 ? Data() : Data((0..<256000).map { UInt8(truncatingIfNeeded: $0 + index) })
+        try require(frame.rgba == pixels && frame.pcm == (index == 3 ? Data() : samples), "Fragmented response")
+    }
+    try supervisor.stop()
+    print("PASS fragmented header, exact RGBA and PCM bytes, empty and maximum payloads")
+
+    for mode: UInt8 in [1, 2, 5, 8] {
         let (file, spec) = try resource(mode)
         let token = try supervisor.launch(game: game("fault", spec), source: file)
         try expectFailure("Malformed, truncated or stalled frame rejected") { _ = try supervisor.step() }
