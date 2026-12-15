@@ -276,3 +276,20 @@ The standalone audit attributed the 23,624 missing rows to zero active planes. T
 The C unit suite passed including COLOR00, palette changes, buffer bounds and DMA continuity. The arm64 app and worker passed strict ad hoc signature verification and the restored app passed 25 self-test checks. The seven manual files matched their inputs and hashes across 56 chapters. The checker rejected seven malformed variants per language. The ZIP SHA-256 is `a5cdb3766ed3268a06e96a1485bfd10409f96216023a3bf36f0df134c184c08b`.
 
 The owner paused the final Standard window run after the renderer change. Final display timing, Big Picture, clock drift, silent output, audible listening and physical controllers remain open. No extended gamepads were detected. An isolated attempt to verify a patch against Integrated did not find the new object target in its extracted tree. Keep that patch out of the verified build. The linker alignment and audio SDK deprecation warnings remain. See [instructions](collection/LIVE-019.md).
+
+## 0.1.10 Experimental — INT-11 — 15 December 2026
+
+Apple M1 Pro arm64, independent development branch. Source commit 1cde92e1997b4a540e4aa5cc25c1dd0c7265878d pins kit c846111a7a1f8f6f634a76b298a3052a93f03e3d. Combined Integrated and Live histories; the collection-only raster object prevents changes to the single-title build.
+
+| Layout | Host fields | Delivery rate | Gaps over 30 ms | Metal presented timestamps | Occluded at delivery |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Big Picture | 500 | 49.01 fields/s | 20 | 246 | 254 |
+| Standard | 500 | 49.11 fields/s | 10 | 395 | 105 |
+
+Both runs passed the collection lifecycle, Copper pause actions, two simulated pad snapshots, shared editor, mask readbacks and stereo offline comparison (521,401 frames across four graphs per run). All 500 images were submitted in each sample. Occlusion prevents a sustained visible scanout conclusion. Other builds were active on this Mac.
+
+The 3,000-field raster audit passed. Baseline 2,159 complete, 753 partial and 88 empty; collection COLOR00 path 3,000 complete and 600,000 rendered rows, including 23,624 recovered background rows. The single-title baseline remains unchanged. This tests raster coverage only.
+
+The arm64 app and worker passed signing, ZIP integrity and the restored app self-test. All seven edition-matched private manuals matched their manifest and source bytes. The ZIP SHA-256 is `4c5f0ec9f21d2e43ed2acc0199ab1f1da2ca9642b2fcaf599879b2e27ecf72d3`. The English manual is tracked; translations are private build inputs. Ad hoc signature, SDK deprecation and linker alignment warnings remain.
+
+The worker still uses Musashi. The shared kit's latest research engine versions do not change the guest CPU, native chipset adapter or standalone Studio features automatically. Lotus I and III, audible playback, physical controllers and continuous unobscured display testing remain open. No update channel or installed app was changed.
