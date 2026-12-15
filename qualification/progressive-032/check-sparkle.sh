@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 zip=$1
-feed="$PWD/build/Updates-032"
+stage="$PWD/build/Updates-032"
+feed=$(cd "${2:-$stage}" && pwd -P)
 expected="$PWD/build/Release032/Ultimate Lotus 2.app"
 case "$(shasum -a 256 "$zip" | cut -d' ' -f1)" in
     07a68812f6d6895f7610a6e9c04cc40fc8373ad9a0abfa59fc3d7a57fb1b8730) old=29 ;;
@@ -11,7 +12,7 @@ case "$(shasum -a 256 "$zip" | cut -d' ' -f1)" in
     5442b811839e309ff5443c45073f329792e5fb41015566a0f2b126bb7b5e3b60) old=31 ;;
     *) echo "Unexpected input archive" >&2; exit 1 ;;
 esac
-(cd "$feed" && shasum -a 256 -c SHA256SUMS)
+(cd "$feed" && shasum -a 256 -c "$stage/SHA256SUMS")
 "$SPARKLE_DIR/bin/sign_update" --account ultimatelotus2-progressive --verify "$feed/appcast.xml"
 trial=$(mktemp -d "$PWD/build/Trial0$old.XXXXXX")
 ditto -x -k "$zip" "$trial"

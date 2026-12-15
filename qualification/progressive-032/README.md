@@ -1,6 +1,6 @@
 # Progressive 0.32 · Interface Engine 0.17.1 and Paula HD RC7
 
-**Development candidate for Apple Silicon · 15 December 2026**
+**Private Sparkle release for Apple Silicon · 15 December 2026**
 
 ## Where to find the controls
 
@@ -154,7 +154,22 @@ live feed remained unchanged during testing. The private test ZIP was
 verified against its SHA-256 after upload. Listening, hardware output
 changes and a two-player session remain open.
 
-| Staged artifact | SHA-256 |
+## Published channel
+
+The private Progressive channel switched to build 32 on 15 December 2026.
+The remote ZIP and signed appcast matched the hashes below. Fresh copies of
+0.29, 0.30 and 0.31 completed discovery and installation from the published
+folder. All executables and six manuals matched the qualified build. The original 0.30
+installation was left in place.
+
+To test a synced folder against the staging checksums, pass it as the second
+argument. The script reads both folders and installs into a disposable copy.
+
+```sh
+bash "$q/check-sparkle.sh" "$UPDATES/Ultimate-Lotus2-0.30-30.zip" "$UPDATES"
+```
+
+| Published artifact | SHA-256 |
 | --- | --- |
 | Ultimate-Lotus2-0.32-32.zip | `77b9ba4a844115f92443567c8fe0acec30179a147d9cd7da9c837c3b807bb950` |
 | appcast.xml | `8a03581ba8d9026f0044239b5ae490bbab27239aab6223f25c2babbaa04e2527` |

@@ -198,7 +198,7 @@ for the shared UI and RC7 clock. The Timing T3 and Musashi pins are
 unchanged. Keep the 0.30 preference migration marker. Use the same
 Progressive bundle identity and signing account.
 
-[Candidate documentation](../qualification/progressive-032/README.md)
+[Release documentation](../qualification/progressive-032/README.md)
 contains the commands, measured results, release notes and artifact hashes.
 The compact Audio page and Live Studio share the guest sample clock.
 The host checks playback graph retirement separately from display cadence.
@@ -207,5 +207,17 @@ visible PAL HRTF race reached 3,122 fields with no sample mismatch.
 The eight accelerated race hashes matched 0.31. Three Digital HD runs
 ended early without final markers and passed on repeat with the same app
 in the background. Disposable 0.29, 0.30 and 0.31 copies upgraded to 0.32
-through Sparkle. The private Testes archive is verified. Next, check
-listening, switching real devices and a longer two-player run.
+through Sparkle. The private Testes archive is verified.
+
+### Private rollout on 15 December 2026
+
+Build 32 from [b2ac1bf](https://github.com/RetroShopPT/Lotus2Recomp/commit/b2ac1bf67a1076afde2dfdfd8169b672e68b30f5) is active on the
+private Progressive channel. The signed ZIP reached Drive before the signed
+appcast replaced 0.31. Both hashes matched the release documentation in Drive.
+The previous signed feed is retained locally in `build/rollback-031`. All
+previous ZIP files remain available. No sharing settings changed.
+Fresh 0.29, 0.30 and 0.31 copies discovered and installed build 32 from
+the published folder. All signatures, executables and manuals passed
+verification. The local
+installation stayed on build 30. Next, check listening, switching real
+devices and a longer two-player run.
