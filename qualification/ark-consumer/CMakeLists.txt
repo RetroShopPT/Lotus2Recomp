@@ -38,6 +38,23 @@ foreach(name beam_clock.h paula_dma.h)
   configure_file("${ARK_SOURCE}/hardware/${name}" "${overlay}/${name}" COPYONLY)
 endforeach()
 
+
+# NC13 shared OCS primitives, retaining the already-qualified Paula and
+# PAL/NTSC beam clock ABI. The slot-calendar engine is not enabled.
+set(NC13_SOURCE "" CACHE PATH "Pinned NC13 source checkout")
+if(NC13_SOURCE)
+  execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${NC13_SOURCE}" rev-parse HEAD
+    OUTPUT_VARIABLE nc13_head OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE nc13_status)
+  execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${NC13_SOURCE}" diff --quiet HEAD -- hardware neo-chipset
+    RESULT_VARIABLE nc13_dirty)
+  if(NOT nc13_status EQUAL 0 OR NOT nc13_head STREQUAL "bea4ef0d069e33c76cc5ca02e550b5ed821110f0" OR NOT nc13_dirty EQUAL 0)
+    message(FATAL_ERROR "NC13 pin differs")
+  endif()
+  foreach(name copper_model.h blitter_area.h blitter_subset.h ocs_raster.h ocs_snapshot.h cia_input.h)
+    configure_file("${NC13_SOURCE}/hardware/${name}" "${overlay}/${name}" COPYONLY)
+  endforeach()
+endif()
+
 set(BUILD_TESTING OFF CACHE BOOL "Do not rebuild the kit's separate test suite" FORCE)
 set(PAULA_BUILD_APPLE OFF CACHE BOOL "" FORCE)
 set(PAULA_BUILD_STUDIO_CLI OFF CACHE BOOL "" FORCE)
@@ -66,6 +83,9 @@ foreach(kind reference shared)
   target_link_libraries(lotus_ark_${kind} PRIVATE ${objects})
   if(kind STREQUAL "shared")
     target_compile_definitions(lotus_ark_${kind} PRIVATE LOTUS_ARK_PAULA)
+    if(NC13_SOURCE)
+      target_compile_definitions(lotus_ark_${kind} PRIVATE LOTUS_NC13)
+    endif()
     target_include_directories(lotus_ark_${kind} PRIVATE "${overlay}")
     target_link_libraries(lotus_ark_${kind} PRIVATE ark_runtime)
   else()

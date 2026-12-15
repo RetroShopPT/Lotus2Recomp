@@ -39,10 +39,12 @@ $(BUILD)/ocs_metal_probe: $(SRC)/ocs_metal_probe.swift | $(BUILD)
 # Optional pinned AmigaRecompKit Original audio runtime. The app remains one
 # product; both original backends can be selected in the linked executable.
 ARK_SOURCE ?=
+NC13_SOURCE ?=
+NC13_FLAGS = $(if $(NC13_SOURCE),-DLOTUS_NC13)
 # Both 68000 profiles come from one checked build of the Timing T3 tree.
 # The historical RC1 checkout cannot provide the Timing T3 API.
 ifneq ($(strip $(NEO68K_RC1_SOURCE)),)
-$(error Use NEO68K_SOURCE with the pinned Timing T3 checkout for 0.34)
+$(error Use NEO68K_SOURCE with the pinned C14 checkout for 0.36)
 endif
 NEO68K_SOURCE ?=
 NEO68K_FLAGS =
@@ -52,18 +54,18 @@ ifneq ($(strip $(NEO68K_SOURCE)),)
 ifeq ($(strip $(ARK_SOURCE)),)
 $(error The NEO68K consumer also needs ARK_SOURCE)
 endif
-NEO68K_FLAGS = -DLOTUS_NEO68K -I "$(NEO68K_SOURCE)/native"
-NEO68K_SWIFT_FLAGS = -D LOTUS_NEO68K_UI
-NEO68K_LIB = $(BUILD)/libneo68k-t3.a
+NEO68K_FLAGS = -DLOTUS_NEO68K -DLOTUS_C14 -I "$(NEO68K_SOURCE)/native"
+NEO68K_SWIFT_FLAGS = -D LOTUS_NEO68K_UI -D LOTUS_C14_UI
+NEO68K_LIB = $(BUILD)/libneo68k-c14.a
 NEO68K_NAMES = neo68k_bus_cpu neo68k_bus_exception neo68k_bus_prefetch neo68k_runtime neo68k_exception neo68k_memory_bridge neo68k_ram_flight neo68k_exception_flight
 .PHONY: neo68k-pin-check
 neo68k-pin-check:
-	test "$$(git -C "$(NEO68K_SOURCE)" rev-parse HEAD)" = 66ef6eafeb176867a41f04e2408c221c3776b43d
+	test "$$(git -C "$(NEO68K_SOURCE)" rev-parse HEAD)" = a9891e4c56ec76bf8f63a132cddf22e505b86b35
 	test -z "$$(git -C "$(NEO68K_SOURCE)" status --porcelain -- native)"
-$(BUILD)/neo68k-t3/%.o: $(NEO68K_SOURCE)/native/%.c | $(BUILD) neo68k-pin-check
-	mkdir -p $(BUILD)/neo68k-t3
+$(BUILD)/neo68k-c14/%.o: $(NEO68K_SOURCE)/native/%.c | $(BUILD) neo68k-pin-check
+	mkdir -p $(BUILD)/neo68k-c14
 	$(CC) $(CFLAGS) -Werror -I "$(NEO68K_SOURCE)/native" -c $< -o $@
-$(NEO68K_LIB): $(addprefix $(BUILD)/neo68k-t3/,$(addsuffix .o,$(NEO68K_NAMES)))
+$(NEO68K_LIB): $(addprefix $(BUILD)/neo68k-c14/,$(addsuffix .o,$(NEO68K_NAMES)))
 	ar rcs $@ $^
 .PHONY: neo68k-adapter-check
 neo68k-adapter-check: $(BUILD)/neo68k_adapter_test
@@ -101,14 +103,14 @@ PREVIEW_EXECUTABLE = $(BUILD)/InteractivePreviewARK
 PREVIEW_HYBRID_EXECUTABLE = $(BUILD)/InteractivePreviewHybridARK
 ARK_RUNTIME = $(ARK_BUILD)/ark-runtime
 PREVIEW_ARK_LIBS = "$(ARK_RUNTIME)/libark_paula_bridge.a" "$(ARK_RUNTIME)/paula/libpaula_host.a" "$(ARK_RUNTIME)/paula/libpaula_spatial.a" "$(ARK_RUNTIME)/paula/libpaula_acoustic.a" "$(ARK_RUNTIME)/paula/libpaula_dsp.a" "$(ARK_RUNTIME)/paula/libpaula_capture.a" "$(ARK_RUNTIME)/paula/libpaula_meter.a" "$(ARK_RUNTIME)/paula/libpaula_studio.a" -lc++
-PREVIEW_ARK_SWIFT_FLAGS = -D LOTUS_ARK_AUDIO_QUALIFICATION -D PAULA_HD_RC2 -D PAULA_HD_RC7 -Xcc -DLOTUS_ARK_PAULA -Xcc -I -Xcc "$(ARK_SOURCE)/audio/paula_hd/include"
+PREVIEW_ARK_SWIFT_FLAGS = $(if $(NC13_SOURCE),-D LOTUS_NC13_UI) -D LOTUS_ARK_AUDIO_QUALIFICATION -D PAULA_HD_RC2 -D PAULA_HD_RC7 -Xcc -DLOTUS_ARK_PAULA -Xcc -I -Xcc "$(ARK_SOURCE)/audio/paula_hd/include"
 PREVIEW_ARK_SWIFT_SOURCES = $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaLiveSpatialGraph.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaStudioLive.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaMastering.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaAudioRoutes.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaAdaptiveBuffer.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaAVTimeline.swift
 .PHONY: ark-preview-prepare
 ark-preview-prepare: | $(BUILD)
-	cmake -S qualification/ark-consumer -B "$(ARK_BUILD)" -DCMAKE_BUILD_TYPE=Release -DARK_SOURCE="$(abspath $(ARK_SOURCE))" -DMUSASHI="$(abspath $(MUSASHI))"
+	cmake -S qualification/ark-consumer -B "$(ARK_BUILD)" -DCMAKE_BUILD_TYPE=Release -DARK_SOURCE="$(abspath $(ARK_SOURCE))" -DMUSASHI="$(abspath $(MUSASHI))" -DNC13_SOURCE="$(NC13_SOURCE)"
 	cmake --build "$(ARK_BUILD)" --target ark_paula_bridge paula_meter paula_studio --parallel 2
-$(BUILD)/lotus_preview_ark.o: preview/lotus_preview.c preview/lotus_preview.h preview/lotus_neo68k.inc $(NEO68K_LIB) $(HEADERS) $(OBJECTS) ark-preview-prepare $(if $(NEO68K_LIB),neo68k-pin-check) | $(BUILD)
-	$(CC) $(CFLAGS) -Werror $(NEO68K_FLAGS) -DLOTUS_ARK_PAULA -I "$(ARK_BUILD)/shared-headers" -I "$(ARK_SOURCE)/runtime" -I "$(ARK_SOURCE)/audio/paula_hd/include" -I "$(MUSASHI)" -I preview -c $< -o $@
+$(BUILD)/lotus_preview_ark.o: preview/lotus_preview.c preview/lotus_preview.h preview/lotus_neo68k.inc preview/lotus_nc13_copper.h $(NEO68K_LIB) $(HEADERS) $(OBJECTS) ark-preview-prepare $(if $(NEO68K_LIB),neo68k-pin-check) | $(BUILD)
+	$(CC) $(CFLAGS) -Werror $(NEO68K_FLAGS) $(NC13_FLAGS) -DLOTUS_ARK_PAULA -I "$(ARK_BUILD)/shared-headers" -I "$(ARK_SOURCE)/runtime" -I "$(ARK_SOURCE)/audio/paula_hd/include" -I "$(MUSASHI)" -I preview -c $< -o $@
 endif
 
 # Experimental interactive macOS frontend (Apple Silicon).

@@ -3,6 +3,9 @@
 static NeoBusCpu cpu;
 static NeoGuestClock clock_state;
 static uint64_t retired,exceptions;
+#ifdef LOTUS_C14
+static unsigned projection_guard;
+#endif
 /* Zero leaves the compatibility CPU in control. Only the two explicit
  * 68000 profiles can be selected before the machine is opened. */
 static NeoBusCpuProfile neo_profile;
@@ -14,6 +17,10 @@ static int project_time(uint64_t tick) {
 }
 static NeoBusReply respond(void *context,const NeoBusCycle *cycle,uint64_t tick) {
  (void)context;
+#ifdef LOTUS_C14
+ /* Never batch across a host bus callback. */
+ ++projection_guard;
+#endif
  /* The T3 scheduler completes a transfer at the deadline before the
   * matching host event. Expose the correct MMIO time now, then project
   * Copper, raster and IRQ after neo_bcpu_run returns. RC1 retains its
@@ -97,7 +104,21 @@ static int neo_step(uint32_t p1,uint32_t p2,uint32_t frames){
     continue;
    }
   }
-  NeoBusCpuStatus s=neo_bcpu_run(&cpu,&clock_state);
+  NeoBusCpuStatus s;
+#ifdef LOTUS_C14
+  /* The host still owns its calendar. Batch only internal progress up
+   * to the next bus observation, retirement or declared deadline. */
+  /* PRIME can return PROGRESS at an architectural boundary.
+   * Keep both phases single-stepped so every host boundary visit,
+   * input/loader hook and replay counter remains identical. */
+  unsigned cap=(cpu.phase==NEO_BCPU_BOUNDARY||cpu.phase==NEO_BCPU_PRIME)?1:(budget-i<8?budget-i:8);
+  NeoBusCpuBatchResult batch=neo_bcpu_run_guarded(&cpu,&clock_state,cap,&projection_guard,projection_guard);
+  if(!batch.operations)return fail("NEO68K C14 guard rejected");
+  i+=batch.operations-1;
+  s=batch.status;
+#else
+  s=neo_bcpu_run(&cpu,&clock_state);
+#endif
   retired+=s==NEO_BCPU_RETIRED;exceptions+=s==NEO_BCPU_EXCEPTED;
   if(!project_time(clock_state.now))return fail("NEO68K chipset projection failed");
   /* A rejected odd access consumes no ticks. At equality the Copper

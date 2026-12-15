@@ -9,6 +9,9 @@
 #include "m68k.h"
 #include "beam_clock.h"
 #include "copper_model.h"
+#ifdef LOTUS_NC13
+#include "lotus_nc13_copper.h"
+#endif
 #include "cia_input.h"
 #include "ocs_snapshot.h"
 #include "blitter_area.h"
