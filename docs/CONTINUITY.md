@@ -307,3 +307,19 @@ previous PCM hashes, zero dropped PCM and zero rendering errors. See
 `build/Release034/Ultimate Lotus 2.app` is ad hoc signed, disk-free and not
 rolled out. Do not treat physical controllers, stable 120 Hz, cross-release
 replay recovery or the newer chipset/display branches as qualified here.
+
+## 15 December 2026 — Display Studio D14
+
+The [D14 display candidate](DISPLAY-ENGINE-D14.md) starts at D13 `e0df4cfbb5c49aba9cd451adc1c0e6d5b90e2d5e` and pins the [reusable kit](https://github.com/RetroShopPT/AmigaRecompKit/commit/9d7f0672b154ed8a2a1e45b14fed8d67cea6fc57) on `feature/display-engine-d14`. Both repositories use the same mask catalogue, AppKit panel, renderer and test source. The standalone sample and host checks passed on Apple M1 Pro. The two preview regions matched pixel for pixel. Keep MetalFX Spatial confined to calibration. The D13 timing comparison on an idle Mac and tests on a second physical display remain open. No release or updater change.
+
+## 15 December 2026 — Display Studio D15
+
+The [D15 integration and measurement table](DISPLAY-ENGINE-D15.md) starts at D14 `1e09fd73fb0f743a5a436df02a0db365afafdef0` and pins [the shared engine](https://github.com/RetroShopPT/AmigaRecompKit/commit/3c8eb99a5971b872cc45b245027ebe40d366ce42) on `feature/display-engine-d15`. Command-I opens the display check. The Metal strip reported 119.75 Hz at Max with EDR. The integration passed 6/6 checks at the 120 Hz target and 6/9 at 60 Hz. Two 60 Hz windows were hidden and one visible reference EDR run missed guest cadence. The retry passed the two previously failing paths. All audio gates passed. Keep the existing defaults. Repeat with an unobstructed window and less host load, then verify a physical monitor switch. No installed release or feed changed.
+
+## 15 December 2026 — Display Studio D16
+
+The [D16 integration and checks](DISPLAY-ENGINE-D16.md) start at D15 `7c840783944df68af85837b1ded4c5a90589f9c5` and pin [the reusable engine](https://github.com/RetroShopPT/AmigaRecompKit/commit/b917bbc21bb17cc9fa5b21c5fda8677c811993aa). Command-G opens six monitor presets and four optical adjustments. The moving A/B pattern uses independent time-based decay. Existing profiles keep the bypass. The studio, OCS/EDR, preview and manual tests passed on an M1 Pro. The presentation strip measured 60.13, 119.75 and 119.01 Hz with a 25 ms p95 interval on the 60 Hz run. Check pacing on an external fixed-refresh display next. No release or installer change.
+
+## 2026-12-15 · Progressive 0.35 · D16 checkpoint
+
+See [qualification](../qualification/progressive-035/README.md). Merge D16 into 804abba without replacing the existing CPU, chipset, interface, audio or controller pins. Isolated D16 and future-engine preflight passed. The private channel remains unchanged.

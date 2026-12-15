@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+**[Progressive 0.35 development checkpoint](qualification/progressive-035/README.md)** · Display Studio D16 merged with 0.34. Six-language manual revision, future CPU/chipset preflight and staged qualification. No rollout.
+
 **[Progressive 0.34 qualification](qualification/progressive-034/README.md)** · Combines the 0.33 restart/checkpoint flow with Controller Dev13, Smart Assign, Input Monitor and Display D13. The existing RC7, IE17.1 and Timing T3 pins are retained. The [English manual](docs/manual/Manual-EN.md) and five private translations describe all three new controller panels. No new rollout is implied.
 
 **[Progressive 0.33](qualification/progressive-033/README.md)** · CPU and video timing changes now offer Restart Now or Later in Interface Studio. Save & Backup can keep a local experimental race checkpoint before restarting. Recovery replays both players with the original CPU and timing and pauses after verification. [Release notes](qualification/progressive-033/release-notes.md).
@@ -19,6 +21,18 @@
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 
 **Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.11 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
+
+## Display Studio D16 on Progressive 0.29
+
+[Compare six CRT monitor presets](docs/DISPLAY-ENGINE-D16.md) from Display Studio with Command-G. Select Long glow and Motion test to see phosphor persistence. Adjust curvature and red or blue convergence, then return to Picture controls to fine-tune scanlines and mask pitch.
+
+## Display Studio D15 on Progressive 0.29
+
+[Inspect the picture and check display cadence](docs/DISPLAY-ENGINE-D15.md) from Display or CRT Studio while paused. Use Command-I for the four-second display check. At 2× and 4×, scroll or Option-drag to pan the comparison. Run `make display-d15-check` to exercise the generated signals without game data.
+
+## Display Studio D14 on Progressive 0.29
+
+[Open Display Studio](docs/DISPLAY-ENGINE-D14.md) from Display or CRT Studio while paused. Drag the divider to compare six looks, scanlines, 18 mask choices and six filters on two generated signals. The separate MetalFX Spatial comparison is for calibration only. Run `make display-d14-check` on macOS to exercise this view without game data.
 
 ## Display diagnostics on Progressive 0.29
 

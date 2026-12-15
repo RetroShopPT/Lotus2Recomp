@@ -311,13 +311,13 @@ struct NEOFrameRateMeter {
 extension CRTProfile {
     static func capture(_ c:AmigaGameConfiguration)->CRTProfile{
         let o=c.displayOptions
-        var p=CRTProfile(mode:c.displayMode,intensity:c.intensity,aspect43:c.aspect43,softPicture:c.softEnabled,integerScaling:o.integerScaling,mask:c.selectedMask.rawValue,maskStrength:c.shadowStrength,maskPitch:c.shadowPitch,maskCompensation:c.shadowCompensation,tone:o.tone,vignette:o.vignette,cornerRadius:o.cornerRadius,scaleFilter:o.scaleFilter == .legacy ? nil:o.scaleFilter,phosphorGlow:o.phosphorGlow==0 ? nil:o.phosphorGlow)
+        var p=CRTProfile(mode:c.displayMode,intensity:c.intensity,aspect43:c.aspect43,softPicture:c.softEnabled,integerScaling:o.integerScaling,mask:c.selectedMask.rawValue,maskStrength:c.shadowStrength,maskPitch:c.shadowPitch,maskCompensation:c.shadowCompensation,tone:o.tone,vignette:o.vignette,cornerRadius:o.cornerRadius,scaleFilter:o.scaleFilter == .legacy ? nil:o.scaleFilter,phosphorGlow:o.phosphorGlow==0 ? nil:o.phosphorGlow,optics:o.optics)
         p.normalize();return p
     }
     func apply(to c:inout AmigaGameConfiguration){
         var p=self;p.normalize()
         c.displayMode=p.mode;c.intensity=p.intensity;c.aspect43=p.aspect43;c.softPicture=p.softPicture
         c.shadowMask=p.mask;c.maskStrength=p.maskStrength;c.maskPitch=p.maskPitch;c.maskCompensation=p.maskCompensation
-        var o=c.displayOptions;o.integerScaling=p.integerScaling;o.tone=p.tone;o.vignette=p.vignette;o.cornerRadius=p.cornerRadius;o.scaleFilter=p.scaleFilter ?? .legacy;o.phosphorGlow=p.phosphorGlow ?? 0;c.displayEngine=o
+        var o=c.displayOptions;o.integerScaling=p.integerScaling;o.tone=p.tone;o.vignette=p.vignette;o.cornerRadius=p.cornerRadius;o.scaleFilter=p.scaleFilter ?? .legacy;o.phosphorGlow=p.phosphorGlow ?? 0;o.optics=p.optics;c.displayEngine=o
     }
 }

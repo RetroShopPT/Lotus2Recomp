@@ -1,8 +1,8 @@
 # Ultimate Lotus 2 — User manual
 
-**Manual edition:** 0.34 | 15 December 2026
+**Manual edition:** 0.35 | 15 December 2026
 
-Private test package 0.34: Display D13, IE17.1, Paula HD Engine RC7 and Controller Dev 13. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.35: Display D16, IE17.1, Paula HD Engine RC7 and Controller Dev 13. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 ## 1. Getting started
 
@@ -33,7 +33,7 @@ The qualification package has an ad hoc signature and is not notarised. Use only
 | Help > User Manual… | Built-in manual |
 | Command-Q | Quit |
 
-F5/F9 for save and restore are planned, not available in 0.34. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
+F5/F9 for save and restore are planned, not available in 0.35. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
 
 The new Demoscene pause overlay is shown over the frozen game image when Escape pauses the guest. PAUSING means the current worker request is still settling; wait for PAUSED before pressing Escape again. The overlay follows the shared UI language, consumes no input itself, and does not change guest timing. Audio is suspended, queued host PCM is flushed, and held controls are neutralized. Fresh Escape resumes only after the worker boundary. F1 and Studio retain their own input ownership.
 
@@ -67,9 +67,31 @@ Open Interface Studio > Play > Max Performance… to review the Mac renderer and
 
 Interface Studio > Play > Setup Wizard… also offers Max Performance alongside Optimal Performance (60 FPS presentation, sharp nearest pixels, no CRT mask/bloom/interpolation), Balanced (60 FPS, classic monitor, bilinear, subtle PVM grille), Authentic CRT (60 FPS, 4:3 classic monitor, Fine Slot mask, integer scaling, original motion) or Enhanced CRT (Auto presentation, bicubic, Fine Slot, half-resolution bloom and Smooth Motion). Balanced is the recommended starting profile. Review the description and press Apply Profile, or Cancel to leave settings untouched. All profiles enable bounded texture reuse and D10 protection; advanced launch-only effects require quitting and reopening. The wizard changes visual preferences only, preserving CPU, guest timing, volume, controllers and named profiles. These are deterministic starting points, not hardware benchmarks or promises of FPS.
 
-## 4. Picture and Display Engine D13
+## 4. Picture and Display Engine D16
 
-IE17.1 Visual Studio: open CRT Studio > Open Visual Studio… while paused. Browse the fourteen masks, four picture presets and six scaling filters; search and mark favorites. Compare A/B uses static magnified Display Engine mask swatches, not the live framebuffer; picture and scaling options do not yet have preview images. Apply sends the choice to the host and reads back the actual configuration. Cancel discards the draft, and Back closes the sheet. Apply or cancel before switching catalogs.
+### Display Studio D16
+
+Pause and choose Open Display Studio… on the Display or CRT Studio page (Shift-Command-D). Choose Sunset or Test card and drag the divider to compare your settings on the left with the draft on the right. Use 2× or 4× to inspect the pixels. Try any of the six looks, then adjust the scanlines, mask, pitch or filter. Revert restores your starting settings. Cancel closes without saving. Apply updates only the picture.
+
+MetalFX comparison shows nearest scaling against MetalFX Spatial on the calibration image. Turn it off to resume editing. The preview is SDR. The header shows the screen’s maximum refresh and EDR headroom.
+
+At 2× and 4×, scroll or hold Option and drag to pan both halves together. Click the image to use the arrow keys. Double-click to return to the center.
+
+Choose Display check (Command-I), then Auto, 60 Hz or Max. Run 4 s test measures a small Metal strip. Keep the window visible on the same display. Link shows the callback rate. Presented uses valid Metal timestamps. The p95 value is the interval that 95% of the recorded intervals do not exceed. The chart shows the longest interval in each group. If the sample is incomplete, repeat the test.
+
+On a compatible screen, EDR highlights requests extra brightness for the last two steps. The strip stays within available headroom and caps the signal at twice reference white. The picture remains SDR. Select Picture controls to return to the draft. The test does not change game timing or screen settings.
+
+### CRT monitors and motion
+
+Choose CRT monitors… (Command-G). Try Broadcast, Home RGB, Triad TV, Arcade, VGA or Long glow. Each card sets the beam, mask and optics. Use Screen curvature to bend the picture. Red shift and Blue shift move the two channels horizontally relative to green, up to 1.5 source pixels in either direction. A positive value moves the channel to the right.
+
+Choose Long glow and Motion test. Compare the bright points on the two sides of the divider. Phosphor half-life is the time in milliseconds for a fading highlight to lose half its linear brightness. Set it to zero to remove trails. Pause freezes the pattern. With Reduce Motion enabled, press Play to begin.
+
+Zero effects clears the four optical controls and keeps the mask. The six quick looks below the picture also reset the optics. Choose Picture controls to fine-tune scanlines and mask pitch. Apply keeps the draft. Revert restores the original picture.
+
+### Visual Studio IE17.1
+
+IE17.1 Visual Studio: open CRT Studio > Open Visual Studio… while paused. Browse the eighteen masks, four picture presets and six scaling filters; search and mark favorites. Compare A/B uses static magnified Display Engine mask swatches, not the live framebuffer; picture and scaling options do not yet have preview images. Apply sends the choice to the host and reads back the actual configuration. Cancel discards the draft, and Back closes the sheet. Apply or cancel before switching catalogs.
 
 Visual profiles capture only the actual selected mask, picture mode and filter, and recall those selections together. The original complete CRT profiles remain separate. The visual library is stored in this candidate’s isolated preferences and is now included in schema 2 settings backups. No CPU, chipset, guest timing, audio or controller settings are changed.
 
@@ -80,7 +102,7 @@ Visual profiles capture only the actual selected mask, picture mode and filter, 
 Changing guest timing requires a restart. Presentation target offers Auto and rates from 50 to 240 FPS, limited by the screen. Host refresh and interpolated frames are not original game simulation FPS.
 
 ### Image and CRT
-Pixel Perfect favours sharp pixels. NeoGeo Scanlines, CRT Monitor (Classic) and NeoGeo CRT emulate display characteristics. Adjust CRT intensity, 4:3 aspect ratio, Integer scaling and Spatial filter. The CRT Studio has 14 mask modes, Mask intensity, Phosphor pitch and Brightness compensation. Save Current Profile, Load Profile and Delete Profile manage appearance without altering gameplay.
+Pixel Perfect favours sharp pixels. NeoGeo Scanlines, CRT Monitor (Classic) and NeoGeo CRT emulate display characteristics. Adjust CRT intensity, 4:3 aspect ratio, Integer scaling and Spatial filter. The CRT Studio has 18 mask modes, Mask intensity, Phosphor pitch and Brightness compensation. Save Current Profile, Load Profile and Delete Profile manage appearance without altering gameplay.
 
 Adaptive spatial quality, Separable spatial shader, Metal texture pool and NEON exact compare are experimental; start with defaults and change one option at a time. NEON exact compare requires Exact texture reuse. Phosphor glow (SDR) simulates phosphor light spread.
 
@@ -104,7 +126,7 @@ Direct EDR (no bloom) is a new D12 launch-only option, default off. It uses a di
 
 Changing CPU or video timing offers Restart Now or Later. Later saves your choice and leaves the race running on the current profile when you return to play. Restart Now starts a new game. Leave the checkpoint box selected to keep the previous race. If saving fails, the app stays open.
 
-NEO68K 68000 Timing T3 is the experimental default in 0.34. A first-time upgrade from before 0.30 selects T3 once. If you have already run 0.30, your CPU preference is kept. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
+NEO68K 68000 Timing T3 is the experimental default in 0.35. A first-time upgrade from before 0.30 selects T3 once. If you have already run 0.30, your CPU preference is kept. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
 
 Musashi 68010 and Musashi 68020 are experimental guest CPU options. They use the existing 24-bit board mapping, chipset and PAL/NTSC clocks. Instruction timing can change the pace of the game. Neither emulates an entire A1200. Use Timing T3 for the default 68000 experience. The launch flags are `--cpu-68010` and `--cpu-68020`.
 

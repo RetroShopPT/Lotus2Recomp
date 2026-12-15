@@ -120,8 +120,8 @@ import Foundation
             precondition(sums[0]==sums[1] && sums[1]==sums[2])
             precondition(stride(from:3,to:tile.count,by:4).allSatisfy{tile[$0]==255})
         }
-        precondition(Set(CRTMask.allCases.map{$0.key}).count==14)
-        print("PASS: 14 mask tiles, 8064 RGBA texels, neutral RGB averages, stable IDs")
+        precondition(Set(CRTMask.allCases.map{$0.key}).count==18)
+        print("PASS: 18 mask tiles, 10368 RGBA texels, neutral RGB averages, stable IDs")
         var tests=0
         for start:UInt64 in [0,1,1<<53,UInt64.max-10] {
             for interval in [0.020,1/60.0,1/120.0] {
