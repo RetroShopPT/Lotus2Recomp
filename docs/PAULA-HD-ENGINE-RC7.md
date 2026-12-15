@@ -115,6 +115,54 @@ The runner also records the one-minute host load average at launch.
 Display rate uses the last available window of up to five FPS samples.
 A score inside that window alone cannot guarantee sustained playback.
 
+### Final audio and display checks
+
+Source 77d6adb6cbd867368aa1083f89fea121ae33d19f built with the standard Makefile, Swift 6.4.2 in Swift 5 mode and the pinned kit. All eight preview self-test groups passed. The table lists muted, windowed RC1 runs in execution order. Mean pending is in milliseconds. An empty observation indicates queue risk. Field rates are only reported in the longer display tests.
+
+| Run | Timing and path | Profile | Fields | Mean pending ms | Empty | Final target | Field Hz | PCM accounting | Overall |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| 1 | NTSC Digital HD | Fixed | 1300 | 60.206 | 0 | 3840 | — | Pass | Pass |
+| 2 | NTSC Digital HD | Low | 1300 | 51.128 | 3 | 3840 | — | Pass | Pass |
+| 3 | NTSC Digital HD | Low | 1300 | 53.040 | 5 | 3840 | — | Pass | Pass |
+| 4 | NTSC Digital HD | Fixed | 1300 | 58.886 | 1 | 3840 | — | Pass | Pass |
+| 5 | NTSC Digital HD | Fixed | 1300 | 60.126 | 0 | 3840 | — | Pass | Pass |
+| 6 | NTSC Digital HD | Low | 1300 | 47.207 | 1 | 3200 | — | Pass | Pass |
+| 7 | NTSC Digital HD | Low | 3600 | 51.396 | 7 | 3040 | 55.00 | Pass | Display fail |
+| 8 | PAL HRTF HQ | Low | 3122 | 42.519 | 77 | 2880 | 15.07 | Pass | Display fail |
+| 9 | NTSC HRTF HQ | Low | 3600 | 42.489 | 88 | 3840 | 17.28 | Pass | Display fail |
+
+For the 9 runs with complete ledgers, 14981427 stereo frames over 18122 fields reconcile to 14919567 host completions and 61860 explicit discards. Maximum guest sample error, core drops, queue rejections, final pending and render errors were all zero. Peak host pending was 3997 frames. Capture checks covered 4475933 stereo frames and 17903732 voice samples.
+
+In this repeat, the median of the short NTSC means was 60.126 ms for
+Fixed and 51.128 ms for Low (14.96% lower). Low recorded nine empty
+observations versus one for Fixed. The earlier series produced a much
+smaller difference. Both series ran during unrelated work on the same
+host and are reported separately. An empty queue can lower the average.
+There is insufficient evidence to change the default.
+
+The Mac also ran an attempted Swift batch build that failed to link due
+to missing intermediate objects. The clean standard Makefile build
+above supplied every result in this table. No batch flags were added
+to the project.
+
+### Decision
+
+Six of nine runs passed overall. All nine passed internal audio checks.
+All three races failed the display cadence gate and retained exit 8.
+They used SDR and D12 reported the window as not visible at the time
+of each final readback. The one-minute system load averages at race
+launch were 135.94, 113.85 and 184.61 respectively. Both HRTF HQ
+races preserved voice alignment but produced frequent empty queue
+observations. Treat them as playback risks. Do not infer the cause
+from this heterogeneous workload.
+
+Keep RC7 experimental and preserve the existing 0.29 package. Repeat
+identical races on a lightly loaded host with the window visible,
+recording guest field rate, host queue risk and render time separately.
+Then qualify a verified two-player race, physical loopback, listening,
+and output route changes. No two-player selection was asserted by the
+script. No physical listening or end-to-end delay was measured.
+
 ## Source recovery checks
 
 The direct DMA check uses the pinned live hardware headers and a silent
