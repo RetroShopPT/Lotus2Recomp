@@ -86,3 +86,27 @@ All three runs matched RC1 instruction and PCM reference counters with zero maxi
 Visibility counts span all observed generations. D7 clears presentation counters on reset, so the timestamp column describes only the final generation. A reset invalidates whole-window coverage even if the last generation passes. Both NTSC runs recorded 851 resets despite different occlusion histories. The host calls resetMotion on invalid images or epoch changes, and that clears pacing too. These counters do not identify individual reset causes. Instrument those causes and track a separate fixed-size, in-race interval after transitions while retaining the whole-window audit. Do not infer a mixer fault or audible glitch. Keep Original and fixed buffering as defaults.
 
 Validation passed for the D13 Swift test, three display parser tests, 105 runner checks and seven audio audit tests. An incompatible Studio invocation and legacy evidence missing the window record both returned 2 as expected.
+
+## Reset diagnosis
+
+The same opt-in race command now emits RC7_SEGMENT. Run the previous build and evidence commands again and use the following audit on the new transcript.
+
+```sh
+python3 -B qualification/ark-consumer/audit_rc7.py "$PRIVATE_LOG" --segments
+```
+
+This includes the original whole-window checks. Starting after the field 800 pause, count calls to resetMotion from the invalid-image or stale-epoch branch. A stale epoch takes precedence if both conditions apply. Compare those counts to independently observed D7 generation changes. In preview/lotus_preview.c, finish_frame accepts exactly 200 raster rows. A different count clears the host image and its validity flag. In InteractivePreview.swift each such packet triggers resetMotion, which also resets D7 pacing. A count of invalid images alone cannot distinguish a game transition from a rendering defect.
+
+Measure 600 field increments by monotonic host uptime from 3000 to 3600 for forced NTSC and 2522 to 3122 for PAL. Observe geometry, screen changes, visibility and pacing generation throughout. Do not reset the presenter at either boundary. The audit requires a stable segment and the same absolute tolerance below 3 Hz. This average measures emulated field throughput. Presented frames and the existing recent five-sample estimate are separate metrics.
+
+Executable SHA-256 fdfd54ad7827c8ec35b7ba7c03bc0f846cb5a6511476ab159895b4e0262367e5. Same arm64 host, RC1, muted low latency, active desktop. Build completed with deprecation and linker alignment warnings.
+
+| Case | Invalid / stale | Generation changes | Last reset field | Final 600 Hz | Hidden samples | Recent Hz | Empty queue observations |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Digital HD NTSC | 851 / 0 | 851 | 2301 | 47.838 | 743 | 50.877 | 4 |
+| HRTF HQ PAL | 713 / 0 | 713 | 2000 | 40.815 | 2198 | 38.639 | 1 |
+| HRTF HQ NTSC | 851 / 0 | 851 | 2301 | 50.115 | 1823 | 53.378 | 3 |
+
+All reset totals matched invalid-image calls. No stale packets were observed. Both NTSC profiles stopped resetting at the same field. All three final segments retained their size, screen and pacing generation, yet throughput was low. Hidden observations were 743/1770, 2198/2198 and 1823/1825 respectively. Host load averages at launch were 10.57, 13.81 and 21.38. None qualified. Neither workload nor visibility was controlled enough to assign a cause to the slowdown. Instruction and audio counts passed. Empty observations are not proof of audible dropouts.
+
+The D13 Swift test, three display parser tests, 105 runner checks and eight audit tests passed. Keep the existing renderer and audio defaults. Next capture row-count distributions around transitions, then compare visible and occluded runs with identical workload and matched load. Avoid changing the 200-row acceptance rule until the source of the transitions is known.

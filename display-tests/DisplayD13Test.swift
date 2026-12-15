@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 @main struct DisplayD13Test {
@@ -35,6 +36,25 @@ import Foundation
             }
         }
         precondition(!DisplayQualification.acceptsPaula(args))
+        var probe = RaceProbe()
+        probe.reset(field: 1400, stale: false)
+        probe.reset(field: 1500, stale: true)
+        probe.begin(field: 3000, now: 10, generation: 4)
+        let size = CGSize(width: 1920, height: 990)
+        for _ in 0..<600 { probe.observe(visible: true, size: size, generation: 4) }
+        let segmentReport = probe.report(field: 3600, now: 20)
+        precondition(segmentReport.contains("invalid=1 stale=1 lastReset=1500"))
+        precondition(segmentReport.contains("hz=60.0") && segmentReport.contains("stable=true"))
+        precondition(probe.report(field: 3599, now: 20).contains("stable=false"))
+        precondition(probe.report(field: 3600, now: 10).contains("stable=false"))
+        for issue in 0..<5 {
+            var bad = probe
+            if issue == 0 { bad.screenChanged = true }
+            if issue == 1 { bad.reset(field: 3001, stale: false) }
+            bad.observe(visible: issue != 2, size: issue == 3 ? .zero : size,
+                        generation: issue == 4 ? 5 : 4)
+            precondition(bad.report(field: 3600, now: 20).contains("stable=false"))
+        }
         var q = DisplayQualification()
         var p = DisplayD7Pacing()
         var width = 1920

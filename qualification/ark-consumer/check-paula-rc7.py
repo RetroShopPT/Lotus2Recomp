@@ -31,7 +31,7 @@ def run(executable, media, mode, profile, region, race=False, evidence=False):
 
     lines = result.stdout.splitlines()
     for line in lines:
-        if line.startswith(("AUDIO_", "REALTIME_", "D12_RUNTIME", "D13_WINDOW", "D13_GATES", "GUI fault:", "PASS: actual game")):
+        if line.startswith(("AUDIO_", "REALTIME_", "D12_RUNTIME", "RC7_SEGMENT", "D13_WINDOW", "D13_GATES", "GUI fault:", "PASS: actual game")):
             print(line, flush=True)
     required = ["AUDIO_BACKEND ARK Original", "AUDIO_GUI_SMOKE ", "AUDIO_BUFFER_PASS profile=" + profile + " ",
                 "AUDIO_AV_PASS ", "PASS: actual game"]

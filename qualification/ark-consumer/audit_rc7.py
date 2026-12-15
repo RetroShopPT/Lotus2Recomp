@@ -121,17 +121,45 @@ def windows(text):
         yield (size, w, failures)
 
 
+def segments(text):
+    # This optional diagnosis never overrides a failed whole-window audit.
+    for label, block in zip(CASES, re.split(r"^BEGIN ", text, flags=re.M)[1:]):
+        lines = block.splitlines()[1:]
+        seg = fields(lines, "RC7_SEGMENT")
+        resets = int(fields(lines, "D13_WINDOW")["resets"])
+        ntsc = "ntsc-force" in label
+        end = 3600 if ntsc else 3122
+        seconds, hz = float(seg["seconds"]), float(seg["hz"])
+        invalid, stale, last = (int(seg[k]) for k in ("invalid", "stale", "lastReset"))
+        samples, hidden = int(seg["samples"]), int(seg["hidden"])
+        flags = [seg[k] for k in ("resized", "changed", "screen", "stable")]
+        if not (int(seg["end"]) == end and int(seg["start"]) == end - 600 and
+                0 < seconds < 240 and math.isclose(hz, 600 / seconds) and
+                min(invalid, stale, last, resets) >= 0 and last <= end and
+                0 <= hidden <= samples and all(x in ("true", "false") for x in flags)):
+            raise ValueError(f"Bad segment for {label}")
+        stable = flags[-1] == "true"
+        if stable and (samples < 600 or hidden or last > end - 600 or "true" in flags[:-1]):
+            raise ValueError("Inconsistent segment stability")
+        nominal = 7159090 / 119210 if ntsc else 7093790 / 141648
+        print(f"{label} invalid={invalid} stale={stale} observedResets={resets} lastReset={last} "
+              f"segmentHz={hz:.3f} stable={stable}")
+        yield stable and abs(hz - nominal) < 3
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--require-visible", action="store_true", help="Require a visible final window sample")
     parser.add_argument("--require-window", action="store_true",
                         help="Require stable post-resume visibility and D13 timestamp coverage at 120 Hz")
+    parser.add_argument("--segments", action="store_true", help="Also check the final 600 fields")
     options = parser.parse_args()
     try:
         log = options.log.read_text()
         rows = audit(log)
-        reports = list(windows(log)) if options.require_window else []
+        reports = list(windows(log)) if options.require_window or options.segments else []
+        results = list(segments(log)) if options.segments else []
     except (OSError, KeyError, ValueError, IndexError) as error:
         print("Invalid evidence", error, file=sys.stderr)
         return 2
@@ -142,7 +170,7 @@ def main():
         print(f"{label} drawable={size} visible={w['visible']} hidden={w['hidden']} "
               f"resets={w['resets']} lastGenerationValid={w['valid']}/{w['submitted']} "
               f"p95ms={w['p95ms']} issues={','.join(failures) or 'none'}")
-    return int(any(r[2] for r in reports) or any(not row[-1] or (options.require_visible and not row[-2]) for row in rows))
+    return int(not all(results) or any(r[2] for r in reports) or any(not row[-1] or (options.require_visible and not row[-2]) for row in rows))
 
 
 if __name__ == "__main__":

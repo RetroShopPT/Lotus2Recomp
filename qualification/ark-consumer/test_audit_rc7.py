@@ -72,6 +72,26 @@ class Evidence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(windows(bad))
 
+    def test_segments(self):
+        import contextlib
+        import io
+        from audit_rc7 import segments
+        log = sample()
+        for region, end, seconds, hz in [("pal", 3122, 12, 50), ("ntsc", 3600, 10, 60)]:
+            marker = f"REALTIME_DISPLAY timing={region}"
+            log = log.replace(marker, (
+                f"D13_WINDOW resets=851\nRC7_SEGMENT invalid=851 stale=0 lastReset=1800 "
+                f"start={end-600} end={end} seconds={seconds} hz={hz} samples=601 "
+                "hidden=0 resized=false changed=false screen=false stable=true\n" + marker))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(list(segments(log)), [True] * 3)
+            self.assertFalse(next(segments(log.replace("stable=true", "stable=false"))))
+            for bad in ["hidden=1", "seconds=0", "hz=nan", "end=3599", "changed=true"]:
+                key = bad.split("=")[0]
+                import re
+                with self.assertRaises(ValueError):
+                    next(segments(re.sub(key + r"=\S+", bad, log, count=1)))
+
     def test_records(self):
         rows = audit(sample())
         self.assertEqual(len(rows), 3)

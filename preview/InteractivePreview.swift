@@ -260,6 +260,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var d10Requested=false
     private let qualifyDisplay = CommandLine.arguments.contains("--display-evidence") || CommandLine.arguments.contains("--paula-race-evidence")
     private var qualification = DisplayQualification()
+    private let raceEvidence = CommandLine.arguments.contains("--paula-race-evidence")
+    private var raceProbe = RaceProbe()
     private var measureHostTiming: Bool { d10Governor.enabled || qualifyDisplay }
     private var busy=false,paused=false,ready=false,closing=false
     private var status=LotusPreviewStatus()
@@ -1724,7 +1726,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if smoke || audioSmoke {print("GUI fault: \(err)");exit(3)}
             return
         }
-        if packet.status.valid_image==0 || packet.epoch != epoch {presenter.resetMotion()}
+        if packet.status.valid_image==0 || packet.epoch != epoch {
+            if raceEvidence && qualification.started {
+                raceProbe.reset(field: packet.status.frame, stale: packet.epoch != epoch)
+            }
+            presenter.resetMotion()
+        }
         if let rgba=packet.rgba {
             guard presenter.upload(rgba,sequence:packet.status.valid_image != 0 && packet.epoch==epoch ? packet.status.frame:nil) else{
                 #if PAULA_HD_RC2
@@ -1742,6 +1749,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             attractCapture.offer(rgba,now:ProcessInfo.processInfo.systemUptime,sequence:packet.status.frame,valid:packet.status.valid_image != 0)
         }
         observeD10()
+        if raceEvidence && packet.status.frame == (activeVideo == .ntsc ? 3000 : 2522) {
+            raceProbe.begin(field: packet.status.frame, now: ProcessInfo.processInfo.systemUptime,
+                            generation: presenter.d7Pacing.generation)
+        }
         if qualifyDisplay { sampleDisplayWindow() }
         updateFPS()
         #if PAULA_HD_RC2
@@ -1856,6 +1867,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             var displayPassed = !displaySmoke
             if displaySmoke && qualifyDisplay {
                 sampleDisplayWindow()
+                if raceEvidence {
+                    print(raceProbe.report(field: status.frame, now: ProcessInfo.processInfo.systemUptime))
+                }
                 print(qualification.report(pacing: presenter.d7Pacing, field: status.frame))
                 fflush(stdout)
             }
@@ -1995,6 +2009,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private func sampleDisplayWindow() {
         guard qualification.started else { return }
         let visible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+        if raceEvidence && raceProbe.started {
+            raceProbe.observe(visible: visible, size: game.drawableSize, generation: presenter.d7Pacing.generation)
+        }
         qualification.observe(visible: visible, focused: window.isKeyWindow && NSApp.isActive,
                               width: Int(game.drawableSize.width), height: Int(game.drawableSize.height),
                               pacing: presenter.d7Pacing)
@@ -2004,6 +2021,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     func windowDidChangeScreen(_ notification:Notification){
         if qualifyDisplay { qualification.screenChanged() }
+        if raceEvidence && raceProbe.started { raceProbe.screenChanged = true }
         d8ForcedSDR=false;if game != nil{updatePresentationRate()}
     }
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}

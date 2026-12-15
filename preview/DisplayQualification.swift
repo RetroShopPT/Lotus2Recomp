@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 // Host-only evidence for the scripted post-pause window. No feedback into the
@@ -107,5 +108,49 @@ struct DisplayQualification {
             "unobserved=\(pacing.unobserved) intervals=\(pacing.intervalCount)",
             "coverageOK=\(pacing.sufficientCoverage) p50ms=\(ms(pacing.percentile(0.5))) p95ms=\(ms(pacing.percentile(0.95)))"
         ].joined(separator: " ")
+    }
+}
+
+// Independent field clock. Never reset renderer state to start this measurement.
+struct RaceProbe {
+    private var invalid = 0, staleCount = 0
+    private var lastReset: UInt64 = 0
+    private var start: UInt64 = 0
+    private var time = 0.0
+    private var token: UInt64 = 0
+    private var initial: CGSize?
+    private var hidden = 0, samples = 0
+    private var resized = false, changed = false
+    var screenChanged = false
+    var started: Bool { start > 0 }
+
+    mutating func reset(field: UInt64, stale: Bool) {
+        if stale { staleCount += 1 } else { invalid += 1 }
+        lastReset = field
+    }
+    mutating func begin(field: UInt64, now: Double, generation: UInt64) {
+        start = field
+        time = now
+        token = generation
+    }
+    mutating func observe(visible: Bool, size: CGSize, generation: UInt64) {
+        guard started else { return }
+        if initial == nil { initial = size }
+        samples += 1
+        if !visible { hidden += 1 }
+        resized = resized || initial != size
+        changed = changed || token != generation
+    }
+    func report(field: UInt64, now: Double) -> String {
+        let span = field >= start ? field - start : 0
+        let elapsed = now - time
+        let hz = elapsed > 0 ? Double(span) / elapsed : 0
+        let size = initial ?? .zero
+        let stable = started && span == 600 && elapsed > 0 && samples >= 600 &&
+            size.width > 0 && size.height > 0 && !resized && !changed &&
+            !screenChanged && hidden == 0 && lastReset <= start
+        return "RC7_SEGMENT invalid=\(invalid) stale=\(staleCount) lastReset=\(lastReset) " +
+            "start=\(start) end=\(field) seconds=\(elapsed) hz=\(hz) samples=\(samples) " +
+            "hidden=\(hidden) resized=\(resized) changed=\(changed) screen=\(screenChanged) stable=\(stable)"
     }
 }
