@@ -1,4 +1,4 @@
-/* NEO68K MC68000 Timing T2 and Classic RC1 profiles for the Lotus chipset. */
+/* NEO68K MC68000 Timing T3 and Classic RC1 profiles for the Lotus chipset. */
 #include "neo68k_bus_cpu.h"
 static NeoBusCpu cpu;
 static NeoGuestClock clock_state;
@@ -14,11 +14,11 @@ static int project_time(uint64_t tick) {
 }
 static NeoBusReply respond(void *context,const NeoBusCycle *cycle,uint64_t tick) {
  (void)context;
- /* The T2 scheduler completes a transfer at the deadline before the
+ /* The T3 scheduler completes a transfer at the deadline before the
   * matching host event. Expose the correct MMIO time now, then project
   * Copper, raster and IRQ after neo_bcpu_run returns. RC1 retains its
   * previous ordering. There are no earlier unserved Copper deadlines. */
- if(neo_profile==NEO_BCPU_PROFILE_TIMING_T2 && tick==clock_state.next_event){
+ if(neo_profile==NEO_BCPU_PROFILE_TIMING_T3 && tick==clock_state.next_event){
   if(tick/4<beam.cpu_cycles || tick!=copper.next_tick*4)
    return (NeoBusReply){NEO_REPLY_BERR,0,0};
   beam.cpu_cycles=audio_write_cycle=tick/4;
@@ -100,13 +100,20 @@ static int neo_step(uint32_t p1,uint32_t p2,uint32_t frames){
   NeoBusCpuStatus s=neo_bcpu_run(&cpu,&clock_state);
   retired+=s==NEO_BCPU_RETIRED;exceptions+=s==NEO_BCPU_EXCEPTED;
   if(!project_time(clock_state.now))return fail("NEO68K chipset projection failed");
-  if(s==NEO_BCPU_UNSUPPORTED||s==NEO_BCPU_FAULT||s==NEO_BCPU_INVALID)
-   return fail("NEO68K CPU stopped; restart with Musashi");
-  if(clock_state.now==clock_state.next_event){
-   if(!neo_bcpu_irq(&cpu,copper_irq(&copper)))return fail("NEO68K IRQ rejected");
+  /* A rejected odd access consumes no ticks. At equality the Copper
+   * event is now serviced. Advance the deadline before the T3 handoff.
+   * The failed phase cannot sample IRQ until the exception is active. */
+  int at_event=clock_state.now==clock_state.next_event;
+  if(at_event){
    clock_state.next_event=copper.next_tick*4;
    if(clock_state.next_event<=clock_state.now)return fail("NEO68K deadline failed");
   }
+  if(s==NEO_BCPU_FAULT && neo_profile==NEO_BCPU_PROFILE_TIMING_T3 &&
+     neo_bcpu_address_error_t3(&cpu,&clock_state)==NEO_BCPU_PROGRESS)
+   s=NEO_BCPU_PROGRESS;
+  if(s==NEO_BCPU_UNSUPPORTED||s==NEO_BCPU_FAULT||s==NEO_BCPU_INVALID)
+   return fail("NEO68K CPU stopped. Restart with Musashi.");
+  if(at_event && !neo_bcpu_irq(&cpu,copper_irq(&copper)))return fail("NEO68K IRQ rejected");
  }
  return fail("NEO68K operation budget exceeded");
 }

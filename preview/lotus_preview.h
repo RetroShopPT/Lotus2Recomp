@@ -21,9 +21,9 @@ int lotus_preview_open(const char *adf);
 /* Select before open only. Faults never replay via Musashi. */
 unsigned lotus_preview_neo68k_available(void);
 int lotus_preview_select_rc1(void);
-int lotus_preview_select_t2(void);
+int lotus_preview_select_t3(void);
 /* Verify the initialized CPU profile, independently of UI preferences. */
-int lotus_preview_t2_active(void);
+int lotus_preview_t3_active(void);
 uint64_t lotus_preview_neo68k_retired(void);
 /* Before open only. 0 = original PAL; 1 = experimental non-interlaced NTSC.
    Returns 1 when accepted, 0 for invalid or already-open selection. */

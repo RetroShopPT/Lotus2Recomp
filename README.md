@@ -771,3 +771,8 @@ See [Controller feedback Dev 10](docs/CONTROLLER-FEEDBACK-DEV10.md). Native Cont
 The 68000 adapter now selects a pinned timing profile before opening
 the machine. The CPU Engine menu keeps Classic RC1 and Musashi available.
 See the [continuity log](docs/CONTINUITY.md) for the qualification scope.
+
+The progressive build selects **NEO68K 68000 Timing T3** on its first
+normal launch, including an upgrade from 0.29. See the [build and test
+record](qualification/neo68k-t3/README.md) for reproduction steps and
+limits on hardware accuracy.

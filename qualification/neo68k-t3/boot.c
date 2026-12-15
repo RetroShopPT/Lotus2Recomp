@@ -11,9 +11,9 @@ int main(int argc, char **argv) {
         (strcmp(argv[3], "1") && strcmp(argv[3], "2"))) return 2;
     const unsigned stride = (unsigned)(argv[3][0] - '0');
     assert(lotus_preview_set_ntsc(!strcmp(argv[2], "ntsc")));
-    assert(lotus_preview_select_t2() && !lotus_preview_t2_active());
-    assert(!lotus_preview_open(argv[1]) && lotus_preview_t2_active());
-    assert(!lotus_preview_select_rc1() && !lotus_preview_select_t2());
+    assert(lotus_preview_select_t3() && !lotus_preview_t3_active());
+    assert(!lotus_preview_open(argv[1]) && lotus_preview_t3_active());
+    assert(!lotus_preview_select_rc1() && !lotus_preview_select_t3());
     assert(lotus_preview_audio_enable() && lotus_preview_audio_backend() == 1);
     LotusPreviewStatus s = {0};
     LotusAudioStatus a = {0};
@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
     lotus_preview_audio_status(&a);
     assert(frames && frames == a.frames && !a.dropped_frames && s.disk_reads);
     assert(lotus_preview_neo68k_retired() && lotus_preview_audio_finish());
-    printf("T2 %s fields=%"PRIu64" cycles=%"PRIu64" retired=%"PRIu64
+    printf("T3 %s fields=%"PRIu64" cycles=%"PRIu64" retired=%"PRIu64
            " pc=%x reads=%u pcm=%"PRIu64" hash=%016"PRIx64"\n",
            argv[2], s.frame, s.cycles, lotus_preview_neo68k_retired(),
            s.pc, s.disk_reads, frames, hash);

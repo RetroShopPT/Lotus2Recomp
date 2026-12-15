@@ -1003,10 +1003,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             precondition(Double(lotus_preview_cpu_hz())==video.cpuHz && Double(lotus_preview_frame_cycles())==video.frameCycles)
             if legacyAudio{precondition(lotus_preview_audio_select_legacy() != 0)}
             if engine == .rc1{precondition(lotus_preview_select_rc1() != 0)}
-            if engine == .t2{precondition(lotus_preview_select_t2() != 0)}
+            if engine == .t3{precondition(lotus_preview_select_t3() != 0)}
 
             let code=path.withCString{lotus_preview_open($0)}
-            if code == 0 {precondition((lotus_preview_t2_active() != 0) == (engine == .t2))}
+            if code == 0 {precondition((lotus_preview_t3_active() != 0) == (engine == .t3))}
             let pcmEnabled=code==0 ? lotus_preview_audio_enable() != 0:false
             let backend=lotus_preview_audio_backend()==1 ? "ARK Original":"Original"
             let tapped=(wantsSpatial || wantsStudio) && pcmEnabled && lotus_preview_audio_raw4_start() != 0
@@ -1369,9 +1369,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let cpuDiagnostic=" engine=\(activeEngine.rawValue) native=\(packet.nativeCount) fetched=\(packet.fetchedCount)"
         let nativeOK=packet.fetchedCount>0 && (activeEngine == .hybrid ? packet.nativeCount>0 && packet.nativeCount<=packet.fetchedCount:packet.nativeCount==0)
         #else
-        let cpuStatus=activeEngine == .t2 ? "NEO68K 68000 T2" : (activeEngine == .rc1 ? "NEO68K RC1" : "Musashi")
+        let cpuStatus=activeEngine == .t3 ? "NEO68K 68000 T3" : (activeEngine == .rc1 ? "NEO68K RC1" : "Musashi")
         let cpuDiagnostic=" engine=\(activeEngine.rawValue) neoRetired=\(packet.neoRetired)"
-        let nativeOK=(activeEngine == .rc1 || activeEngine == .t2) ? packet.neoRetired>0 : packet.neoRetired==0
+        let nativeOK=(activeEngine == .rc1 || activeEngine == .t3) ? packet.neoRetired>0 : packet.neoRetired==0
         #endif
         statusLabel.stringValue="\(cpuStatus)  •  \(activeVideo.shortName)  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
         if !configuration.showDiagnostics {statusLabel.stringValue="\(activeEngine.title) • \(activeVideo.shortName) • \(presenter.mode.name)"}
@@ -1530,7 +1530,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let modes=["--spatial-audio-smoke-test","--studio-audio-smoke-test","--paula-studio-private"]
             let chosen=modes.filter{args.contains($0)}
             let bufferFlags=PaulaBufferProfile.allCases.map{"--buffer="+$0.rawValue}
-            let allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--cpu-rc1","--cpu-t2","--windowed"]+bufferFlags)
+            let allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--cpu-rc1","--cpu-t3","--windowed"]+bufferFlags)
             let audioOnly=chosen.count==1 && args.dropFirst().filter({!$0.hasPrefix("--")}).count==1 &&
                 args.dropFirst().filter({$0.hasPrefix("--")}).allSatisfy{allowed.contains($0)} &&
                 args.filter({$0.hasPrefix("--buffer=")}).count<=1

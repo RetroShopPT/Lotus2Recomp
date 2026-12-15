@@ -34,7 +34,7 @@ def build(source, destination, private=None):
         headings = re.findall(r"^## (\d+)\. ", raw, re.M)
         if headings != [str(i) for i in range(1,14)]:
             raise ValueError("Incomplete or out-of-order chapters: "+code)
-        if not all(token in raw for token in ("0.30", "Timing T2", "LOTUS_D8_MASK", "F5/F9", ".lotusbackup", "Sparkle", "GameController")):
+        if not all(token in raw for token in ("0.30", "Timing T3", "LOTUS_D8_MASK", "F5/F9", ".lotusbackup", "Sparkle", "GameController")):
             raise ValueError("Required manual topics absent: "+code)
         page = render(raw, code, index, footer).encode()
         filename = "Manual-"+code+".html"

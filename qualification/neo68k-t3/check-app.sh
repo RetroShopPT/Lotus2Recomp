@@ -31,14 +31,14 @@ assert int(values['gamePrompt']) < int(values['frame'])
 assert int(values['inputs']) == 31 and int(values['presented']) > 100
 assert int(values['errors']) == int(values['drops']) == 0
 assert int(values['valid']) > 1500 and int(values['nonzero']) > 0
-assert (int(values['neoRetired']) > 0) == (engine in ('rc1', 't2'))
+assert (int(values['neoRetired']) > 0) == (engine in ('rc1', 't3'))
 baseline = {'rc1-pal': '9cc597dd54302633', 'musashi-pal': '1d55728b099dbb93'}
 if label in baseline:
     assert 'hash=' + baseline[label] + ' ' in log
 PY
 }
-run_race default-pal t2 --pal
-run_race default-ntsc t2 --ntsc-force
+run_race default-pal t3 --pal
+run_race default-ntsc t3 --ntsc-force
 run_race rc1-pal rc1 --pal --cpu-rc1
 run_race musashi-pal musashi --pal --cpu-musashi
 "$bin" --audio-smoke-test --pal "$adf" >"$out/pause.log" 2>&1 || {
@@ -46,5 +46,5 @@ run_race musashi-pal musashi --pal --cpu-musashi
     exit 1
 }
 grep -F 'PASS: actual game pause overlay' "$out/pause.log"
-grep -E 'AUDIO_GUI_SMOKE .*pause=true engine=t2 neoRetired=[1-9]' "$out/pause.log"
-echo "PASS packaged Timing T2 and compatibility checks"
+grep -E 'AUDIO_GUI_SMOKE .*pause=true engine=t3 neoRetired=[1-9]' "$out/pause.log"
+echo "PASS packaged Timing T3 and compatibility checks"

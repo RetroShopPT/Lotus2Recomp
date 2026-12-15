@@ -3,13 +3,13 @@ import Foundation
 // Original, game-independent preference model. Adapters apply runtime-safe
 // settings immediately and choose the CPU engine before opening the game.
 enum AmigaCPUEngine: String, Codable, CaseIterable {
-    case hybrid, musashi, rc1, t2
+    case hybrid, musashi, rc1, t3
     var title: String {
         switch self {
         case .hybrid: return "AmigaRecompKit (Hybrid)"
         case .musashi: return "Musashi (Compatibility)"
         case .rc1: return "NEO68K Classic 1.0 RC1"
-        case .t2: return "NEO68K 68000 Timing T2 (Experimental)"
+        case .t3: return "NEO68K 68000 Timing T3 (Experimental)"
         }
     }
     static var neoLinked:Bool {
@@ -20,7 +20,7 @@ enum AmigaCPUEngine: String, Codable, CaseIterable {
         #endif
     }
     func available(hybrid:Bool,neo:Bool)->Bool {
-        switch self{case .hybrid:return hybrid;case .musashi:return true;case .rc1,.t2:return neo}
+        switch self{case .hybrid:return hybrid;case .musashi:return true;case .rc1,.t3:return neo}
     }
     func effective(hybrid:Bool,neo:Bool)->Self{available(hybrid:hybrid,neo:neo) ? self:.musashi}
     static func resolve(_ arguments: [String], preferred: Self, hybridAvailable: Bool, automated: Bool,neoAvailable:Bool=false) throws -> Self {
@@ -30,7 +30,7 @@ enum AmigaCPUEngine: String, Codable, CaseIterable {
         if let arg=options.first {
             guard let e=Self(rawValue:String(arg.dropFirst(6))) else {throw ConfigurationError.unknownEngine}
             result=e
-        } else {result=automated ? (neoAvailable ? .t2:(hybridAvailable ? .hybrid:.musashi)):preferred}
+        } else {result=automated ? (neoAvailable ? .t3:(hybridAvailable ? .hybrid:.musashi)):preferred}
         if !result.available(hybrid:hybridAvailable,neo:neoAvailable) {
             if !options.isEmpty {throw ConfigurationError.unavailableEngine}
             return .musashi
@@ -79,7 +79,7 @@ struct AmigaFPSMeter {
     }
 }
 struct AmigaGameConfiguration: Codable, Equatable {
-    var engine:AmigaCPUEngine = AmigaCPUEngine.neoLinked ? .t2:.hybrid
+    var engine:AmigaCPUEngine = AmigaCPUEngine.neoLinked ? .t3:.hybrid
     var displayMode:Int = 3
     var intensity:Double = 1
     var aspect43=false
@@ -144,11 +144,11 @@ struct AmigaGameConfiguration: Codable, Equatable {
     // One-time upgrade policy for the 0.30 progressive tester. Keep the
     // marker outside settings backups so restoring an old backup does not
     // repeat the forced default. Explicit later choices remain authoritative.
-    private static let timingDefaultMigrationKey="LotusCPU.TimingT2Default.030"
+    private static let timingDefaultMigrationKey="LotusCPU.TimingT3Default.030"
     static func loadForProgressiveLaunch(_ defaults:UserDefaults,neoAvailable:Bool)->Self {
         var value=load(defaults)
         if neoAvailable && !defaults.bool(forKey:timingDefaultMigrationKey){
-            value.engine = .t2
+            value.engine = .t3
             value.save(defaults)
             defaults.set(true,forKey:timingDefaultMigrationKey)
         }
@@ -191,7 +191,7 @@ struct AmigaGameConfiguration: Codable, Equatable {
         previous.volume=0.73;previous.swapPorts=true;previous.selectVideo(.enhanced)
         previous.save(md)
         precondition(loadForProgressiveLaunch(md,neoAvailable:false)==previous)
-        var expected=previous;expected.engine = .t2
+        var expected=previous;expected.engine = .t3
         precondition(loadForProgressiveLaunch(md,neoAvailable:true)==expected)
         precondition(load(md)==expected)
         previous.save(md)
@@ -199,19 +199,19 @@ struct AmigaGameConfiguration: Codable, Equatable {
         previous.engine = .musashi
         previous.save(md)
         precondition(loadForProgressiveLaunch(md,neoAvailable:true)==previous)
-        let requestedT2=try AmigaCPUEngine.resolve(["--cpu-t2"],preferred:.musashi,hybridAvailable:false,automated:false,neoAvailable:true)
-        let savedT2=try AmigaCPUEngine.resolve([],preferred:.t2,hybridAvailable:false,automated:false,neoAvailable:true)
-        precondition(requestedT2 == .t2 && savedT2 == .t2)
-        precondition(!AmigaCPUEngine.t2.available(hybrid:true,neo:false))
-        let defaultT2=try AmigaCPUEngine.resolve([],preferred:.musashi,hybridAvailable:false,automated:true,neoAvailable:true)
-        precondition(defaultT2 == .t2)
+        let requestedTiming=try AmigaCPUEngine.resolve(["--cpu-t3"],preferred:.musashi,hybridAvailable:false,automated:false,neoAvailable:true)
+        let savedTiming=try AmigaCPUEngine.resolve([],preferred:.t3,hybridAvailable:false,automated:false,neoAvailable:true)
+        precondition(requestedTiming == .t3 && savedTiming == .t3)
+        precondition(!AmigaCPUEngine.t3.available(hybrid:true,neo:false))
+        let defaultTiming=try AmigaCPUEngine.resolve([],preferred:.musashi,hybridAvailable:false,automated:true,neoAvailable:true)
+        precondition(defaultTiming == .t3)
         let cleanKey="LotusCPU.CleanInstallTest."+UUID().uuidString
         let clean=UserDefaults(suiteName:cleanKey)!
         defer{clean.removePersistentDomain(forName:cleanKey)}
-        precondition(loadForProgressiveLaunch(clean,neoAvailable:true).engine == .t2)
-        print("PASS: 68000 Timing T2 default, clean install and 0.29 migration, later RC1 and Musashi choices preserved")
+        precondition(loadForProgressiveLaunch(clean,neoAvailable:true).engine == .t3)
+        print("PASS: 68000 Timing T3 default, clean install and 0.29 migration, later RC1 and Musashi choices preserved")
 
-        for args in [["--cpu-hybrid","--cpu-musashi"],["--cpu-native"],["--cpu-hybrid"],["--cpu-rc1"],["--cpu-t2"],["--cpu-t2","--cpu-rc1"]] {
+        for args in [["--cpu-hybrid","--cpu-musashi"],["--cpu-native"],["--cpu-hybrid"],["--cpu-rc1"],["--cpu-t3"],["--cpu-t3","--cpu-rc1"]] {
             do {
                 _=try AmigaCPUEngine.resolve(args,preferred:.hybrid,hybridAvailable:false,automated:false)
                 preconditionFailure("invalid engine accepted")

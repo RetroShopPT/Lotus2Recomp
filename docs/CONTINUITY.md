@@ -133,3 +133,15 @@ unforced T2 PAL run reached 3,128 fields with 47,929,188 instructions,
 This checkpoint was never posted to Sparkle. Next, qualify the newer T3
 exception timing before selecting the profile for distribution. Physical
 timing, full board DMA and manual two-player coverage remain open.
+
+## 2026-12-15 · Progressive 0.30, build 30
+
+The released default is MC68000 Timing T3 from AmigaRecompKit 66ef6ea.
+The earlier T2 experiment at d5c795d remained internal. The first regular
+0.30 launch sets only the CPU preference once. Classic RC1 and Musashi
+remain selectable. See the [integration notes and results](../qualification/neo68k-t3/README.md)
+for pinning, qualification, the two ordered trace passes and the isolated
+Sparkle upgrade. The app uses the previously stored local reference.
+No disk image or game-derived AOT output was added to the release.
+Further work requires real board timing, live board-specific DMA grants
+and controlled one- and two-player sessions.

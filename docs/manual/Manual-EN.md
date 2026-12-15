@@ -2,7 +2,7 @@
 
 **Manual edition:** 0.30 | 15 December 2026
 
-Private test package 0.30: Display D12, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K 68000 Timing T2 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.30: Display D12, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 ## 1. Getting started
 
@@ -100,9 +100,9 @@ Direct EDR (no bloom) is a new D12 launch-only option, default off. It uses a di
 
 ## 5. CPU Engine
 
-NEO68K 68000 Timing T2 is the experimental default in 0.30. On the first normal launch the app selects T2 once and keeps your other settings. T2 models the order and timing of 68000 memory accesses, prefetch and internal delays. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
+NEO68K 68000 Timing T3 is the experimental default in 0.30. On the first normal launch the app selects T3 once and keeps your other settings. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
 
-In Interface Studio > CPU Engine, check the active CPU and the selection for the next launch. Choose Classic 1.0 RC1 for the previous profile or Musashi for compatibility. Quit and reopen to switch. Your choice is saved. The app stops on a CPU fault without replaying the instruction. To recover, launch with `--cpu-musashi` and save your preferred CPU in the menu. `--cpu-rc1` and `--cpu-t2` are also available. Hybrid/AOT remains separate and unavailable in this build. The ADF stays on your Mac.
+In Interface Studio > CPU Engine, check the active CPU and the selection for the next launch. Choose Classic 1.0 RC1 for the previous profile or Musashi for compatibility. Quit and reopen to switch. Your choice is saved. The app stops on a CPU fault without replaying the instruction. To recover, launch with `--cpu-musashi` and save your preferred CPU in the menu. `--cpu-rc1` and `--cpu-t3` are also available. Hybrid/AOT remains separate and unavailable in this build. The ADF stays on your Mac.
 
 ## 6. Audio
 

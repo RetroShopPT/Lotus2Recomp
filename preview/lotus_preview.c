@@ -220,18 +220,18 @@ int lotus_preview_select_rc1(void){
  return 0;
 #endif
 }
-int lotus_preview_select_t2(void){
+int lotus_preview_select_t3(void){
 #ifdef LOTUS_NEO68K
  if(opened)return 0;
- neo_profile=NEO_BCPU_PROFILE_TIMING_T2;return 1;
+ neo_profile=NEO_BCPU_PROFILE_TIMING_T3;return 1;
 #else
  return 0;
 #endif
 }
-int lotus_preview_t2_active(void){
+int lotus_preview_t3_active(void){
 #ifdef LOTUS_NEO68K
- return opened && neo_profile==NEO_BCPU_PROFILE_TIMING_T2
-     && cpu.strict_illegal==NEO_BCPU_PROFILE_TIMING_T2;
+ return opened && neo_profile==NEO_BCPU_PROFILE_TIMING_T3
+     && cpu.strict_illegal==NEO_BCPU_PROFILE_TIMING_T3;
 #else
  return 0;
 #endif

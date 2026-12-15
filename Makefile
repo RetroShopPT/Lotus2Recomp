@@ -32,10 +32,10 @@ $(BUILD)/ocs_metal_probe: $(SRC)/ocs_metal_probe.swift | $(BUILD)
 # Optional pinned AmigaRecompKit Original audio runtime. The app remains one
 # product; both original backends can be selected in the linked executable.
 ARK_SOURCE ?=
-# Both 68000 profiles come from one checked build of the Timing T2 tree.
-# The historical RC1 checkout cannot provide the Timing T2 API.
+# Both 68000 profiles come from one checked build of the Timing T3 tree.
+# The historical RC1 checkout cannot provide the Timing T3 API.
 ifneq ($(strip $(NEO68K_RC1_SOURCE)),)
-$(error Use NEO68K_SOURCE with the pinned Timing T2 checkout for 0.30)
+$(error Use NEO68K_SOURCE with the pinned Timing T3 checkout for 0.30)
 endif
 NEO68K_SOURCE ?=
 NEO68K_FLAGS =
@@ -47,25 +47,27 @@ $(error The NEO68K consumer also needs ARK_SOURCE)
 endif
 NEO68K_FLAGS = -DLOTUS_NEO68K -I "$(NEO68K_SOURCE)/native"
 NEO68K_SWIFT_FLAGS = -D LOTUS_NEO68K_UI
-NEO68K_LIB = $(BUILD)/libneo68k-t2.a
+NEO68K_LIB = $(BUILD)/libneo68k-t3.a
 NEO68K_NAMES = neo68k_bus_cpu neo68k_bus_exception neo68k_bus_prefetch neo68k_runtime neo68k_exception neo68k_memory_bridge neo68k_ram_flight neo68k_exception_flight
 .PHONY: neo68k-pin-check
 neo68k-pin-check:
-	test "$$(git -C "$(NEO68K_SOURCE)" rev-parse HEAD)" = 84b1aa3c0dacc828358982499f535dfab52b19d0
+	test "$$(git -C "$(NEO68K_SOURCE)" rev-parse HEAD)" = 66ef6eafeb176867a41f04e2408c221c3776b43d
 	test -z "$$(git -C "$(NEO68K_SOURCE)" status --porcelain -- native)"
-$(BUILD)/neo68k-t2/%.o: $(NEO68K_SOURCE)/native/%.c | $(BUILD) neo68k-pin-check
-	mkdir -p $(BUILD)/neo68k-t2
+$(BUILD)/neo68k-t3/%.o: $(NEO68K_SOURCE)/native/%.c | $(BUILD) neo68k-pin-check
+	mkdir -p $(BUILD)/neo68k-t3
 	$(CC) $(CFLAGS) -Werror -I "$(NEO68K_SOURCE)/native" -c $< -o $@
-$(NEO68K_LIB): $(addprefix $(BUILD)/neo68k-t2/,$(addsuffix .o,$(NEO68K_NAMES)))
+$(NEO68K_LIB): $(addprefix $(BUILD)/neo68k-t3/,$(addsuffix .o,$(NEO68K_NAMES)))
 	ar rcs $@ $^
 .PHONY: neo68k-adapter-check
 neo68k-adapter-check: $(BUILD)/neo68k_adapter_test
-	$(BUILD)/neo68k_adapter_test t2
+	$(BUILD)/neo68k_adapter_test t3
 	$(BUILD)/neo68k_adapter_test rc1
-$(BUILD)/neo68k_adapter_test: qualification/neo68k-t2/adapter_test.c preview/lotus_preview.c preview/lotus_preview.h preview/lotus_neo68k.inc $(NEO68K_LIB) $(HEADERS) $(OBJECTS) | $(BUILD) neo68k-pin-check
+	$(BUILD)/neo68k_adapter_test odd
+	$(BUILD)/neo68k_adapter_test irq
+$(BUILD)/neo68k_adapter_test: qualification/neo68k-t3/adapter_test.c preview/lotus_preview.c preview/lotus_preview.h preview/lotus_neo68k.inc $(NEO68K_LIB) $(HEADERS) $(OBJECTS) | $(BUILD) neo68k-pin-check
 	$(CC) $(CFLAGS) -Werror -UNDEBUG $(NEO68K_FLAGS) -I "$(SRC)" -I "$(MUSASHI)" -I preview $< $(OBJECTS) $(NEO68K_LIB) -o $@
 
-$(BUILD)/neo68k_boot: qualification/neo68k-t2/boot.c $(BUILD)/lotus_preview_ark.o $(NEO68K_LIB) $(OBJECTS)
+$(BUILD)/neo68k_boot: qualification/neo68k-t3/boot.c $(BUILD)/lotus_preview_ark.o $(NEO68K_LIB) $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror -UNDEBUG -I preview $< $(BUILD)/lotus_preview_ark.o $(NEO68K_LIB) $(OBJECTS) $(PREVIEW_ARK_LIBS) -o $@
 .PHONY: neo68k-boot-check
 neo68k-boot-check: $(BUILD)/neo68k_boot

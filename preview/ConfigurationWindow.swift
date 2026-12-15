@@ -662,8 +662,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             let info=text(engineMessage());engineInfo=info;contents.addArrangedSubview(info);info.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
             row("Diagnostics",toggle(config.showDiagnostics,#selector(diagnosticsChanged(_:))))
             if AmigaCPUEngine.neoLinked {
-                note("NEO68K 68000 Timing T2 — DEFAULT | EXPERIMENTAL")
-                note("Timing T2 schedules 68000 memory accesses, prefetch and internal delays. The Lotus chipset model is approximate. Physical cycle accuracy remains unverified.")
+                note("NEO68K 68000 Timing T3 — DEFAULT | EXPERIMENTAL")
+                note("Timing T3 schedules 68000 memory accesses, prefetch, interrupts and address exceptions. Chipset timing is approximate. Physical cycle accuracy remains unverified.")
                 note("Choose Classic RC1 to use the previous timing profile or Musashi for compatibility. Quit and reopen to switch. Hybrid/AOT is unavailable in this build.")
             }else{
                 note(hybridAvailable ? "Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet." : "Musashi is the available compatibility engine in this build. CPU selection applies at the next launch.")
@@ -1041,13 +1041,13 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(cpuPicker.indexOfSelectedItem==AmigaCPUEngine.allCases.firstIndex(of:state.engine)!)
         let cpuEdits = AmigaCPUEngine.neoLinked ? 2 : 0
         if AmigaCPUEngine.neoLinked {
-            precondition(state.engine == .t2)
-            precondition(cpuPicker.selectedItem?.title == AmigaCPUEngine.t2.title)
+            precondition(state.engine == .t3)
+            precondition(cpuPicker.selectedItem?.title == AmigaCPUEngine.t3.title)
             precondition(cpuPicker.item(at:2)?.isEnabled == true && cpuPicker.item(at:3)?.isEnabled == true)
             choose(#selector(engineChanged(_:)),2)
             precondition(state.engine == .rc1)
             choose(#selector(engineChanged(_:)),3)
-            precondition(state.engine == .t2)
+            precondition(state.engine == .t3)
         }
         precondition(updates == cpuEdits)
         choose(#selector(engineChanged(_:)),1);toggle(#selector(diagnosticsChanged(_:)),false)
