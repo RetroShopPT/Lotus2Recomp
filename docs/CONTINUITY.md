@@ -159,3 +159,9 @@ Sparkle upgrade. The app uses the previously stored local reference.
 No disk image or game-derived AOT output was added to the release.
 Further work requires real board timing, live board-specific DMA grants
 and controlled one- and two-player sessions.
+
+## 15 December 2026 — Controller Engine Dev 12
+
+[Input Monitor](CONTROLLER-DEV12.md) joins the Controller Dev 11 and D13 work with Progressive 0.30 Timing T3 at merge `84aa4335ddf74f06628d7f954bdfb55d6ec9842b`. The component source matches kit `1a49eedf36cfa22a07c9e56a3eebbb44b9818aae`. The live plot follows the current two slots. Only selected Classic HID sources populate the host timing window during gameplay.
+
+Compatibility and Hybrid passed 53 checks each. The native probe reported no controllers, so physical checks and latency measurements are pending. The manual explains how to distinguish unavailable readings from a zero delay. No installed version or update channel changed. Next, exercise both physical slots, reconnect and focus behavior, GPA swaps and external timing measurements.

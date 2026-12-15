@@ -111,7 +111,7 @@ $(BUILD)/lotus_preview.o: preview/lotus_preview.c preview/lotus_preview.h $(HEAD
 	$(CC) $(CFLAGS) -Werror -I "$(SRC)" -I "$(MUSASHI)" -I preview -c $< -o $@
 $(BUILD)/preview_core_test: preview/preview_core_test.c preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
-$(BUILD)/classic_hid.o: preview/classic_hid.c preview/classic_hid.h | $(BUILD)
+$(BUILD)/classic_hid.o: preview/classic_hid.c preview/classic_hid.h controller-engine/ControllerEngineInputTrace.h controller-engine/HIDAxisValue.inc | $(BUILD)
 	$(CC) $(CFLAGS) -Werror -c $< -o $@
 $(BUILD)/display_compare.o: preview/display_compare.c preview/display_compare.h | $(BUILD)
 	$(CC) $(CFLAGS) -std=c11 -Werror -c $< -o $@

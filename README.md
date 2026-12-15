@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+**Controller Dev 12 experiment · 15 December 2026.** [Input Monitor](docs/CONTROLLER-DEV12.md) shows live axes, directions and buttons for both players. Classic HID records callback-to-sample time during play. The [manual](docs/manual/Manual-EN.md) covers the displays and reset behavior. This branch combines D13, Smart Assign and the Progressive 0.30 Timing T3 host.
+
 **Controller Dev 11 experiment · 15 December 2026.** On the Fusion D13 branch line, Controls now offers [Smart Assign](docs/CONTROLLER-DEV11.md) for session-only P1/P2 selection. Automatic order remains the default. The [manual](docs/manual/Manual-EN.md) covers assignment, Fire and reconnect behavior. This checkpoint does not change installed builds or update channels.
 
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.

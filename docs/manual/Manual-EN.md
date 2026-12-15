@@ -2,7 +2,7 @@
 
 **Manual edition:** 0.30 | 15 December 2026
 
-Private test package 0.30: Display D12, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.30: Display D13, IE12, Paula HD Engine RC6 and Controller Dev 12. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 ## 1. Getting started
 
@@ -128,6 +128,14 @@ In Controls, open Smart Assign and choose P1 or P2. Release all controls, then h
 Check the cards, release the buttons, confirm and click Apply. The assignment lasts for this session. Clear leaves a slot empty. Automatic order and Apply restore device order. Cancel discards your changes. The keyboard still controls P1 before the existing port swap. Changing the backend or restoring a backup resets the assignment. After editing a saved mapping, select that controller again to load the new profile.
 
 On Classic USB HID, GPA and Bliss-Box require a matching status report on identification, Apply and resume. They start with a digital mapping scoped to the adapter report. A saved model-wide mapping is ignored for these adapters. Pause and reassign after changing the original pad behind an adapter. If one device disappears the other keeps its player number.
+
+### Input Monitor (Dev 12)
+
+In Controls, open Input Monitor. P1 and P2 follow the current selection before port swapping. Check directions, pressed button numbers and the X/Y plot while paused. GameController shows the left stick. Classic USB HID shows the latest valid X and Y values, with positive Y pointing up. A dash means no value has been observed. Moving a stick here does not enable proportional steering.
+
+With Classic USB HID, play for a while, then reopen the monitor. P50 is the median, P95 is the 95th percentile and Max is the largest delay among the last 128 digital state changes sampled during play. The measurement starts when the Mac processes the change and ends when the host samples it. USB transport, game response and display time are excluded. GameController has no equivalent measurement here.
+
+Superseded counts changes replaced before a sample. Discarded counts interrupted or invalid measurements. Reset HID timing clears the timing history for all connected HID devices. It leaves mappings and settings intact.
 
 ## 8. Game Archive and Showcase
 

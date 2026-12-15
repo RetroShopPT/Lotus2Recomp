@@ -889,6 +889,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             },
             studioSampler:{[weak self] in self?.controllerSamples() ?? []},
             assignmentHost:{[weak self] in self?.smartAssignHost(scope:scope)},
+            monitorHost:{[weak self] in self?.makeMonitorHost(scope:scope)},
             captureFrames:attractCapture.frames,recordCapture:{[weak self] in
                 guard let self=self,self.ready,self.paused,!self.closing,!self.smoke,!self.audioSmoke else{return false}
                 guard self.attractCapture.start(now:ProcessInfo.processInfo.systemUptime) else{return false}
@@ -1091,6 +1092,50 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         guard ok == 1, blissBoxIndex(sample) == index else { return nil }
         return AmigaBlissBoxIdentity.decode(bytes, sample: sample)
     }
+    private func hidToken(_ sample: AmigaControllerSample?) -> UInt64 {
+        guard let s = sample, !s.gameController else { return 0 }
+        return hidDescriptions.first { $0.connection == s.connection }?.id ?? 0
+    }
+
+    private func monitorReadings() -> [AmigaInputReading?] {
+        let samples = controllerSamples()
+        let slots = AmigaInputReading.slots(samples, session: smartRouting.session)
+        let pads = retainedPads.compactMap { $0.extendedGamepad }
+        return slots.map { slot -> AmigaInputReading? in
+            guard let s = slot else { return nil }
+            if s.gameController {
+                guard let i = samples.firstIndex(where:{ $0.connection == s.connection }), pads.indices.contains(i) else { return nil }
+                let stick = pads[i].leftThumbstick
+                return AmigaInputReading(sample:s, x:Double(stick.xAxis.value), y:Double(stick.yAxis.value), timing:nil)
+            }
+            var value = ClassicHIDSnapshot()
+            guard classic_hid_trace_read(hidToken(s), &value) == 1 else { return nil }
+            let stats = AmigaInputReading.Timing(count:Int(value.count), median:value.median_ms,
+                p95:value.p95_ms, maximum:value.maximum_ms, superseded:value.superseded, discarded:value.discarded)
+            return AmigaInputReading(sample:s, x:value.axes & 1 != 0 ? value.x : nil,
+                y:value.axes & 2 != 0 ? value.y : nil, timing:stats)
+        }
+    }
+
+    private func makeMonitorHost(scope: UUID) -> AmigaInputMonitorPanel.Host? {
+        guard ready, paused, !closing, studioVisualScope == scope, mappingPanel == nil,
+              configurationPanel != nil, manualViewer == nil, quickOverlay == nil else { return nil }
+        let backend = classicMode
+        let valid: () -> Bool = { [weak self] in
+            guard let self = self else { return false }
+            return self.ready && self.paused && !self.closing && self.studioVisualScope == scope &&
+                self.classicMode == backend && self.mappingPanel == nil &&
+                self.configurationPanel?.window?.attachedSheet?.contentViewController is AmigaInputMonitorPanel
+        }
+        return .init(read:{ [weak self] in
+            guard valid() else { return [] }
+            return self?.monitorReadings() ?? []
+        }, reset:{
+            guard valid(), backend else { return }
+            classic_hid_trace_reset()
+        })
+    }
+
     private func smartAssignHost(scope: UUID) -> AmigaSmartAssignPanel.Host? {
         guard ready, paused, !closing, studioVisualScope == scope, mappingPanel == nil,
               configurationPanel != nil, manualViewer == nil, quickOverlay == nil else { return nil }
@@ -1117,6 +1162,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }, family: { BlissBoxNativeInfo.name($0) }, apply: { [weak self] selection in
             guard let self = self, valid(), !self.busy else { return false }
             self.smartRouting.set(selection)
+            if self.classicMode { classic_hid_trace_reset() }
             self.game.pressed.removeAll()
             self.resetControllerRuntime()
             self.studioReturnGate.begin()
@@ -1130,7 +1176,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         checked.validatePaused(samples, identity: smartIdentity)
         smartRouting = checked
     }
-    private func resetControllerRuntime(){for i in inputRuntime.indices{inputRuntime[i].reset()}}
+    private func resetControllerRuntime(){
+        for i in inputRuntime.indices { inputRuntime[i].reset() }
+        if classicMode { classic_hid_trace_frame(0,0) }
+    }
     private func controllerSamples()->[AmigaControllerSample]{
         if classicMode {
             guard hidAvailable else{return []}
@@ -1268,6 +1317,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 : inputs.allSatisfy { ($0?.sample.buttons ?? 0) == 0 && ($0?.sample.directions ?? 0) == 0 }
             let allow = studioReturnGate.allowsGameplay(allNeutral: neutral)
             if !allow { resetControllerRuntime() }
+            else if classicMode {
+                // Capture only the selected host inputs. The guest and port-swap path are unchanged.
+                classic_hid_trace_frame(hidToken(inputs[0]?.sample),hidToken(inputs[1]?.sample))
+            }
             for i in 0..<2 {
                 let input = allow ? inputs[i] : nil
                 let flags = inputRuntime[i].output(input?.sample, profile: input?.profile,

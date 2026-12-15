@@ -17,6 +17,16 @@ uint32_t classic_hid_directions(unsigned index);
 uint32_t classic_hid_vendor_id(unsigned index);
 uint32_t classic_hid_product_id(unsigned index);
 uint64_t classic_hid_connection_id(unsigned index);
+/* Dev 12. Serial main-run-loop diagnostics per live connection. */
+typedef struct {
+    double x,y,median_ms,p95_ms,maximum_ms;
+    uint64_t superseded,discarded;
+    uint32_t axes,count;
+} ClassicHIDSnapshot;
+void classic_hid_trace_frame(uint64_t first,uint64_t second);
+void classic_hid_trace_reset(void);
+int classic_hid_trace_read(uint64_t token,ClassicHIDSnapshot *out);
+
 /* Report 17 read-only; 5 normalized bytes: type, flags, major, port+3, minor.
    No EEPROM, flash or reset. Call only while paused.
    Returns 1 for a validated reply, 0 otherwise. */
