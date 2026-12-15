@@ -129,6 +129,7 @@ struct CRTOptics: Codable, Equatable {
 }
 
 struct DisplayEngineOptions: Codable, Equatable {
+    var metalFXSpatial:Bool?
     var optics:CRTOptics?
     var scaleFilter=DisplayScaleFilter.legacy
     var integerScaling=false
@@ -157,6 +158,7 @@ struct DisplayEngineOptions: Codable, Equatable {
     var tone=DisplayTone.neutral
     static let standard=Self()
     mutating func normalize(){
+        if metalFXSpatial != true {metalFXSpatial=nil}
         optics=optics?.canonical
         if !(1...2).contains(queueDepth){queueDepth=2};tone.normalize()
         vignette=vignette.isFinite ? min(1,max(0,vignette)):0
@@ -182,10 +184,11 @@ extension DisplayTone {
     }
 }
 extension DisplayEngineOptions {
-    private enum CodingKeys:String,CodingKey{case optics,integerScaling,exactTextureReuse,texturePool,neonCompare,adaptiveQuality,optimizedSampling,phosphorGlow,d7EDR,d7Bloom,d7Radius,d7Motion,d7Pacing,d8HalfBloom,d8ReuseScratch,d9AdaptiveBloom,d10RealtimeProtection,d12DirectEDR,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
+    private enum CodingKeys:String,CodingKey{case metalFXSpatial,optics,integerScaling,exactTextureReuse,texturePool,neonCompare,adaptiveQuality,optimizedSampling,phosphorGlow,d7EDR,d7Bloom,d7Radius,d7Motion,d7Pacing,d8HalfBloom,d8ReuseScratch,d9AdaptiveBloom,d10RealtimeProtection,d12DirectEDR,queueDepth,adaptiveQueue,telemetry,tone,vignette,cornerRadius,scaleFilter}
     init(from decoder:Decoder)throws{
         self = .standard
         guard let c=try? decoder.container(keyedBy:CodingKeys.self) else{return}
+        metalFXSpatial=(try? c.decode(Bool.self,forKey:.metalFXSpatial)) == true ? true:nil
         integerScaling=(try? c.decode(Bool.self,forKey:.integerScaling)) ?? false
         scaleFilter=(try? c.decode(DisplayScaleFilter.self,forKey:.scaleFilter)) ?? .legacy
         exactTextureReuse=(try? c.decode(Bool.self,forKey:.exactTextureReuse)) ?? false
@@ -363,6 +366,7 @@ struct RTGSurfaceLayout: Equatable {
 // A profile changes appearance only. Never copy a CPU, guest timing, refresh,
 // audio, interpolation, input, queue depth or diagnostic setting into a profile.
 struct CRTProfile: Codable, Equatable {
+    var metalFXSpatial:Bool?
     var mode=0,intensity=1.0,aspect43=false,softPicture=false,integerScaling=false
     var mask=1,maskStrength=0.55,maskPitch=0,maskCompensation=true
     var tone=DisplayTone.neutral,vignette=0.0,cornerRadius=0.0
@@ -371,6 +375,7 @@ struct CRTProfile: Codable, Equatable {
     var optics:CRTOptics?
     static let clean=Self()
     mutating func normalize(){
+        if metalFXSpatial != true {metalFXSpatial=nil}
         optics=optics?.canonical
         if scaleFilter == .legacy{scaleFilter=nil}
         if let g=phosphorGlow{phosphorGlow=g.isFinite && g>0 ? min(1,g):nil}
@@ -382,13 +387,14 @@ struct CRTProfile: Codable, Equatable {
         tone.normalize();vignette=vignette.isFinite ? min(1,max(0,vignette)):0
         cornerRadius=cornerRadius.isFinite ? min(0.25,max(0,cornerRadius)):0
     }
-    var options:DisplayEngineOptions{var o=DisplayEngineOptions.standard;o.tone=tone;o.vignette=vignette;o.cornerRadius=cornerRadius;o.integerScaling=integerScaling;o.scaleFilter=scaleFilter ?? .legacy;o.phosphorGlow=phosphorGlow ?? 0;o.optics=optics;o.normalize();return o}
+    var options:DisplayEngineOptions{var o=DisplayEngineOptions.standard;o.tone=tone;o.vignette=vignette;o.cornerRadius=cornerRadius;o.integerScaling=integerScaling;o.scaleFilter=scaleFilter ?? .legacy;o.phosphorGlow=phosphorGlow ?? 0;o.optics=optics;o.metalFXSpatial=metalFXSpatial;o.normalize();return o}
 
 }
 extension CRTProfile {
-    private enum CodingKeys:String,CodingKey{case optics,mode,intensity,aspect43,softPicture,integerScaling,mask,maskStrength,maskPitch,maskCompensation,tone,vignette,cornerRadius,scaleFilter,phosphorGlow}
+    private enum CodingKeys:String,CodingKey{case metalFXSpatial,optics,mode,intensity,aspect43,softPicture,integerScaling,mask,maskStrength,maskPitch,maskCompensation,tone,vignette,cornerRadius,scaleFilter,phosphorGlow}
     init(from decoder:Decoder)throws{
         let c=try decoder.container(keyedBy:CodingKeys.self)
+        metalFXSpatial=(try? c.decode(Bool.self,forKey:.metalFXSpatial)) == true ? true:nil
         mode=try c.decode(Int.self,forKey:.mode);intensity=try c.decode(Double.self,forKey:.intensity)
         aspect43=try c.decode(Bool.self,forKey:.aspect43);softPicture=try c.decode(Bool.self,forKey:.softPicture)
         integerScaling=try c.decode(Bool.self,forKey:.integerScaling);mask=try c.decode(Int.self,forKey:.mask)

@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import MetalFX
 
 private let w=320,h=200,rgbaBytes=320*200*4
 private let shader="""
@@ -231,7 +232,7 @@ inline float4 amiga_crt_color(VOut in,texture2d<float> tex,
     // Do not sample an unbound previous texture or modify output alpha.
     if(displayEdges.w>0.0){
         constexpr sampler haloSampler(coord::normalized,address::clamp_to_edge,filter::linear);
-        float2 delta=1.0/float2(tex.get_width(),tex.get_height());
+        float2 delta=max(1.0,optics.w)/float2(tex.get_width(),tex.get_height());
         float3 halo=float3(0.0);
         float2 taps[4]={float2(delta.x,0.0),float2(-delta.x,0.0),float2(0.0,delta.y),float2(0.0,-delta.y)};
         for(int i=0;i<4;++i){
@@ -244,7 +245,7 @@ inline float4 amiga_crt_color(VOut in,texture2d<float> tex,
     // D17: bounded linear-light, highlight-only diffusion. No extra reads at zero.
     if(surface.x>0.0){
         constexpr sampler diffusion(coord::normalized,address::clamp_to_edge,filter::linear);
-        float2 d=1.5/float2(tex.get_width(),tex.get_height());
+        float2 d=1.5*max(1.0,optics.w)/float2(tex.get_width(),tex.get_height());
         float2 taps[4]={float2(d.x,0),float2(-d.x,0),float2(0,d.y),float2(0,-d.y)};
         float3 spread=float3(0);
         for(int i=0;i<4;i++){
@@ -270,7 +271,7 @@ inline float4 amiga_crt_color(VOut in,texture2d<float> tex,
         customMask=mix(customMask,neighbours*0.25,surface.w*0.5);
     }
     if(crt.x<=0.0) return display_edge(display_grade(float4(clamp(raw.rgb*customMask,0.0,1.0),raw.a),displayTone),local,viewport.zw,displayEdges);
-    float2 size=float2(tex.get_width(),tex.get_height());
+    float2 size=float2(tex.get_width(),tex.get_height())/max(1.0,optics.w);
     // NeoGeo-compatible presentation overlay. The original SDL filter
     // uses output pixel centres and source-line pitch. Anchor it to the
     // actual game viewport, not letterbox borders.
@@ -520,6 +521,7 @@ final class Presenter {
         }
     }
     private let phosphor=CRTPhosphor()
+    let spatial=MonicaSpatialScaler()
     private var textureHistory=DisplayTextureHistory()
     private(set) var displayCounters=DisplayEngineCounters()
     private var pacing=DisplayPacing()
@@ -554,7 +556,7 @@ final class Presenter {
     private var previous:MTLTexture?{previousLease?.resource}
     private var transitionStart:Double?
     private var lastSequence:UInt64?
-    func resetMotion(){phosphor.reset();d9Bloom.invalidate();d7Pacing.reset(fps:presentationFPS);transitionStart=nil;lastSequence=nil;previousLease=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil;neoSequence=nil;neoEpoch &+= 1;neoCounters.resetHistory();pacing.reset(fps:presentationFPS);quality.invalidate()}
+    func resetMotion(){spatial.reset();phosphor.reset();d9Bloom.invalidate();d7Pacing.reset(fps:presentationFPS);transitionStart=nil;lastSequence=nil;previousLease=nil;timeline.reset();history.removeAll(keepingCapacity:true);flowCache=nil;neoSequence=nil;neoEpoch &+= 1;neoCounters.resetHistory();pacing.reset(fps:presentationFPS);quality.invalidate()}
     var motionInterval:Double=141648.0/7093790.0 {
         didSet{
             if motionInterval != oldValue{
@@ -742,6 +744,10 @@ final class Presenter {
         var committed=false
         defer {if !committed {phosphor.reset()}}
         let driven=try phosphor.encode(cmd,source:currentLease.resource,optics:a16,at:ProcessInfo.processInfo.systemUptime)
+        let renderPhase:Float=displayOptions.exactTextureReuse && currentLease.resource === priorLease.resource ? 1:(blendAllowed ? phase:1)
+        let enhanced=spatial.prepare(cmd,driven,viewport:geometry,enabled:displayOptions.metalFXSpatial == true && renderPhase==1 && !motion && (hostTier == nil || hostTier == .requested))
+        let sampled=enhanced ?? driven
+        if enhanced != nil {tube.y*=2;tube.z*=2;tube.w=2}
         guard let e=cmd.makeRenderCommandEncoder(descriptor:scenePass) else{flowCache=nil;throw PreviewError.command}
         let vw=geometry.width,vh=geometry.height
         e.setViewport(MTLViewport(originX:geometry.x,originY:geometry.y,width:vw,height:vh,znear:0,zfar:1))
@@ -753,7 +759,7 @@ final class Presenter {
         }
         e.setFragmentBytes(&tube,length:16,index:8)
         e.setFragmentBytes(&surface,length:16,index:9)
-        e.setFragmentTexture(driven,index:0);e.setFragmentTexture(priorLease.resource,index:1)
+        e.setFragmentTexture(sampled,index:0);e.setFragmentTexture(priorLease.resource,index:1)
         e.setFragmentTexture(forward,index:2);e.setFragmentTexture(backward,index:3)
         var requestedFilter=displayOptions.scaleFilter.effective(sourceWidth:w,sourceHeight:h,viewport:geometry)
         if let tier=hostTier,requestedFilter.isAdvanced{
@@ -763,8 +769,7 @@ final class Presenter {
         let filter=quality.prepare(requested:requestedFilter,fps:presentationFPS,viewport:geometry,enabled:hostTier==nil && displayOptions.adaptiveQuality && present != nil)
         // Exact identical source textures do not need a second filtered sample.
         // Keep the original phase for presentation diagnostics.
-        let renderPhase:Float=displayOptions.exactTextureReuse && currentLease.resource === priorLease.resource ? 1:(blendAllowed ? phase:1)
-        var presentation=SIMD4<Float>(softPicture ? 1:0,renderPhase,motion ? (d7.motion ? 2:1):(d7.motion ? -1:0),Float(filter.rawValue))
+        var presentation=SIMD4<Float>(softPicture ? 1:0,renderPhase,motion ? (d7.motion ? 2:1):(d7.motion ? -1:0),Float((enhanced != nil ? DisplayScaleFilter.bilinear:filter).rawValue))
         e.setFragmentBytes(&presentation,length:MemoryLayout<SIMD4<Float>>.stride,index:3)
         var settings=mode.parameters(intensity)
         e.setFragmentBytes(&settings,length:MemoryLayout<SIMD4<Float>>.stride,index:0)
@@ -1294,6 +1299,40 @@ final class Presenter {
         pooled.displayOptions.optics=nil
         guard pooled.phosphor.surfaceCount==0 else{throw PreviewError.mismatch}
         print("PASS D17 OCS optics, direct and reference EDR \(direct16.count) channels, maximum error \(opticsDelta), history release")
+        if MTLFXSpatialScalerDescriptor.supportsDevice(pooled.device){
+            pooled.displayOptions.metalFXSpatial=true
+            pooled.displayOptions.scaleFilter = .bilinear
+            pooled.displayOptions.optics=CRTOptics(curvature:0.25,halo:0.4,glass:0.2,beamShape:0.5,maskSoftness:0.25)
+            let count=pooled.spatial.encoded
+            pooled.d7Settings.directEDR=false
+            try pooled.encode(pass,width:640,height:480)
+            reference16.withUnsafeMutableBytes{edrOut.getBytes($0.baseAddress!,bytesPerRow:640*8,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)}
+            pooled.d7Settings.directEDR=true
+            try pooled.encode(pass,width:640,height:480)
+            direct16.withUnsafeMutableBytes{edrOut.getBytes($0.baseAddress!,bytesPerRow:640*8,from:MTLRegionMake2D(0,0,640,480),mipmapLevel:0)}
+            guard pooled.spatial.encoded==count+2 else{throw PreviewError.mismatch}
+            var maxError:Float=0
+            for i in reference16.indices{
+                let error=abs(Float(Float16(bitPattern:reference16[i]))-Float(Float16(bitPattern:direct16[i])))
+                guard error<=0.012 else{throw PreviewError.mismatch}
+                maxError=max(maxError,error)
+            }
+            print("PASS D18 OCS MetalFX+CRT EDR \(direct16.count) channels, maximum error \(maxError)")
+            // GPU timings on one offscreen drawable, alternating both modes.
+            var timings=[[Double](),[Double]()]
+            for i in 0..<18{
+                for mode in (i%2==0 ? [0,1]:[1,0]){
+                    pooled.displayOptions.metalFXSpatial=mode==1 ? true:nil
+                    try pooled.encode(pass,width:640,height:480)
+                    if i>=3,let ms=pooled.d7LastOffscreenGPUms{timings[mode].append(ms)}
+                }
+            }
+            for mode in 0...1{
+                let q=timings[mode].sorted();guard q.count==15 else{throw PreviewError.mismatch}
+                print("D18_SPATIAL_BENCH 640x480 \(mode==0 ? "native":"MetalFX") median_ms=\(q[7]) p90_ms=\(q[13])")
+            }
+            pooled.displayOptions.metalFXSpatial=nil;pooled.displayOptions.optics=nil
+        }
         // Benchmarks isolate the EDR path (not complete game or scanout).
         pooled.mode = .pixel;pooled.displayOptions.scaleFilter = .nearest
         for (dw,dh) in [(960,600),(1920,1200)]{
@@ -1345,8 +1384,52 @@ final class Presenter {
 // Size-aware RTG presenter. Explicit caller-owned command buffer allows SAGA
 // decode/PIP and presentation on a single queue, without CPU readback. This is
 // NOT connected to the Lotus OCS 320x200 path or guest mode switching.
+// D18 opt-in spatial preparation. Serial encode calls per presenter; texture
+// leases are command-pinned, so overlapping GPU submissions cannot alias.
+final class MonicaSpatialScaler {
+    private var scaler:MTLFXSpatialScaler?
+    private var key:SIMD2<Int>?
+    private let pool=DisplayLeasePool<SIMD2<Int>,MTLTexture>(limit:3,budget:48*1024*1024)
+    private(set) var encoded=0
+    var stats:DisplayPoolStats{pool.snapshot}
+    func reset(){pool.setEnabled(false);scaler=nil;key=nil}
+    func prepare(_ command:MTLCommandBuffer,_ source:MTLTexture,viewport:DisplayViewport,enabled:Bool)->MTLTexture? {
+        guard enabled, source.pixelFormat == .rgba8Unorm,
+              source.width<=1024,source.height<=1024,
+              viewport.width>=Double(source.width*2),viewport.height>=Double(source.height*2),
+              MTLFXSpatialScalerDescriptor.supportsDevice(command.device) else{
+            if !enabled && scaler != nil {reset()}
+            return nil
+        }
+        let size=SIMD2(source.width,source.height),out=SIMD2(source.width*2,source.height*2)
+        if key != size || scaler == nil {
+            let d=MTLFXSpatialScalerDescriptor()
+            d.inputWidth=size.x;d.inputHeight=size.y;d.outputWidth=out.x;d.outputHeight=out.y
+            d.colorTextureFormat = .rgba8Unorm;d.outputTextureFormat = .bgra8Unorm
+            d.colorProcessingMode = .perceptual
+            scaler=d.makeSpatialScaler(device:command.device);key=size
+        }
+        guard let fx=scaler,source.usage.contains(fx.colorTextureUsage) else{return nil}
+        pool.setEnabled(true)
+        let bytes=out.x*out.y*4
+        // At most three active outputs; do not allocate an unbounded fallback.
+        guard pool.snapshot.active<3,let lease=pool.checkout(key:out,bytes:bytes,allocate:{
+            let d=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:out.x,height:out.y,mipmapped:false)
+            d.storageMode = .private;d.usage=fx.outputTextureUsage.union(.shaderRead)
+            return command.device.makeTexture(descriptor:d)
+        }) else{return nil}
+        fx.colorTexture=source;fx.outputTexture=lease.resource
+        fx.encode(commandBuffer:command)
+        let pin=DisplayCompletionPin([lease])
+        command.addCompletedHandler{[pin] _ in pin.release()}
+        encoded+=1
+        return lease.resource
+    }
+}
+
 final class RTGPresenter {
     let device:MTLDevice
+    let spatial=MonicaSpatialScaler()
     private let pipeline:MTLRenderPipelineState,emptyFlow:MTLTexture,maskTiles:[MTLTexture]
     private let uploadPool=DisplayLeasePool<RTGSurfaceLayout,MTLTexture>(limit:6,budget:96*1024*1024)
     var texturePoolStats:DisplayPoolStats{uploadPool.snapshot}
@@ -1408,13 +1491,16 @@ final class RTGPresenter {
         var tube=p.optics?.shaderVector ?? .zero
         var surface=p.optics?.surfaceVector ?? .zero
         let driven=try phosphor?.encode(command,source:source,optics:p.optics,at:time) ?? source
+        let enhanced=spatial.prepare(command,driven,viewport:g,enabled:p.metalFXSpatial == true)
+        let sampled=enhanced ?? driven
+        if enhanced != nil {tube.y*=2;tube.z*=2;tube.w=2}
         let pass=MTLRenderPassDescriptor();pass.colorAttachments[0].texture=target;pass.colorAttachments[0].loadAction = .clear;pass.colorAttachments[0].storeAction = .store;pass.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,1)
         guard let e=command.makeRenderCommandEncoder(descriptor:pass) else{throw PreviewError.command};defer{e.endEncoding()}
         e.setRenderPipelineState(pipeline);e.setViewport(MTLViewport(originX:g.x,originY:g.y,width:g.width,height:g.height,znear:0,zfar:1))
         e.setFragmentBytes(&tube,length:16,index:8)
         e.setFragmentBytes(&surface,length:16,index:9)
-        e.setFragmentTexture(driven,index:0);e.setFragmentTexture(driven,index:1);e.setFragmentTexture(emptyFlow,index:2);e.setFragmentTexture(emptyFlow,index:3);e.setFragmentTexture(maskTiles[mask.rawValue],index:4)
-        var crt=mode.parameters(Float(p.intensity)),viewport=g.shaderVector,style=mode.style,presentation=SIMD4<Float>(p.softPicture ? 1:0,1,0,Float(p.options.scaleFilter.effective(sourceWidth:source.width,sourceHeight:source.height,viewport:g).rawValue))
+        e.setFragmentTexture(sampled,index:0);e.setFragmentTexture(sampled,index:1);e.setFragmentTexture(emptyFlow,index:2);e.setFragmentTexture(emptyFlow,index:3);e.setFragmentTexture(maskTiles[mask.rawValue],index:4)
+        var crt=mode.parameters(Float(p.intensity)),viewport=g.shaderVector,style=mode.style,presentation=SIMD4<Float>(p.softPicture ? 1:0,1,0,Float((enhanced != nil ? DisplayScaleFilter.bilinear:p.options.scaleFilter.effective(sourceWidth:source.width,sourceHeight:source.height,viewport:g)).rawValue))
         let scale=min(g.width/Double(source.width),g.height/Double(source.height)),fade=Float(max(0,min(1,(scale-0.75)/0.75)))
         let strength=Float(p.maskStrength)*fade*fade*(3-2*fade),pitch=CRTMask.pitch(p.maskPitch,scale:scale)
         let compensation:Float=p.maskCompensation && mask.rawValue>=2 ? min(1.2,1/max(0.01,1-strength*(1-mask.average))):1

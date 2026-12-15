@@ -151,6 +151,36 @@ import MetalFX
                 }
             }
         }
+        if MTLFXSpatialScalerDescriptor.supportsDevice(renderer.device) {
+            var profile=StudioLook.slot.applying(to:.clean)
+            profile.scaleFilter = .bilinear
+            profile.optics=CRTOptics(curvature:0.25,halo:0.4,glass:0.2,beamShape:0.5,maskSoftness:0.25)
+            let native=bytes(try renderer.render(.chart,scale:2,profile:profile,metalFX:false))
+            profile.metalFXSpatial=true
+            let count=renderer.testSpatialFrames
+            let enhanced=bytes(try renderer.render(.chart,scale:2,profile:profile,metalFX:false))
+            precondition(renderer.testSpatialFrames==count+1 && enhanced != native)
+            let repeated=bytes(try renderer.render(.chart,scale:2,profile:profile,metalFX:false))
+            precondition(repeated==enhanced && renderer.testSpatialFrames==count+2 && renderer.testSpatialPool.hits>0)
+            let decoded=try JSONDecoder().decode(CRTProfile.self,from:JSONEncoder().encode(profile))
+            precondition(decoded==profile && decoded.options.metalFXSpatial==true)
+            // With a uniform source, source-row scanline phase and physical mask pixel pattern
+            // are unchanged by the scaler (allow small UNORM conversion error).
+            let layout=RTGSurfaceLayout(width:256,height:160)!
+            let white=try renderer.solid(layout,level:255)
+            var flat=StudioLook.slot.applying(to:.clean);flat.scaleFilter = .bilinear
+            let a=bytes(try renderer.render(.chart,scale:2,profile:flat,metalFX:false,input:white))
+            flat.metalFXSpatial=true
+            let b=bytes(try renderer.render(.chart,scale:2,profile:flat,metalFX:false,input:white))
+            precondition(zip(a,b).allSatisfy{abs(Int($0.0)-Int($0.1))<=2})
+            // Phosphor produces RGBA16Float, deliberately bypasses spatial
+            // rather than down-converting history or changing persistence.
+            let before=renderer.testSpatialFrames
+            flat.optics=CRTOptics(halfLifeMS:35)
+            _=try renderer.render(.chart,scale:2,profile:flat,metalFX:false,input:white,history:CRTPhosphor(),time:1)
+            precondition(renderer.testSpatialFrames==before)
+            print("PASS D18 composed MetalFX+CRT, deterministic output, original beam/mask pitch, pooled reuse and persistence fallback")
+        }
         let base=try renderer.render(.chart,scale:2,profile:.clean,metalFX:false)
         for mask in CRTMask.allCases where mask.rawValue >= 14 {
             for pitch in 1...3 {
@@ -296,7 +326,7 @@ import MetalFX
         }
         print("PASS Monica HD Engine native logo at 1x and 2x")
         let labels=v.subviews.compactMap{$0 as? NSTextField}
-        precondition(MonicaHD.name=="Monica HD Engine" && MonicaHD.revision=="D17")
+        precondition(MonicaHD.name=="Monica HD Engine" && MonicaHD.revision=="D18")
         for text in [MonicaHD.name,MonicaHD.caption] {
             let fields=labels.filter{$0.stringValue==text}
             precondition(fields.count==1 && fields[0].fittingSize.width<=fields[0].frame.width)

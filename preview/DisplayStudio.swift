@@ -5,7 +5,7 @@ import MetalFX
 // Public display name. Configuration keys and stable profile IDs are independent.
 enum MonicaHD {
     static let name = "Monica HD Engine"
-    static let revision = "D17"
+    static let revision = "D18"
     static let studio = "Display Studio"
     static let caption = studio + "   /   " + revision
     static let title = name + "  ·  " + studio + " " + revision
@@ -368,7 +368,7 @@ final class DisplayStudioView: NSView {
         controls.append(pitch)
         compensate.target=self;compensate.action = #selector(edit(_:))
         add(compensate,572,374,270,23);controls.append(compensate)
-        option("Scaling filter",DisplayScaleFilter.allCases.map{$0.title},filter,408)
+        option("Scaling filter",DisplayScaleFilter.allCases.map{$0.title}+["MetalFX · Enhanced (2×)"],filter,408)
         fx.target=self;fx.action = #selector(signalChanged);add(fx,572,472,270,23)
         pictureControls=subviews.filter{$0.frame.minX>=552 && $0.frame.minY>=74}
         monitors.isHidden=true
@@ -487,7 +487,7 @@ final class DisplayStudioView: NSView {
         monitors.update(draft,isMotion:moving)
         for c in controls { c.isEnabled = !testing }
         mode.selectItem(at:draft.mode); mask.selectItem(at:draft.mask)
-        filter.selectItem(at:(draft.scaleFilter ?? .legacy).rawValue)
+        filter.selectItem(at:draft.metalFXSpatial == true ? DisplayScaleFilter.allCases.count:(draft.scaleFilter ?? .legacy).rawValue)
         beam.doubleValue=draft.intensity;amount.doubleValue=draft.maskStrength
         beam.isEnabled = !testing && draft.mode != CRTMode.pixel.rawValue
         beamValue.stringValue=draft.mode == 0 ? "Off" : "\(Int((draft.intensity*100).rounded()))%"
@@ -507,7 +507,9 @@ final class DisplayStudioView: NSView {
         draft.mode=mode.indexOfSelectedItem;draft.mask=mask.indexOfSelectedItem
         draft.maskStrength=amount.doubleValue;draft.intensity=beam.doubleValue
         draft.maskCompensation=compensate.state == .on;draft.maskPitch=pitch.selectedSegment
-        draft.scaleFilter=DisplayScaleFilter(rawValue:filter.indexOfSelectedItem)
+        let enhanced=filter.indexOfSelectedItem==DisplayScaleFilter.allCases.count
+        draft.metalFXSpatial=enhanced ? true:nil
+        draft.scaleFilter=enhanced ? .bilinear:DisplayScaleFilter(rawValue:filter.indexOfSelectedItem)
         draft.normalize();schedule()
     }
     @objc private func preset(_ sender:NSButton) {
@@ -573,7 +575,7 @@ final class DisplayStudioView: NSView {
             status.stringValue="Motion test    ·    Phosphor half-life "+(ms>0 ? "\(ms) ms":"off")+"    ·    Drag the divider to compare trails."
         } else {
             let pattern=CRTMask(rawValue:draft.mask) ?? .off
-            status.stringValue="Drag the divider to compare.   "+pattern.name+"   ·   "+pattern.detail
+            status.stringValue=(draft.metalFXSpatial == true ? "MetalFX requested · 2× when available.   ":"Drag the divider to compare.   ")+pattern.name+"   ·   "+pattern.detail
         }
     }
 
@@ -612,6 +614,10 @@ final class DisplayStudioView: NSView {
         filter.selectItem(at:DisplayScaleFilter.bicubic.rawValue);edit(filter)
         precondition(draft.mask==CRTMask.bgrSlot.rawValue && draft.maskPitch==3)
         precondition(draft.intensity==0.36 && draft.maskStrength==0.45 && draft.scaleFilter == .bicubic)
+        filter.selectItem(at:DisplayScaleFilter.allCases.count);edit(filter)
+        precondition(draft.metalFXSpatial==true && draft.scaleFilter == .bilinear)
+        filter.selectItem(at:DisplayScaleFilter.bicubic.rawValue);edit(filter)
+        precondition(draft.metalFXSpatial==nil)
         zoom.selectedSegment=2;zoomChanged();wipe.doubleValue=0.24;wipeChanged()
         precondition(comparison.zoom==4 && comparison.split==0.24)
         zoom.selectedSegment=0;zoomChanged();wipe.doubleValue=0.46;wipeChanged()

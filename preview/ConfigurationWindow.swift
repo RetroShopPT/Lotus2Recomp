@@ -1394,10 +1394,11 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(monicaItem.title=="Monica HD Engine…" && monicaItem.keyEquivalent=="d")
         precondition(monicaItem.keyEquivalentModifierMask==[.command,.shift])
         precondition(monicaItem.action.map{NSStringFromSelector($0)}=="showMonicaHD")
-        precondition(MonicaHD.title=="Monica HD Engine  ·  Display Studio D17")
+        precondition(MonicaHD.title=="Monica HD Engine  ·  Display Studio D18")
         print("PASS Monica HD Engine View menu, keyboard equivalent and editor title")
         print("PASS D15 Display Studio routes and appearance-only CRT profile")
         var monitor=StudioMonitor.television.applying(to:CRTProfile.capture(live))
+        monitor.metalFXSpatial=true
         monitor.optics?.halo=0.65;monitor.optics?.glass=0.25
         monitor.optics?.beamShape=0.5;monitor.optics?.maskSoftness=0.4
         monitor.apply(to:&scoped)
@@ -1406,7 +1407,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let encodedMonitor=try! JSONEncoder().encode(scoped)
         let restoredMonitor=try! JSONDecoder().decode(AmigaGameConfiguration.self,from:encodedMonitor)
         precondition(CRTProfile.capture(restoredMonitor)==monitor)
-        print("PASS D17 monitor optics preserved through host configuration without altering playback")
+        print("PASS D18 monitor optics and MetalFX preserved through host configuration without altering playback")
         tab(8)
         let labels=controls(panel.contents).compactMap{($0 as? NSTextField)?.stringValue}
         for title in [MonicaHD.name,"Paula HD Engine","NeoChipset","NEO68K"] {

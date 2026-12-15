@@ -280,7 +280,7 @@ display-rtg-metal-check:
 
 .PHONY: display-ocs-metal-check
 display-ocs-metal-check: | $(BUILD)
-	$(SWIFTC) -swift-version 5 -O -framework Cocoa -framework Metal preview/DisplayEngine.swift preview/GameConfiguration.swift preview/PresentationTimeline.swift preview/CRTMaskLibrary.swift preview/DisplayD7.swift preview/CRTDisplay.swift display-tests/OCSMetalTest.swift -o $(BUILD)/display-ocs-metal-test
+	$(SWIFTC) -swift-version 5 -O -framework Cocoa -framework Metal -framework MetalFX preview/DisplayEngine.swift preview/GameConfiguration.swift preview/PresentationTimeline.swift preview/CRTMaskLibrary.swift preview/DisplayD7.swift preview/CRTDisplay.swift display-tests/OCSMetalTest.swift -o $(BUILD)/display-ocs-metal-test
 	$(BUILD)/display-ocs-metal-test
 
 .PHONY: display-d7-check
@@ -332,7 +332,7 @@ display-d13-check: | $(BUILD)
 
 .PHONY: display-d12-presentation-probe
 display-d12-presentation-probe: | $(BUILD)
-	$(SWIFTC) -swift-version 5 -O -framework Cocoa -framework Metal -framework MetalKit preview/DisplayEngine.swift preview/GameConfiguration.swift preview/PresentationTimeline.swift preview/CRTMaskLibrary.swift preview/DisplayD7.swift preview/CRTDisplay.swift display-tests/DisplayD12Probe.swift -o $(BUILD)/display-d12-presentation-probe
+	$(SWIFTC) -swift-version 5 -O -framework Cocoa -framework Metal -framework MetalFX -framework MetalKit preview/DisplayEngine.swift preview/GameConfiguration.swift preview/PresentationTimeline.swift preview/CRTMaskLibrary.swift preview/DisplayD7.swift preview/CRTDisplay.swift display-tests/DisplayD12Probe.swift -o $(BUILD)/display-d12-presentation-probe
 	$(BUILD)/display-d12-presentation-probe sdr
 	$(BUILD)/display-d12-presentation-probe edr-reference
 	$(BUILD)/display-d12-presentation-probe edr-direct

@@ -269,6 +269,8 @@ final class StudioRenderer {
         for s in StudioSignal.allCases { sources[s]=try presenter.upload(s.pixels,layout:layout) }
     }
     #if STUDIO_TEST
+    var testSpatialFrames:Int{presenter.spatial.encoded}
+    var testSpatialPool:DisplayPoolStats{presenter.spatial.stats}
     func testTexture(_ bytes:Data,layout:RTGSurfaceLayout)throws->MTLTexture{
         try presenter.upload(bytes,layout:layout)
     }
