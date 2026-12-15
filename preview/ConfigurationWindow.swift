@@ -272,7 +272,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         updateReadouts()
     }
     private func updateReadouts(){
-        let restart=(config.engine.effective(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked)) != activeEngine || config.video != activeVideo
+        let restart=(config.engine.effective(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked)) != activeEngine || config.video != activeVideo
         footerStatus.stringValue=restart ? "RESTART TO APPLY CPU / TIMING" : "LIVE SETTINGS • HOST UI"
         for (slider,label) in sliderReadouts{label.stringValue=String(format:"%.0f%%",slider.doubleValue*100)}
     }
@@ -572,7 +572,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     private func update(){config.normalize();changed(config);engineInfo?.stringValue=engineMessage();videoInfo?.stringValue=videoMessage();updateReadouts()}
     private func engineMessage()->String {
-        let next=config.engine.effective(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked)
+        let next=config.engine.effective(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked)
         return "Active: "+activeEngine.title+(next == activeEngine ? "\nCPU selection is applied at launch.":"\nNext launch: "+next.title+". Quit and reopen the game to apply.")
     }
     private func videoMessage()->String {
@@ -586,7 +586,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         var readings=dashboardSnapshot
         func append(_ id:String,_ reading:InterfaceReading){readings[id,default:[]].append(reading)}
         append("cpu",.init("Active backend",activeEngine.title,.snapshot))
-        append("cpu",.init("Next launch",(config.engine.effective(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked)).title,.setting))
+        append("cpu",.init("Next launch",(config.engine.effective(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked)).title,.setting))
         append("display",.init("Picture preset",displayNames.indices.contains(config.displayMode) ? displayNames[config.displayMode]:nil,.setting))
         append("display",.init("ProMotion Enhanced",config.promotionEnabled ? "On":"Off",.setting))
         append("audio",.init("Master volume",config.muted ? "Muted":String(format:"%.0f%%",config.volume*100),.setting))
@@ -654,17 +654,17 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         switch page {
         case 0:
             let engines=AmigaCPUEngine.allCases
-            let selected=config.engine.effective(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked)
+            let selected=config.engine.effective(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked)
             let p=pop(engines.map{$0.title},engines.firstIndex(of:selected) ?? 1,#selector(engineChanged(_:)))
             p.autoenablesItems=false
-            for (i,e) in engines.enumerated(){p.item(at:i)?.isEnabled=e.available(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked)}
+            for (i,e) in engines.enumerated(){p.item(at:i)?.isEnabled=e.available(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked)}
             row("CPU engine",p)
             let info=text(engineMessage());engineInfo=info;contents.addArrangedSubview(info);info.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
             row("Diagnostics",toggle(config.showDiagnostics,#selector(diagnosticsChanged(_:))))
-            if AmigaCPUEngine.rc1Linked {
-                note("NEO68K Classic 1.0 RC1 — DEFAULT | EXPERIMENTAL")
-                note("The native ARM64 implementation of the Motorola 68000, with explicit bus execution and the Lotus OCS adapter. Qualified scripted PAL and NTSC gameplay; timing and audio can differ from Musashi.")
-                note("Musashi — COMPATIBILITY: select this engine if you encounter a problem. CPU changes take effect after quitting and reopening. No automatic mid-instruction fallback. Hybrid/AOT is a separate, unavailable backend in this distributed build.")
+            if AmigaCPUEngine.neoLinked {
+                note("NEO68K 68000 Timing T2 — DEFAULT | EXPERIMENTAL")
+                note("Timing T2 schedules 68000 memory accesses, prefetch and internal delays. The Lotus chipset model is approximate. Physical cycle accuracy remains unverified.")
+                note("Choose Classic RC1 to use the previous timing profile or Musashi for compatibility. Quit and reopen to switch. Hybrid/AOT is unavailable in this build.")
             }else{
                 note(hybridAvailable ? "Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet." : "Musashi is the available compatibility engine in this build. CPU selection applies at the next launch.")
             }
@@ -810,7 +810,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let engines=AmigaCPUEngine.allCases
         guard engines.indices.contains(s.indexOfSelectedItem) else{return}
         let engine=engines[s.indexOfSelectedItem]
-        guard engine.available(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked) else{return}
+        guard engine.available(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked) else{return}
         config.engine=engine;update()
     }
     @objc private func diagnosticsChanged(_ s:NSButton){config.showDiagnostics=s.state == .on;update()}
@@ -950,7 +950,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             self.update();self.render()
         }
     }
-    @objc private func resetDefaults(){config=AmigaGameConfiguration();config.engine=config.engine.effective(hybrid:hybridAvailable,rc1:AmigaCPUEngine.rc1Linked);update();render()}
+    @objc private func resetDefaults(){config=AmigaGameConfiguration();config.engine=config.engine.effective(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked);update();render()}
     @objc private func done(){window?.close()}
     static func selfTest(){
         LotusSetupPreset.selfTest()
@@ -1039,7 +1039,17 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.interfaceProfile.pages.first(where:{$0.id==0})?.title=="CPU Engine")
         let cpuPicker=controls(panel.contents).compactMap{$0 as? NSPopUpButton}.first{$0.action==#selector(engineChanged(_:))}!
         precondition(cpuPicker.indexOfSelectedItem==AmigaCPUEngine.allCases.firstIndex(of:state.engine)!)
-        if AmigaCPUEngine.rc1Linked{precondition(cpuPicker.item(at:2)?.isEnabled==true)}
+        let cpuEdits = AmigaCPUEngine.neoLinked ? 2 : 0
+        if AmigaCPUEngine.neoLinked {
+            precondition(state.engine == .t2)
+            precondition(cpuPicker.selectedItem?.title == AmigaCPUEngine.t2.title)
+            precondition(cpuPicker.item(at:2)?.isEnabled == true && cpuPicker.item(at:3)?.isEnabled == true)
+            choose(#selector(engineChanged(_:)),2)
+            precondition(state.engine == .rc1)
+            choose(#selector(engineChanged(_:)),3)
+            precondition(state.engine == .t2)
+        }
+        precondition(updates == cpuEdits)
         choose(#selector(engineChanged(_:)),1);toggle(#selector(diagnosticsChanged(_:)),false)
         precondition(state.engine == .musashi && !state.showDiagnostics)
         precondition(panel.engineMessage().contains("Next launch: Musashi"))
@@ -1110,7 +1120,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(state.displayOptions.d12DirectEDR)
         // Twenty-seven edits plus the explicit reset callback.
         panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+28)
-        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==53)
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==53+cpuEdits)
         precondition(InterfaceTheme.load(testDefaults) == .classic)
         precondition(panel.footerStatus.stringValue.contains("LIVE SETTINGS"))
         panel.window?.close()

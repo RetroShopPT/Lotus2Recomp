@@ -1,9 +1,11 @@
-/* Pinned NEO68K Classic RC1 adapter; experimental legacy Lotus chipset. */
+/* NEO68K MC68000 Timing T2 and Classic RC1 profiles for the Lotus chipset. */
 #include "neo68k_bus_cpu.h"
 static NeoBusCpu cpu;
 static NeoGuestClock clock_state;
 static uint64_t retired,exceptions;
-static unsigned rc1_selected;
+/* Zero leaves the compatibility CPU in control. Only the two explicit
+ * 68000 profiles can be selected before the machine is opened. */
+static NeoBusCpuProfile neo_profile;
 static int project_time(uint64_t tick) {
  uint64_t cycles=tick/4;
  if(cycles<beam.cpu_cycles)return 0;
@@ -12,7 +14,15 @@ static int project_time(uint64_t tick) {
 }
 static NeoBusReply respond(void *context,const NeoBusCycle *cycle,uint64_t tick) {
  (void)context;
- if(!project_time(tick))return (NeoBusReply){NEO_REPLY_BERR,0,0};
+ /* The T2 scheduler completes a transfer at the deadline before the
+  * matching host event. Expose the correct MMIO time now, then project
+  * Copper, raster and IRQ after neo_bcpu_run returns. RC1 retains its
+  * previous ordering. There are no earlier unserved Copper deadlines. */
+ if(neo_profile==NEO_BCPU_PROFILE_TIMING_T2 && tick==clock_state.next_event){
+  if(tick/4<beam.cpu_cycles || tick!=copper.next_tick*4)
+   return (NeoBusReply){NEO_REPLY_BERR,0,0};
+  beam.cpu_cycles=audio_write_cycle=tick/4;
+ }else if(!project_time(tick))return (NeoBusReply){NEO_REPLY_BERR,0,0};
  const NeoBusRequest *q=&cycle->request;
  unsigned a=cycle->physical;
  if(q->kind==NEO_BUS_IACK)return (NeoBusReply){NEO_REPLY_AUTO,0,0};
@@ -29,7 +39,7 @@ static NeoBusReply respond(void *context,const NeoBusCycle *cycle,uint64_t tick)
  return (NeoBusReply){NEO_REPLY_BERR,0,0};
 }
 /* The prototype can only emulate the existing host service at an idle
- * instruction boundary. This is intentionally outside the RC1 API;
+ * instruction boundary. This is intentionally outside the CPU API;
  * qualification of a reusable transition remains required. */
 static int service(void){
  Neo68kRuntime next=cpu.runtime;
@@ -54,14 +64,17 @@ static int service(void){
  cpu.runtime=next;
  return 1;
 }
-static int rc1_open(void){
+static int neo_open(void){
  Neo68kRuntime initial={0};
  initial.cpu.sr=0x2000;initial.cpu.ssp=0x40000;initial.cpu.pc=0x60008;
  clock_state=(NeoGuestClock){0,0};
- return neo_bcpu_init_profile(&cpu,&initial,respond,NULL,0,NULL,NEO_BCPU_PROFILE_CLASSIC_RC);
+ /* Neither profile may simulate TAS ownership or peripheral RESET
+  * without a qualified host implementation. Missing capabilities stop. */
+ return neo_bcpu_init_profile(&cpu,&initial,respond,NULL,0,NULL,neo_profile)
+     && cpu.strict_illegal==neo_profile;
 }
-static int rc1_step(uint32_t p1,uint32_t p2,uint32_t frames){
- if(!project_time(clock_state.now))return fail("RC1 chipset projection failed");
+static int neo_step(uint32_t p1,uint32_t p2,uint32_t frames){
+ if(!project_time(clock_state.now))return fail("NEO68K chipset projection failed");
  if(clock_state.next_event<=clock_state.now)clock_state.next_event=copper.next_tick*4;
  uint64_t target=copper.frame+frames;
  const unsigned budget=2000000;
@@ -75,25 +88,25 @@ static int rc1_step(uint32_t p1,uint32_t p2,uint32_t frames){
     fire_input.fire[0]=(p1&16)!=0;fire_input.fire[1]=(p2&16)!=0;applied=1;
    }
    status.pc=pc;status.steps++;
-   if(!pc)return fail("RC1 null program counter");
+   if(!pc)return fail("NEO68K null program counter");
    if(pc==0x20df54&&status.first_prompt==UINT64_MAX)status.first_prompt=copper.frame;
    if(pc==0x20dfcc&&status.menu_prompt==UINT64_MAX)status.menu_prompt=copper.frame;
    if(pc==0x20e302&&status.game_prompt==UINT64_MAX&&m68k_read_disassembler_16(cpu.runtime.cpu.a[3]+0x2daa)==7)status.game_prompt=copper.frame;
    if(pc==0xbb6||pc==0xafe||pc==0xad6||pc==0xb2e){
-    if(!service())return fail("RC1 loader service boundary rejected");
+    if(!service())return fail("NEO68K loader service boundary rejected");
     continue;
    }
   }
   NeoBusCpuStatus s=neo_bcpu_run(&cpu,&clock_state);
   retired+=s==NEO_BCPU_RETIRED;exceptions+=s==NEO_BCPU_EXCEPTED;
-  if(!project_time(clock_state.now))return fail("RC1 chipset projection failed");
+  if(!project_time(clock_state.now))return fail("NEO68K chipset projection failed");
   if(s==NEO_BCPU_UNSUPPORTED||s==NEO_BCPU_FAULT||s==NEO_BCPU_INVALID)
-   return fail("RC1 CPU stopped; restart with Musashi");
+   return fail("NEO68K CPU stopped; restart with Musashi");
   if(clock_state.now==clock_state.next_event){
-   if(!neo_bcpu_irq(&cpu,copper_irq(&copper)))return fail("RC1 IRQ rejected");
+   if(!neo_bcpu_irq(&cpu,copper_irq(&copper)))return fail("NEO68K IRQ rejected");
    clock_state.next_event=copper.next_tick*4;
-   if(clock_state.next_event<=clock_state.now)return fail("RC1 deadline failed");
+   if(clock_state.next_event<=clock_state.now)return fail("NEO68K deadline failed");
   }
  }
- return fail("RC1 operation budget exceeded");
+ return fail("NEO68K operation budget exceeded");
 }

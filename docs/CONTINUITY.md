@@ -117,3 +117,19 @@ Next: trace recent PCs and reads/writes around 0x20df18, identify actual conditi
 - Synthetic checkpoint c6c8336be70f086d0cbba9d2bb9fbd8ae0921008 already pushed. Fresh profile 5,743 candidates, 32,086,199 eligible before data guards, zero table overflow. Shadow 31,205,894 checked, 880,305 RAM guard skips, zero mismatches. Live 31,205,894 native / 48,274,780 fetched (64.64% vs 48.82%); 17,068,886 interpreted, 880,305 guard fallbacks, zero lookup misses. Transfer 6,268,060 and address operations 1,370,039 native. 48,274,916 API steps, 120 reads, 103,779 blits, 2,002 valid/1,119 invalid images; 3,122 checkpoint digest eac81320f736c98b, RAM SHA-256 5738ffbbfe3c8e403fcf702f9f1e8ecdf2e76c1e29ca71d2c35c1d3458049b1f, 6/6 images and PCM hash 77618b1192f5d0cb exactly match baseline. ADF unchanged. Single hybrid timing 16.01 s, no speedup claim.
 - Built and installed separate ARM64 /Applications/Ultimate Lotus 2 — Interactive Preview 0.5 Hybrid.app, unique bundle ID com.retroshoppt.ultimatelotus2.interactivepreview05hybrid, min macOS 27.3, ad hoc codesign verified and binary compared. Previous 0.4 and original preserved. Host synthetic input, 307,200-pixel Metal, CRT, AVAudioEngine offline and classic HID tests PASS. Race GUI smoke: frame 3128, valid 2008, presented 392, errors 0, inputs 31, native 31,252,097 / fetched 48,369,906, PCM 2,998,058, nonzero 2,283,572, drops 0. Muted audio GUI smoke: frame 1120, presented 1120, errors 0, PCM 1,073,473 scheduled, 1,069,639 completed, peak 3834, zero core drops/rejections, flush 1917, pause true, native 11,600,259/fetched 17,196,698. No physical listening/controller test or completed manual race. Logs private/native-{profile,shadow,hybrid}-ea.log and private/preview05-{build,race-gui,audio-gui}.log. No new game data published.
 - Next: expand memory operand forms, immediate/absolute long and ALU memory, safe block recovery/translation, varied longer races and measured performance. Preserve all prior versions. Native dispatch ratio is not project completion.
+
+## 2026-12-15 · Progressive 0.30 development, Timing T2 baseline
+
+Starting from 22fa8b5, connected the opt-in MC68000 profile from AmigaRecompKit
+84b1aa3, retaining Classic RC1 and Musashi. Kept the shared audio runtime
+at ff52214 and Musashi at 313ebf1. Verified 51 portable tests, both adapter
+checks, migration, reset, CPU selection, pause rendering and the native test
+suite on arm64. Fixed the settings test to count its two new CPU edits.
+Across 600 fields, running one or two fields per call gave identical cycles,
+PC, reads, instruction count and PCM hash in each standard. The first
+unforced T2 PAL run reached 3,128 fields with 47,929,188 instructions,
+1,997 valid images, no render errors or dropped samples and PCM hash
+551daf8fcc904c53. Six manual sources passed catalogue checks.
+This checkpoint was never posted to Sparkle. Next, qualify the newer T3
+exception timing before selecting the profile for distribution. Physical
+timing, full board DMA and manual two-player coverage remain open.

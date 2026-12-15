@@ -1,8 +1,8 @@
 # Ultimate Lotus 2 — User manual
 
-**Manual edition:** 0.29 | 14 December 2026
+**Manual edition:** 0.30 | 15 December 2026
 
-Private test package 0.29: Display D12, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K Classic RC1 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.30: Display D12, IE12, Paula HD Engine RC6 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K 68000 Timing T2 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 ## 1. Getting started
 
@@ -33,7 +33,7 @@ The qualification package has an ad hoc signature and is not notarised. Use only
 | Help > User Manual… | Built-in manual |
 | Command-Q | Quit |
 
-F5/F9 for save and restore are planned, not available in 0.29. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
+F5/F9 for save and restore are planned, not available in 0.30. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
 
 The new Demoscene pause overlay is shown over the frozen game image when Escape pauses the guest. PAUSING means the current worker request is still settling; wait for PAUSED before pressing Escape again. The overlay follows the shared UI language, consumes no input itself, and does not change guest timing. Audio is suspended, queued host PCM is flushed, and held controls are neutralized. Fresh Escape resumes only after the worker boundary. F1 and Studio retain their own input ownership.
 
@@ -100,7 +100,9 @@ Direct EDR (no bloom) is a new D12 launch-only option, default off. It uses a di
 
 ## 5. CPU Engine
 
-NEO68K Classic 1.0 RC1 is the default CPU from 0.29. The first normal launch migrates the CPU preference to RC1 once, including upgrades from 0.28; all other preferences are preserved. CPU Engine in Interface Studio shows the actual active backend and the selection for the next launch. RC1 is an experimental native ARM64 implementation of the Motorola 68000, using explicit bus execution, the restricted Lotus OCS model and a guarded loader-service adapter. Scripted PAL and NTSC gameplay passed, but timing, image and audio may differ from Musashi. Musashi (Compatibility) remains selectable; quit and reopen to apply a change. Your later choice is respected. No automatic fallback during an instruction. Hybrid/AOT is a separate unavailable backend in this distributed build. If the RC1 has a fault, restart with Musashi; the command-line option `--cpu-musashi` is also available for recovery. The ADF remains local.
+NEO68K 68000 Timing T2 is the experimental default in 0.30. On the first normal launch the app selects T2 once and keeps your other settings. T2 models the order and timing of 68000 memory accesses, prefetch and internal delays. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
+
+In Interface Studio > CPU Engine, check the active CPU and the selection for the next launch. Choose Classic 1.0 RC1 for the previous profile or Musashi for compatibility. Quit and reopen to switch. Your choice is saved. The app stops on a CPU fault without replaying the instruction. To recover, launch with `--cpu-musashi` and save your preferred CPU in the menu. `--cpu-rc1` and `--cpu-t2` are also available. Hybrid/AOT remains separate and unavailable in this build. The ADF stays on your Mac.
 
 ## 6. Audio
 
@@ -148,7 +150,7 @@ The shared Backup Engine belongs to AmigaRecompKit. Save & Backup uses a Lotus-s
 Show Backup Folder… opens `~/Library/Application Support/Ultimate Lotus 2 Recomp/Backups/Qualification-027`. Normal exit attempts a backup of changed settings. Recent valid duplicates are skipped. No automatic deletion; a crash may prevent the exit backup. For a second copy, manually copy backups to a private Google Drive folder and verify sync before deleting any local copy. Automatic cloud sync, conflict handling, retention and full personal-data export are pending.
 
 ### Save States — in development
-Race Save States is disabled. Neither settings backups nor Showcase captures restore a race. Planned: F5/F9, save slots with thumbnails, autosave, last-session resume and rewind. A full state requires consistent CPU, RAM, chipset, timing, audio and input, plus game/engine compatibility and trainer metadata. Replay-based checkpoints are being researched: they reconstruct the machine from boot and recorded inputs, validating a state fingerprint; not an instant snapshot and not available in this build. **Do not use F5/F9 to save progress in 0.29.**
+Race Save States is disabled. Neither settings backups nor Showcase captures restore a race. Planned: F5/F9, save slots with thumbnails, autosave, last-session resume and rewind. A full state requires consistent CPU, RAM, chipset, timing, audio and input, plus game/engine compatibility and trainer metadata. Replay-based checkpoints are being researched: they reconstruct the machine from boot and recorded inputs, validating a state fingerprint; not an instant snapshot and not available in this build. **Do not use F5/F9 to save progress in 0.30.**
 
 ## 10. Trainer Engine — in development
 
@@ -173,7 +175,7 @@ Sparkle 2.10.1 is enabled for one progressive version sequence. In Google Drive 
 
 ## 13. Qualification and manual maintenance
 
-Native interface, Metal D8, NEON, RTG, offline audio, synthetic HID and settings-backup tests passed on M1 Pro. Accelerated private race smoke checks observed 3,128 emulated frames, zero render errors and zero core PCM drops, with 99.9984% native dispatch in the tested trace. This is not a full manual race, two-player/hardware qualification, physical HDR proof or measured speedup. Save states and game trainers are not implemented in the released interface.
+Automated tests cover CPU selection, transitions between versions, bus events and scripted PAL and NTSC runs. They do not measure performance on physical Amiga hardware, validate a complete two-player race or certify HDR. Race saves and trainers remain unavailable.
 
 The canonical English source is `docs/manual/Manual-EN.md`. Each build renders the matching manual; translated manuals remain outside GitHub and are bundled with the private multilingual package. Update all translations together with user-facing features. The versioned manual describes actual capabilities and clearly identifies research items. Technical engine documentation belongs in AmigaRecompKit.
 
