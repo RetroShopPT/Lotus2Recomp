@@ -323,3 +323,5 @@ The [D16 integration and checks](DISPLAY-ENGINE-D16.md) start at D15 `7c84078394
 ## 2026-12-15 · Progressive 0.35 · D16 checkpoint
 
 See [qualification](../qualification/progressive-035/README.md). Merge D16 into 804abba without replacing the existing CPU, chipset, interface, audio or controller pins. Isolated D16 and future-engine preflight passed. The private channel remains unchanged.
+
+Native, portable and eight packaged accelerated race checks now pass, with PCM hashes matching 0.34; six native offline manuals passed. The private backup of source 647f7ac and packaged app has a verified remote checksum. Sparkle stays on 0.33. See the 0.35 qualification record for limitations.
