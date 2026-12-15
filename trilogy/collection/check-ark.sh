@@ -21,7 +21,7 @@ clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic trilogy/lotus2_worker.c "$bui
 clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic trilogy/collection/protocol_fixture.c -o "$build/protocol-fixture"
 clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic -I "$ark/runtime" -c "$ark/runtime/ark_session.c" -o "$build/ark_session.o"
 clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic -I "$ark/runtime" -c "$ark/runtime/ark_stereo_queue.c" -o "$build/ark_stereo_queue.o"
-swiftc -swift-version 5 -O -whole-module-optimization -num-threads 2 -framework AppKit -framework GameController -framework Metal -framework MetalKit -framework AVFoundation -framework CoreAudio -import-objc-header "$ark/runtime/apple/ARKNative.h" \
+swiftc -DTRILOGY_QUALIFICATION -swift-version 5 -O -whole-module-optimization -num-threads 2 -framework AppKit -framework GameController -framework Metal -framework MetalKit -framework AVFoundation -framework CoreAudio -import-objc-header "$ark/runtime/apple/ARKNative.h" \
     "$ark/runtime/apple/ARKRealtimeStereo.swift" "$ark/audio/paula_hd/apple/PaulaAdaptiveBuffer.swift" "$ark/audio/paula_hd/apple/PaulaAudioRoutes.swift" \
     "$ark/macos/ControllerMapping.swift" "$ark/macos/ControllerEngine/ControllerEngineRouting.swift" \
     trilogy/collection/LiveGamepads.swift trilogy/collection/LiveGamepadTests.swift \

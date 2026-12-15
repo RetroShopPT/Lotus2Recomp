@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 sh trilogy/collection/check-kit.sh "$ark"
 mkdir -p build/zero-test
 clang -std=c11 -O2 -Wall -Wextra -Werror -pedantic -I "$ark/runtime" -c "$ark/runtime/ark_stereo_queue.c" -o build/zero-test/queue.o
-xcrun swiftc -swift-version 5 -O -whole-module-optimization -num-threads 2 -framework AVFoundation -framework CoreAudio \
+xcrun swiftc -DTRILOGY_QUALIFICATION -swift-version 5 -O -whole-module-optimization -num-threads 2 -framework AVFoundation -framework CoreAudio \
     -import-objc-header "$ark/runtime/apple/ARKNative.h" "$ark/runtime/apple/ARKRealtimeStereo.swift" \
     "$ark/audio/paula_hd/apple/PaulaAdaptiveBuffer.swift" "$ark/audio/paula_hd/apple/PaulaAudioRoutes.swift" \
     trilogy/collection/LiveStereo.swift trilogy/collection/LivePreview.swift trilogy/collection/SilentOutputCheck.swift \

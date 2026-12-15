@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.8"
+VERSION = "0.1.9"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
@@ -117,12 +117,12 @@ def main():
         metadata = {
             "CFBundleName": "Ultimate Lotus Trilogy",
             "CFBundleDisplayName": "Ultimate Lotus Trilogy - Integrated",
-            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.integrated018.qualification",
+            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.integrated019.qualification",
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
             "AmigaRecompKitRevision": ARK_PIN,
-            "CFBundleVersion": "8",
+            "CFBundleVersion": "9",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }

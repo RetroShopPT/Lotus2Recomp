@@ -195,3 +195,66 @@ The M1 Pro passed both layouts, each with four alternating 1,280-field PAL and N
 The original 5 ms Foundation timer showed padding in three silent trials. An alternating A B B A A B experiment changed only the scheduling source in the standalone silent probe. A used the Foundation timer and B used strict 5 ms dispatch. Each trial submitted 383,382 stereo frames across two graphs at 48 kHz. A missed 6,732, 13,144 and 39,886 frames. B missed 485, 0 and 5,110. Both accounted for every submission, including data discarded at shutdown. The reduction from 59,762 to 5,595 padded frames is specific to those samples. The maximum B interval exceeded 134 ms. Three subsequent B runs had zero padding. Neither series establishes an audible guarantee. See the later one-shot scheduling comparison before selecting a build.
 
 This checkpoint retains the fixed-frequency experiment. The parallel 0.1.8 Live branch supplies monotonic one-shot timing and worker metrics for the combined 0.1.9 build.
+
+## Trilogy 0.1.8 Live (8) — delivery timing and three-way integration
+
+15 December 2026 on an Apple M1 Pro running macOS 27.3. [Source revisions, controls and reproducible comparison](collection/LIVE-018.md). The development identifier ends in `live018.qualification`. The app and its manuals are independent of other 0.1.8 builds.
+
+The two short comparisons used the same optimized qualification executable. In Standard, the number of delivery gaps longer than 30 ms fell from 28 to 7. In Big Picture it fell from 17 to 3. Combined, 45 of 998 gaps exceeded 30 ms with polling and 10 of 998 did so with Dispatch. The longer Dispatch run averaged **47.27 fields/s**, below the nominal 50 fields/s. It had 110 long gaps out of 2,999. This remains an experimental build.
+
+| Layout | Timer | Fields | Fields/s | Delivery p95, ms | Gaps >30 ms | Callbacks | Request p95, ms | Service p95, ms | Handoff p95, ms | Stereo frames matched |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard | dispatch | 500 | 49.99 | 22.52 | 7 | 501 | 20.68 | 7.83 | 0.13 | 517568 |
+| Standard | polling | 500 | 49.51 | 30.45 | 28 | 836 | 29.53 | 7.47 | 0.12 | 517568 |
+| Big Picture | polling | 500 | 49.90 | 29.44 | 17 | 886 | 29.54 | 6.78 | 0.08 | 517568 |
+| Big Picture | dispatch | 500 | 50.11 | 22.57 | 3 | 501 | 20.28 | 9.08 | 0.16 | 517568 |
+| Standard | dispatch | 3000 | 47.27 | 27.17 | 110 | 3001 | 23.41 | 16.77 | 0.24 | 2913713 |
+
+The Mac was running other builds during parts of the sequence. A timing sample measures host delivery, which differs from display scanout. The test pauses as soon as the next request is outstanding after the target count. The stereo column includes two subsequent resume segments. The PCM verifier runs offline and drains samples on demand. No hardware route switch, listening test, physical controller or full race was qualified. Longer runs under controlled load are needed.
+
+### Selection and regression checks
+
+- A recheck of 0.1.7 IE16 in Standard reached 50.52 fields/s across 100 fields with a 29.63 ms p95. This was a shorter run under a different load than the earlier results. An intermediate one-shot AppKit timer delivered only 25.24 and 25.75 fields/s in the two layouts. That design was discarded. The final package uses the monotonic timer. The 5 ms comparison mode is restricted to the test executable.
+- The five final runs each started four 1,280-field reference sessions. Alternating PAL and NTSC results matched within each mode. Two synthetic gamepads exercised the input selector, held controls, disconnection, replacement and the neutral return to play. Both pause actions, the attached studio sheet and the worker restart checks passed. The previous renderer and audio tickets could not affect the new session.
+- The paused Metal test verified mask, preset, filter, duplicate correction and profile recall. Eight synthetic AppKit captures covered four editor states at two sizes. Stereo comparisons covered both channels across three graphs per run. Synthetic output clocks of 47,995, 48,000 and 48,005 frames/s reported no missing frames with clock correction enabled.
+- Both mixed kit inputs and an obsolete manual edition were rejected. After ZIP extraction the ad hoc signature and the app self-test passed. The seven offline manuals matched their input SHA-256 values. The test-only polling selector was absent from the packaged executable.
+- The linker reduced common-section alignment from 32,768 to 16,384 bytes. The SDK still warns about the shared audio connection and audio unit APIs. This checkpoint does not change the default branch, installed app or updater.
+
+## Trilogy 0.1.9 Integrated (9) · 15 December 2026
+
+Apple Silicon development build on M1 Pro. This joins [the INT-10 integration](https://github.com/RetroShopPT/Lotus2Recomp/commit/57f26036083917db865d30b768a32108ad65a04f) and [0.1.8 Live](https://github.com/RetroShopPT/Lotus2Recomp/commit/bbac30beea84b5f3882987f9170ca1824139d0fe). The [kit pin](collection/ARK_REVISION) applies to audio, routing, sessions, the Copper overlay, shared UI and the D14 mask library. The [build guide](manual-reader/README.md) contains the reproduction commands. Set TRILOGY_TIMING_FIELDS to 3000 for the longer test and pass the restored app’s Manuals folder and Helpers/lotus2-worker in place of the development inputs.
+
+### Native host timing
+
+| Presentation | Fields | Fields/s | Delivery p95, ms | Gaps >30 ms | Callbacks | Request p95, ms | Service p95, ms | Handoff p95, ms | Paused field | Matched stereo frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard | 500 | 50.07 | 29.30 | 22 | 501 | 20.93 | 14.02 | 0.12 | 1781 | 521401 |
+| Big Picture | 500 | 50.06 | 21.68 | 1 | 501 | 20.10 | 9.06 | 0.13 | 1781 | 521401 |
+| Restored Standard | 3000 | 48.79 | 25.91 | 63 | 3001 | 20.15 | 11.83 | 0.09 | 4281 | 2917547 |
+
+These are host deliveries under varying load. The averages cannot establish scanout cadence. All three invocations ran four 1,280-field sessions in alternating order. Both PAL runs per invocation returned 109 video updates and 1,226,827 PCM frames each. Both NTSC runs returned 100 updates and 1,023,071 PCM frames each. The private reference remained outside the app and both repositories.
+
+- The main queue timer fires once per deadline. The tests verified cancellation, stale ownership, release after a sheet and no queued resume while an earlier field is pending.
+- Both layouts opened the real Studio sheet, retained the same field on close, ignored held inputs, rejected stale callbacks and resumed with a fresh audio ticket. Two macOS gamepad snapshots exercised P2 Menu, P1 X, P1 Menu, swapped routes, disconnects and held controls. Physical controls remain unverified.
+- The Metal test applied each added D14 mask, recalled a named Round Dots profile, restored the last raster and rejected a stale generation. Eight AppKit captures covered four editor states at two sizes. Both channels matched the original PCM offline across four graph lifetimes per invocation.
+- The 47,995, 48,000 and 48,005 frames/s timing models reported zero missing frames with clock correction. The checker rejected an outdated kit, outdated manual, incorrect kit pin, incorrect mask count and incomplete gamepad instructions.
+
+### Separate physical-output probe
+
+Each trial sent 383,382 zero-valued stereo frames across 300 and 100 fields using the same one-shot timer and the current 48 kHz default route. The test stops and recreates the graph between segments.
+
+| Trial | Pulled | Discarded at stop | Padding | Longest submission interval, ms | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 377344 | 6038 | 0 | 42.18 | 0 |
+| 2 | 378368 | 5014 | 0 | 52.22 | 0 |
+| 3 | 378977 | 4405 | 3487 | 97.44 | 3 |
+
+All submissions were accounted for. The third trial lost continuity during the second segment. Its 3,487 padded frames correspond to about 73 ms of silence in total. The output remains opt-in. Repeat on an idle Mac, instrument device callback scheduling during long gaps and test audible speaker and headphone playback before changing defaults.
+
+### Package
+
+The ZIP passed integrity checks. After extraction, the app passed strict ad hoc signature verification and the bundled self-test. The arm64 app and worker ship with seven edition-matched manuals and a SHA-256 manifest. The test compared all seven documents byte for byte with their private build inputs and validated 56 chapters and two shared code examples per edition. No proprietary media, reference disk or saved state is bundled.
+
+Package SHA-256 is a1f3ca41ae28b84a05b37f79de9baaa9e60139f846c8c73b5d64792350fb4442.
+
+The SDK emitted deprecation warnings for AVFoundation connections and audio unit access. The linker reduced common-section alignment to 16,384 bytes. Signing is ad hoc. The Lotus I and III adapters, physical controller validation, extended audible-playback testing and full native CPU translation remain open.

@@ -35,7 +35,17 @@ import Foundation
             }
             let m = Meter()
             m.gate = gate
-            let timer = LivePreviewTicker {
+            #if TRILOGY_QUALIFICATION
+            let compare = ProcessInfo.processInfo.environment["TRILOGY_POLLING"] == "1"
+            #else
+            let compare = false
+            #endif
+            let timer = LivePreviewTimer(usePolling: compare) { owner in
+                defer {
+                    if m.count < fields && audio.ticket == token {
+                        owner.arm(after: m.gate.wakeDelay(now: ProcessInfo.processInfo.systemUptime, watchAudio: true))
+                    }
+                }
                 guard m.count < fields, audio.ticket == token else { return }
                 let now = ProcessInfo.processInfo.systemUptime
                 audio.checkRoute(now: now)
@@ -56,6 +66,7 @@ import Foundation
                 m.gate.complete()
                 m.gate.adjustNext(by: trim)
             }
+            timer.arm(after: m.gate.wakeDelay(now: start, watchAudio: true))
             defer { timer.invalidate() }
             while m.count < fields {
                 guard ProcessInfo.processInfo.systemUptime - start < 3 + Double(fields) * 0.04 else {

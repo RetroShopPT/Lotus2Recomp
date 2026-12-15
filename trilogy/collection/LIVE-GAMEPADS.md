@@ -1,6 +1,6 @@
 # Live gamepads and Copper pause
 
-Ultimate Lotus Trilogy 0.1.8 combines live input with [interactive pause](PAUSE-OVERLAY.md), profile editing and optional stereo. See the [single pinned kit checkout](../manual-reader/README.md) for setup.
+Ultimate Lotus Trilogy 0.1.9 combines live input with [interactive pause](PAUSE-OVERLAY.md), profile editing and optional stereo. See the [single pinned kit checkout](../manual-reader/README.md) for setup.
 
 ## Assign the two input ports
 
@@ -29,11 +29,11 @@ TRILOGY_BIG_PICTURE=1 TRILOGY_IE16_RENDER=1 sh trilogy/collection/check-ark.sh \
   "$ARK" "$MUSASHI" "$REFERENCE" "$MANUALS"
 ```
 
-Repeat with TRILOGY_BIG_PICTURE=0 for Standard. The private manuals directory must contain all seven 0.1.8 editions. The package uses the English master in Git. Consult the [validation record](../VALIDATION.md) for the actual checks and limitations.
+Repeat with TRILOGY_BIG_PICTURE=0 for Standard. The private manuals directory must contain all seven 0.1.9 editions. The package uses the English master in Git. Consult the [validation record](../VALIDATION.md) for the actual checks and limitations.
 
 ## Separate silent output test
 
-Run this only when it is appropriate to open the default output. It sends zeros through the same stereo graph, uses the five-millisecond timer and checks pause, restart and stale requests. It has no guest or media input. It never changes the default output or device volume. The executable is excluded from the application.
+Run this only when it is appropriate to open the default output. It sends zeros through the same stereo graph, uses the same one-shot field deadlines as live playback and checks pause, restart and stale requests. It has no guest or media input. It never changes the default output or device volume. The executable is excluded from the application.
 
 ```sh
 sh trilogy/collection/check-silent-output.sh "$ARK" --silent-output

@@ -1,8 +1,8 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
-**Ultimate Lotus Trilogy 0.1.8 Integrated** combines the [interactive Copper pause](trilogy/collection/PAUSE-OVERLAY.md), [two-port controls](trilogy/collection/LIVE-GAMEPADS.md), IE16 visual profiles, D14 mask library and [Live Stereo](trilogy/collection/LIVE-STEREO.md). In Live Preview use Escape or an assigned pad’s Menu button to pause and resume. While paused, use V or X on a pad to edit Metal settings. The editor returns to the paused image.
+**Ultimate Lotus Trilogy 0.1.9 Integrated** combines the [interactive Copper pause](trilogy/collection/PAUSE-OVERLAY.md), [two-port controls](trilogy/collection/LIVE-GAMEPADS.md), IE16 visual profiles, D14 mask library and [Live Stereo](trilogy/collection/LIVE-STEREO.md). In Live Preview use Escape or an assigned pad’s Menu button to pause and resume. While paused, use V or X on a pad to edit Metal settings. The editor returns to the paused image.
 
-This development branch uses a single [AmigaRecompKit INT-10 revision](https://github.com/RetroShopPT/AmigaRecompKit/commit/b0c907534e54d579d559f05115b99623b34ede59). Only the Lotus II reference adapter is available. The separate single-title app remains unchanged. See the [English user manual](trilogy/MANUAL.md), [build instructions](trilogy/manual-reader/README.md) and [validation record](trilogy/VALIDATION.md).
+This development branch uses a single [AmigaRecompKit INT-10 revision](https://github.com/RetroShopPT/AmigaRecompKit/commit/b0c907534e54d579d559f05115b99623b34ede59). Only the Lotus II reference adapter is available. Live Preview schedules one field at a time and skips missed deadlines. The separate single-title app remains unchanged. See the [English user manual](trilogy/MANUAL.md), [build instructions](trilogy/manual-reader/README.md) and [validation record](trilogy/VALIDATION.md).
 
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 

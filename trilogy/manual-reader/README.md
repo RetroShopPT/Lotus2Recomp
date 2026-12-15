@@ -1,6 +1,6 @@
 # Collection host and embedded user manual
 
-Edition 0.1.8 — IE16, Copper pause and MG-03D Live Stereo.
+Edition 0.1.9 — IE16, Copper pause and MG-03D Live Stereo.
 
 ## Documentation policy
 
@@ -26,10 +26,10 @@ The package, reference checks and silent probe use the same [pin](../collection/
 
 ```sh
 python3 trilogy/manual-reader/package.py \
-  --localizations /path/to/private/manuals/0.1.8-Integrated \
+  --localizations /path/to/private/manuals/0.1.9-Integrated \
   --ark-source /path/to/AmigaRecompKit \
   --musashi /path/to/musashi \
-  --output 'build/Ultimate Lotus Trilogy - 0.1.8 Integrated.app'
+  --output 'build/Ultimate Lotus Trilogy - 0.1.9 Integrated.app'
 ```
 
 The private directory supplies pt-PT.md, es.md, fr.md, de.md, it.md and ja.md.
@@ -120,7 +120,7 @@ languages was performed. See [validation](../VALIDATION.md) and
 
 The collection package now links the qualified Session Engine source. Supply `--ark-source /path/to/AmigaRecompKit` to `package.py`; see [shared native collection qualification](../collection/ARK-INT07.md). The original INT-07 record describes edition 0.1.2.
 
-Use the current kit pin above and the 0.1.8 private manual directory for
+Use the current kit pin above and the 0.1.9 private manual directory for
 the native test. The complete command is in [LIVE-STEREO.md](../collection/LIVE-STEREO.md).
 
 ### IE13 collection tools
@@ -137,11 +137,25 @@ The collection links the shared Copper overlay. Press Escape to pause. Wait for 
 
 ## IE16 and MG-03D
 
-The visual studio uses the shared profile editor and keyboard, checked against the current paused display and saved library. The new development identifier keeps preferences isolated. Use visual export and import to transfer profiles. Edition 0.1.8 covers the profile controls and pause panel in all seven manuals. See [integration and test coverage](../collection/INTERFACE-IE16.md) and [IE15 background](../collection/IE15-STEREO.md).
+The visual studio uses the shared profile editor and keyboard, checked against the current paused display and saved library. The new development identifier keeps preferences isolated. Use visual export and import to transfer profiles. Edition 0.1.9 covers the profile controls and pause panel in all seven manuals. See [integration and test coverage](../collection/INTERFACE-IE16.md) and [IE15 background](../collection/IE15-STEREO.md).
 
 
-## Integrated host 0.1.8
+## Integrated host 0.1.9
 
 The app links the shared session, stereo transport, controller routing, Copper overlay, visual editor components and 18-choice mask library directly from INT-10. The D12 Metal presenter uses the extra D14 masks. The standalone D14 calibration window, Dev 12 monitor, IE17 setup wizard, RC7 spatial studio, NC-03 and T3 research targets remain kit components. The reference worker continues to use Musashi. The independent bundle identifier keeps development preferences separate. Transfer visual profiles with the existing export and import commands.
 
 Use the [gamepad and native test instructions](../collection/LIVE-GAMEPADS.md) for both presentations. Retain the private originals, editions and compiled app outside Git.
+
+### Compare field timing
+
+Use the single kit checkout above. Set MANUALS to a folder containing all seven current editions, including the English file. Use the same hardware and output route for each comparison. The first command builds the qualification executable and runs Big Picture. The next two commands reuse the same executable for Standard and an optional polling control.
+
+```sh
+export TRILOGY_TIMING_FIELDS=500
+TRILOGY_IE16_RENDER=1 TRILOGY_BIG_PICTURE=1 sh trilogy/collection/check-ark.sh "$ARK" "$MUSASHI" "$ADF" "$MANUALS"
+b=build/ark-stereo-qualification
+TRILOGY_BIG_PICTURE=0 "$b/collection-qualification" "$MANUALS" "$b/protocol-fixture" "$b/lotus2-worker" "$ADF"
+TRILOGY_POLLING=1 TRILOGY_BIG_PICTURE=0 "$b/collection-qualification" "$MANUALS" "$b/protocol-fixture" "$b/lotus2-worker" "$ADF"
+```
+
+Timing requests accept 100 to 3,000 fields. The test pauses on the next outstanding request, so the recorded field count may be higher. Request intervals, worker service time and handoff to the main queue are measured independently. See the [separate zero-sample output test](../collection/LIVE-STEREO.md#integrated-deadlines-in-019) for physical output.

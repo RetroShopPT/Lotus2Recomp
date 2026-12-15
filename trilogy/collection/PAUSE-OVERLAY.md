@@ -1,6 +1,6 @@
 # Native pause overlay — Trilogy qualification
 
-## Integrated pause in 0.1.8
+## Integrated pause in 0.1.9
 
 | Action | Keyboard | Mouse | Assigned extended pad |
 | --- | --- | --- | --- |

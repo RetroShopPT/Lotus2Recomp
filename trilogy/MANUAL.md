@@ -1,7 +1,7 @@
-<!-- manual-version: 0.1.8 -->
+<!-- manual-version: 0.1.9 -->
 <!-- locale: en -->
 # Ultimate Lotus Trilogy
-User and developer manual · Edition 0.1.8 · MG-03D / D12 / IE16 · 15 December 2026
+User and developer manual · Edition 0.1.9 · MG-03D / D12 / IE16 · 15 December 2026
 
 ## 1. About this edition
 Ultimate Lotus Trilogy is an independent research project for running the three classic Amiga Lotus games in one Apple Silicon macOS application, using AmigaRecompKit. It is not an official release of the original games.
@@ -41,6 +41,8 @@ Each session starts in Keyboard only. In an active Lotus II session, pause or wa
 In the Copper pause panel, press ESC or click Resume to continue. With Metal, press V or click Visual Studio to change the picture. Closing the studio leaves the session paused. Narrow panels show only Resume. V still works when the editor is available.
 
 On either assigned gamepad, press Menu to pause. Release it and press Menu again to resume. While paused, X opens Visual Studio when Metal is available. Release the buttons after changing screens. The four new mask choices are RGB Slots, BGR Slots, Round Dots and Horizontal Lines.
+
+Live Preview schedules the next field against the PAL clock. If the Mac falls behind, the app skips missed timer deadlines and keeps at most one request in progress. This avoids bursts of commands. If motion looks uneven, pause and let other builds finish before resuming.
 
 ## 4. Game settings and personal data
 

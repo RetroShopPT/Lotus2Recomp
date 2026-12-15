@@ -42,6 +42,14 @@ struct LivePreviewGate {
         next = now
         return true
     }
+    // A completed field schedules the next PAL deadline. An outstanding
+    // request only needs a watchdog for the optional output route.
+    func wakeDelay(now: Double, watchAudio: Bool) -> TimeInterval? {
+        guard running, now.isFinite else { return nil }
+        if inFlight { return watchAudio ? 0.25 : nil }
+        return max(0.00025, next - now)
+    }
+
     mutating func take(now: Double) -> Bool {
         guard running && !inFlight && now.isFinite && now >= next else { return false }
         next += (floor((now - next) / interval) + 1) * interval
@@ -54,6 +62,55 @@ struct LivePreviewGate {
     }
     mutating func complete() { inFlight = false }
     mutating func pause() { running = false }
+}
+
+// One monotonic timer per run. Both the timer and its owner are driven
+// from the main queue. A late callback still has to match its owner.
+final class LivePreviewTimer {
+    private var invalidated = false
+    private let deadline = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+    #if TRILOGY_QUALIFICATION
+    private var polling: Timer?
+    #endif
+
+    init(usePolling: Bool, tick: @escaping (LivePreviewTimer) -> Void) {
+        deadline.schedule(deadline: .distantFuture)
+        deadline.setEventHandler { [weak self] in
+            if let owner = self, !owner.invalidated { tick(owner) }
+        }
+        deadline.activate()
+        #if TRILOGY_QUALIFICATION
+        if usePolling {
+            let comparison = Timer(timeInterval: 0.005, repeats: true) { [weak self] _ in
+                if let owner = self, !owner.invalidated { tick(owner) }
+            }
+            polling = comparison
+            RunLoop.main.add(comparison, forMode: .common)
+        }
+        #endif
+    }
+
+    func arm(after delay: TimeInterval?) {
+        guard !invalidated else { return }
+        #if TRILOGY_QUALIFICATION
+        if polling != nil { return }
+        #endif
+        guard let delay = delay else {
+            deadline.schedule(deadline: .distantFuture)
+            return
+        }
+        deadline.schedule(deadline: .now() + delay, leeway: .microseconds(80))
+    }
+
+    func invalidate() {
+        guard !invalidated else { return }
+        invalidated = true
+        deadline.cancel()
+        #if TRILOGY_QUALIFICATION
+        polling?.invalidate()
+        polling = nil
+        #endif
+    }
 }
 
 // Only throttle routine progress labels. Audio processing, input, video,
@@ -78,13 +135,16 @@ func liveControlSelfTest() {
     // Deliver via the main queue, cancel from the owner, and keep the old
     // object alive while pumping events so a late callback would be visible.
     var ticks = 0
-    let ticker = LivePreviewTicker { ticks += 1 }
+    let ticker = LivePreviewTimer(usePolling: false) { _ in ticks += 1 }
+    ticker.arm(after: 0.001)
     let deadline = Date(timeIntervalSinceNow: 3)
     while ticks == 0 && Date() < deadline {
         _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
     }
-    precondition(ticks > 0)
+    precondition(ticks == 1)
+    ticker.arm(after: 0.001)
     ticker.invalidate()
+    ticker.arm(after: 0.001)
     let retiredCount = ticks
     let until = Date(timeIntervalSinceNow: 0.04)
     while Date() < until {
@@ -118,6 +178,27 @@ func liveControlSelfTest() {
     _ = keys.update(key: 123, down: true, repeated: true)
     precondition(keys.ports.0 == 0 && keys.ports.1 == 0)
     precondition(!keys.update(key: 99, down: true))
+    var timed = LivePreviewGate()
+    precondition(timed.wakeDelay(now: 0, watchAudio: true) == nil)
+    precondition(timed.start(now: 0) && timed.take(now: 0))
+    precondition(timed.wakeDelay(now: 0.002, watchAudio: false) == nil)
+    precondition(timed.wakeDelay(now: 0.002, watchAudio: true) == 0.25)
+    timed.complete()
+    timed.adjustNext(by: -0.0002)
+    precondition(abs(timed.wakeDelay(now: 0.010, watchAudio: false)! - 0.0098) < 1e-9)
+    precondition(!timed.take(now: 0.019) && timed.take(now: 0.020))
+    timed.complete()
+    precondition(timed.wakeDelay(now: 2, watchAudio: false) == 0.00025)
+    precondition(timed.take(now: 2))
+    timed.complete()
+    precondition(!timed.take(now: 2))
+    timed.pause()
+    precondition(timed.wakeDelay(now: 2, watchAudio: true) == nil)
+    precondition(timed.start(now: 3) && timed.take(now: 3))
+    timed.pause()
+    timed.complete()
+    precondition(timed.wakeDelay(now: 3, watchAudio: true) == nil)
+    print("PASS deadline timer, audio correction, stalled worker, pause and restart")
     var gate = LivePreviewGate()
     precondition(gate.start(now: 0))
     precondition(gate.take(now: 0))
@@ -135,27 +216,4 @@ func liveControlSelfTest() {
     gate.complete()
     precondition(gate.start(now: 11))
     print("PASS live preview input: two independent ports, opposite direction, neutral/rearm, single request and no catch-up")
-}
-
-// Main-queue only. Coalesce missed wakeups and leave guest pacing to
-// LivePreviewGate. Cancelling also clears the closure of a queued callback.
-final class LivePreviewTicker {
-    private let source: DispatchSourceTimer
-    private var callback: (() -> Void)?
-
-    init(_ tick: @escaping () -> Void) {
-        callback = tick
-        source = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
-        source.schedule(deadline: .now() + .milliseconds(5), repeating: .milliseconds(5),
-                        leeway: .microseconds(100))
-        source.setEventHandler { [weak self] in self?.callback?() }
-        source.activate()
-    }
-
-    func invalidate() {
-        callback = nil
-        source.cancel()
-    }
-
-    deinit { source.cancel() }
 }

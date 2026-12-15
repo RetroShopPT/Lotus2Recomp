@@ -1,6 +1,6 @@
 # Trilogy 0.1.6 — IE15 with Live Stereo
 
-> Historical build instructions. For 0.1.8 use the [integrated build guide](../manual-reader/README.md) and its single kit revision.
+> Historical build instructions. For 0.1.9 use the [integrated build guide](../manual-reader/README.md) and its single kit revision.
 
 15 December 2026. Apple Silicon development build 7, Copper variant. This is a separate test application with its own preferences. The two 0.1.5 parents remain available.
 

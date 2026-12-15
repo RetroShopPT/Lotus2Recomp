@@ -1,6 +1,6 @@
 # Live Stereo for the collection
 
-Development edition 0.1.8 combines the optional stereo path with IE16 profiles, two-port controller input and interactive Copper controls. All output and media remain local.
+Development edition 0.1.9 combines the optional stereo path with IE16 profiles, two-port controller input and interactive Copper controls. All output and media remain local.
 
 ## Operating the preview
 
@@ -28,11 +28,11 @@ The queue can cross the start threshold by a packet. Above target the host delay
 
 ## Repeat the checks
 
-For 0.1.8, use an Apple Silicon Mac with the [pinned kit checkout](../manual-reader/README.md), prebuilt Musashi and the private 0.1.8 manual directory. The supplied reference stays local. Run from the repository root.
+For 0.1.9, use an Apple Silicon Mac with the [pinned kit checkout](../manual-reader/README.md), prebuilt Musashi and the private 0.1.9 manual directory. The supplied reference stays local. Run from the repository root.
 
 ```sh
 sh trilogy/collection/check-ark.sh /path/to/AmigaRecompKit \
-  /path/to/musashi /private/lotus2.adf /private/manuals/0.1.8-Integrated
+  /path/to/musashi /private/lotus2.adf /private/manuals/0.1.9-Integrated
 ```
 
 The offline tests inject a synthetic route and use AVAudioEngine manual rendering. The real worker test checks both Float32 channels against the corresponding signed 16-bit source values, without writing the samples to disk. Offline rendering drains available samples on demand, so this test does not measure continuous hardware operation. The fixture covers prefill, a paused partially filled queue, stale graph and worker tickets, a rate change, device replacement, queue exhaustion, failed rendering and recovery.
@@ -61,8 +61,15 @@ The live timer no longer waits for repeated device queries. A single background 
 Use the [separate zero-sample check](LIVE-GAMEPADS.md) to test the default output without playing game audio. It does not run as part of packaging or ordinary self-tests. See the [validation record](../VALIDATION.md) for limitations under load.
 
 
-## Integrated wakeups in 0.1.8
+## Integrated deadlines in 0.1.9
 
-The live window and the zero-sample probe now share LivePreviewTicker. It requests a strict main-queue dispatch source at five-millisecond intervals with 100 µs leeway. LivePreviewGate remains the only owner of the nominal field cadence. Late wakeups coalesce. One request may be outstanding and completed fields never trigger a burst. Cancellation clears the callback before releasing the timer. The pause panel has its own low-rate input check and never submits a worker request.
+The collection and the silent probe share LivePreviewTimer and LivePreviewGate. A strict main-queue dispatch source wakes at the next PAL deadline, with 80 µs leeway. A field in progress permits only a 250 ms route check when stereo is live. The host schedules the next field on completion and skips expired deadlines. The guest clock, PCM, 1,920-frame prefill, 2,880-frame target and 5,760-frame ceiling are unchanged. During pause only panel controls may be polled. Explicit cancellation prevents rearming even if an old owner is still retained.
 
-To compare scheduling policies, build the zero-sample probe from the MG-03D checkpoint with its matching kit and this branch with its own kit. Keep the output route fixed. Alternate the old and new probes in the order A B B A A B. Collect both graph totals, the longest submission interval and the exit code. Exit 3 means at least one callback used padding. Success requires zero missing frames on both graphs. A silent probe cannot establish listening quality.
+The comparison uses a test-only five-millisecond Foundation timer compiled with TRILOGY_QUALIFICATION. The packaged application does not include that path. The probe opens the default output with zero-valued samples. It never uses a game or changes the system volume. Run the new path first with
+
+```sh
+sh trilogy/collection/check-silent-output.sh "$ARK" --silent-output
+TRILOGY_POLLING=1 build/zero-test/check --silent-output
+```
+
+Record the longest interval and the sum of padding across both graphs in each run. Exit code 3 indicates correctly accounted submissions with at least one unavailable sample frame. The probe cannot establish listening quality, hardware latency or sustained playback with an actual worker.

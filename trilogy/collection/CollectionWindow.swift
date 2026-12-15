@@ -42,14 +42,18 @@ final class CollectionWindow: NSWindowController {
     private let liveButton = NSButton(title: "Run Live Preview", target: nil, action: nil)
     private var liveGate = LivePreviewGate()
     private var liveStatus = LiveStatusGate()
-    private var observeField: ((Double) -> Void)?
+    private var observeField: ((Double, Double, Double) -> Void)?
+    private var liveWakeups = 0
+    #if TRILOGY_QUALIFICATION
+    private let comparePolling = ProcessInfo.processInfo.environment["TRILOGY_POLLING"] == "1"
+    #endif
     private var keyboard = LiveKeyboard()
     private var gamepads = LiveGamepads()
     private var panelTimer: Timer?
     private let inputMode = NSPopUpButton()
     private let portStatus = NSTextField(labelWithString: "")
     private var testPads: [GCController]?
-    private var liveTimer: LivePreviewTicker?
+    private var liveTimer: LivePreviewTimer?
     private var keyMonitor: Any?
     private var focusObservers: [NSObjectProtocol] = []
     private var liveAudioFrames = 0
@@ -88,7 +92,7 @@ final class CollectionWindow: NSWindowController {
         let headline = NSTextField(labelWithString: "ULTIMATE LOTUS TRILOGY")
         headline.font = .systemFont(ofSize: 29, weight: .heavy)
         headline.textColor = .systemTeal
-        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   0.1.8   /   MG-03D   /   D12   /   IE16")
+        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   0.1.9   /   MG-03D   /   D12   /   IE16")
         tagline.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         tagline.textColor = .secondaryLabelColor
         for g in CatalogGame.entries { selection.addItem(withTitle: "\(g.year) — \(g.title)") }
@@ -734,8 +738,24 @@ final class CollectionWindow: NSWindowController {
         keyboard.neutralize()
         pauseState.clear()
         status.stringValue = "Live PAL preview — nominal 50 fields/s; Escape pauses or resumes."
-        liveTimer = LivePreviewTicker { [weak self] in self?.liveTick() }
+        liveWakeups = 0
+        #if TRILOGY_QUALIFICATION
+        let usePolling = comparePolling && stereo.isOffline
+        #else
+        let usePolling = false
+        #endif
+        liveTimer = LivePreviewTimer(usePolling: usePolling) { [weak self] owner in
+            guard let self = self, self.liveTimer === owner else { return }
+            self.liveTick()
+        }
+        armLiveTimer()
         refresh()
+    }
+
+    private func armLiveTimer() {
+        guard liveGate.running, !isQuitting() else { return }
+        liveTimer?.arm(after: liveGate.wakeDelay(now: ProcessInfo.processInfo.systemUptime,
+                                                 watchAudio: stereo.ticket != nil))
     }
 
     private func pauseLive(message: String?) {
@@ -758,7 +778,8 @@ final class CollectionWindow: NSWindowController {
         let now = ProcessInfo.processInfo.systemUptime
         stereo.checkRoute(now: now)
         if stereo.blocked { pauseLive(message: "Audio shutdown incomplete."); return }
-        guard liveGate.take(now: now) else { return }
+        liveWakeups += 1
+        guard liveGate.take(now: now) else { armLiveTimer(); return }
         let soundTicket = stereo.ticket
         let devices: [GCController]
         if gamepads.mode == .keyboard {
@@ -780,9 +801,11 @@ final class CollectionWindow: NSWindowController {
             pauseLive(message: "Preview paused.")
             return
         }
+        armLiveTimer()
         workerQueue.async {
             do {
                 let frame = try self.runtime.step(port1: ports.0, port2: ports.1, fields: 1, generation: generation)
+                let ready = ProcessInfo.processInfo.systemUptime
                 DispatchQueue.main.async {
                     self.liveGate.complete()
                     guard self.activeGeneration == generation, !self.isQuitting() else { return }
@@ -797,11 +820,12 @@ final class CollectionWindow: NSWindowController {
                     if settling { self.pauseState.settle(generation: generation) }
                     if self.liveGate.running {
                         let arrival = ProcessInfo.processInfo.systemUptime
-                        self.observeField?(arrival)
+                        self.observeField?(now, ready, arrival)
                         self.stereo.checkRoute(now: arrival)
                         let trim = self.stereo.receive(frame.pcm, ticket: soundTicket)
                         self.liveGate.adjustNext(by: trim)
                         if self.stereo.blocked { self.pauseLive(message: "Audio shutdown incomplete."); return }
+                        self.armLiveTimer()
                         guard self.liveStatus.take(now: arrival, armed: self.stereo.armed,
                                                    problem: self.stereo.problem) else { return }
                         self.status.stringValue = "LIVE PAL | Field \(frame.field) | PCM received \(self.liveAudioFrames)"
@@ -913,8 +937,15 @@ final class CollectionWindow: NSWindowController {
         toggleLive()
         // Measure consecutive host deliveries during the first uninterrupted
         // live segment only. Neither display vsync nor physical audio is inferred.
-        var arrivals = [Double]()
-        observeField = { arrivals.append($0) }
+        let requested = ProcessInfo.processInfo.environment["TRILOGY_TIMING_FIELDS"].flatMap(Int.init) ?? 100
+        let sampleCount = (100...3000).contains(requested) ? requested : 100
+        var sent = [Double](), arrivals = [Double](), service = [Double](), delivery = [Double]()
+        observeField = { request, ready, arrival in
+            sent.append(request)
+            service.append((ready - request) * 1000)
+            delivery.append((arrival - ready) * 1000)
+            arrivals.append(arrival)
+        }
         defer { observeField = nil }
         let firstAudioTicket = stereo.ticket
         guard stereo.armed, firstAudioTicket != nil else { throw CollectionError.protocolError("Audio did not arm") }
@@ -937,8 +968,8 @@ final class CollectionWindow: NSWindowController {
                     isARepeat: repeatKey, keyCode: code) else { return false }
             return consumePlayKey(event)
         }
-        try wait("Live preview did not reach an outstanding step", seconds: 12) {
-            self.currentField >= baseline + 100 && self.liveGate.inFlight
+        try wait("Live preview did not reach an outstanding step", seconds: max(12, Double(sampleCount) * 0.12)) {
+            self.currentField >= baseline + UInt64(sampleCount) && self.liveGate.inFlight
         }
         let beforePause = currentField
         observeField = nil
@@ -965,7 +996,7 @@ final class CollectionWindow: NSWindowController {
         }
         let frozen = currentField
         let gaps = zip(arrivals.dropFirst(), arrivals).map { ($0 - $1) * 1000 }.sorted()
-        guard UInt64(arrivals.count) == beforePause - baseline, arrivals.count >= 100,
+        guard UInt64(arrivals.count) == beforePause - baseline, arrivals.count >= sampleCount,
               let first = arrivals.first, let last = arrivals.last, last > first,
               gaps.allSatisfy({ $0.isFinite && $0 >= 0 }), statusUpdates > 0 else {
             throw CollectionError.protocolError("Incomplete host timing sample")
@@ -975,11 +1006,26 @@ final class CollectionWindow: NSWindowController {
         let long = gaps.filter { $0 > 30 }.count
         let summary = String(format: "%.2f fields/s, p95 %.2f ms", rate, p95)
         print("PASS host sample: \(arrivals.count) fields, \(summary), \(long) gaps over 30 ms, \(statusUpdates) progress refreshes")
+        let dispatch = zip(sent.dropFirst(), sent).map { ($0 - $1) * 1000 }
+        func percentile(_ values: [Double]) throws -> Double {
+            guard !values.isEmpty, values.allSatisfy({ $0.isFinite && $0 >= 0 }) else {
+                throw CollectionError.protocolError("Invalid timing segment")
+            }
+            return values.sorted()[(95 * values.count + 99) / 100 - 1]
+        }
+        let metrics = try String(format: "request gap %.2f ms, service %.2f ms, handoff %.2f ms",
+                                 percentile(dispatch), percentile(service), percentile(delivery))
+        #if TRILOGY_QUALIFICATION
+        let source = comparePolling ? "polling" : "dispatch"
+        #else
+        let source = "dispatch"
+        #endif
+        print("PASS \(source) timer: \(liveWakeups) callbacks, p95 \(metrics)")
         let end = ProcessInfo.processInfo.systemUptime + 0.2
         while ProcessInfo.processInfo.systemUptime < end {
             _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
         }
-        guard currentField == frozen, keyboard.ports.0 == 0, keyboard.ports.1 == 0,
+        guard currentField == frozen, liveTimer == nil, keyboard.ports.0 == 0, keyboard.ports.1 == 0,
               liveAudioFrames > 0, screen.hasFrame else {
             throw CollectionError.protocolError("Pause/input/PCM/raster qualification failed")
         }
