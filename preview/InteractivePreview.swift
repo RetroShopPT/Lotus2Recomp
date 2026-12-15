@@ -58,10 +58,10 @@ private enum PreviewBuild {
     static let updatesAllowed=true
     static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.32 Hybrid — Qualification"
+    static let version="0.33 Hybrid — Qualification"
     static let hybridAvailable=true
     #else
-    static let version="0.32 — Test"
+    static let version="0.33 — Test"
     static let hybridAvailable=false
     #endif
 }
@@ -84,6 +84,91 @@ struct FramePacket {
     var error:String?
 }
 final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDelegate {
+    private let history=LotusInputHistory()
+    var restoreOnOpen:LotusCheckpoint?
+    private var restarting=false
+    private var activeChoice:LotusLaunchChoice { .init(activeEngine,activeVideo) }
+    private func restartError(_ error:Error,parent:NSWindow){
+        let alert=NSAlert(error:error)
+        alert.beginSheetModal(for:parent)
+    }
+    private func checkpoint()throws->LotusCheckpoint {
+        try worker.sync {try history.save(activeEngine,activeVideo)}
+    }
+    @objc private func saveRace(){
+        guard backupActionsAllowed else{return}
+        if !paused{togglePause()}
+        do{
+            let entry=try checkpoint()
+            backupNotice("Race checkpoint saved","\(activeChoice.summary) · \(entry.mark.frame) fields. Restore via Save & Backup → Resume Race Checkpoint…")
+        }catch{restartError(error,parent:window)}
+    }
+    @objc private func resumeRace(){
+        guard backupActionsAllowed else{return}
+        if !paused{togglePause()}
+        let folder=LotusCheckpoint.folder
+        guard FileManager.default.fileExists(atPath:folder.path) else{backupNotice("No checkpoints","Choose Save Race Checkpoint first.");return}
+        let picker=NSOpenPanel()
+        picker.directoryURL=folder;picker.allowsMultipleSelection=false;picker.canChooseDirectories=false
+        picker.title="Resume Race Checkpoint"
+        picker.beginSheetModal(for:window){[weak self] result in
+            guard let self=self,result == .OK,let url=picker.url,!self.closing else{return}
+            do{
+                let entry=try LotusCheckpoint.read(url)
+                guard try LotusCheckpoint.find(entry.id).standardizedFileURL==url.standardizedFileURL,
+                      entry.engine.available(hybrid:PreviewBuild.hybridAvailable,neo:AmigaCPUEngine.neoLinked)
+                else{throw LotusCheckpoint.Failure.invalid}
+                let a=NSAlert()
+                a.messageText="Restart and replay this checkpoint?"
+                a.informativeText=entry.engine.title+" · "+entry.video.shortName+" · "+String(entry.mark.frame)+" fields. This replaces the current race. Unsaved progress will be lost. Reconstruction can take several minutes."
+                a.addButton(withTitle:"Cancel")
+                a.addButton(withTitle:"Resume Race")
+                a.beginSheetModal(for:self.window){[weak self] answer in
+                    guard let self=self,answer == .alertSecondButtonReturn else{return}
+                    self.relaunch(parent:self.window,save:false,restore:entry)
+                }
+            }catch{self.restartError(error,parent:self.window)}
+        }
+    }
+    private func offerRestart(){
+        guard ready,!closing,!restarting,!smoke,!audioSmoke,
+              let parent=configurationPanel?.window ?? window,parent.attachedSheet==nil else{return}
+        let target=LotusLaunchChoice(configuration)
+        guard target != activeChoice else{return}
+        if !paused{togglePause()}
+        guard defaults.synchronize(),LotusLaunchChoice(AmigaGameConfiguration.load(defaults))==target else{
+            restartError(CocoaError(.fileWriteUnknown),parent:parent);return
+        }
+        let t=LotusRestartText(LotusInterfacePreferences.language(defaults))
+        let a=NSAlert()
+        a.messageText=t.title
+        a.informativeText=activeChoice.summary+"\n→ "+target.summary+"\n\n"+t.warning
+        a.addButton(withTitle:t.later).keyEquivalent="\r"
+        a.addButton(withTitle:t.now).keyEquivalent=""
+        let save=NSButton(checkboxWithTitle:t.save,target:nil,action:nil)
+        save.sizeToFit();save.state = .on;a.accessoryView=save
+        a.beginSheetModal(for:parent){[weak self,weak parent] answer in
+            guard let self=self,let parent=parent,answer == .alertSecondButtonReturn,
+                  LotusLaunchChoice(self.configuration)==target else{return}
+            self.relaunch(parent:parent,save:save.state == .on,restore:nil)
+        }
+    }
+    private func relaunch(parent:NSWindow,save:Bool,restore:LotusCheckpoint?){
+        guard ready,paused,!closing,!restarting,!smoke,!audioSmoke else{return}
+        do{
+            let launcher=try LotusRelaunch.prepare(bundle:Bundle.main.bundleURL,restore:restore?.id)
+            if save{_=try checkpoint()}
+            if restore==nil {
+                configuration.save(defaults)
+                guard defaults.synchronize(),LotusLaunchChoice(AmigaGameConfiguration.load(defaults))==LotusLaunchChoice(configuration)
+                else{throw CocoaError(.fileWriteUnknown)}
+            }
+            _=try writeSettingsBackup(onlyIfChanged:true)
+            try launcher.run()
+            restarting=true
+            NSApp.terminate(nil)
+        }catch{restartError(error,parent:parent)}
+    }
     private let worker=DispatchQueue(label:"lotus.preview.engine",qos:.userInitiated)
     private let presenter:Presenter,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,initialPath:String?
     private let activeEngine:AmigaCPUEngine,defaults:UserDefaults
@@ -320,7 +405,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         restore.target=self;backup.addItem(restore)
         let history=NSMenuItem(title:"Show Backup Folder…",action:#selector(showBackupFolder),keyEquivalent:"")
         history.target=self;backup.addItem(history)
-        backup.addItem(.separator());let unavailable=NSMenuItem(title:"Race Save States — not available yet",action:nil,keyEquivalent:"");unavailable.isEnabled=false;backup.addItem(unavailable)
+        backup.addItem(.separator())
+        let checkpoint=NSMenuItem(title:"Save Race Checkpoint",action:#selector(saveRace),keyEquivalent:"")
+        checkpoint.target=self;backup.addItem(checkpoint)
+        let resume=NSMenuItem(title:"Resume Race Checkpoint…",action:#selector(resumeRace),keyEquivalent:"")
+        resume.target=self;backup.addItem(resume)
+        let unavailable=NSMenuItem(title:"Race Save States — not available yet",action:nil,keyEquivalent:"");unavailable.isEnabled=false;backup.addItem(unavailable)
         let viewItem=NSMenuItem();main.addItem(viewItem);let view=NSMenu(title:"View");viewItem.submenu=view
         let full=NSMenuItem(title:"Toggle Full Screen",action:#selector(toggleFullScreen),keyEquivalent:"f")
         full.keyEquivalentModifierMask=[.command,.control];full.target=self;view.addItem(full)
@@ -622,8 +712,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                         _=try self.writeSettingsBackup()
                         try incoming.restore(to:self.defaults)
                         self.controllerProfiles=incoming.controllers;self.resetControllerRuntime();self.studioReturnGate.begin()
+                        let changed=LotusLaunchChoice(incoming.configuration).needsPrompt(from:LotusLaunchChoice(self.configuration),active:self.activeChoice)
                         self.applyConfiguration(incoming.configuration,persist:false)
-                        self.backupNotice("Settings restored","Previous settings saved in Backup Folder. Press Esc to resume or restart to apply CPU/timing changes.")
+                        if !changed {self.backupNotice("Settings restored","Previous settings saved in Backup Folder. Press Esc to resume or restart to apply CPU/timing changes.")}
                     }catch{self.backupNotice("Restore failed",error.localizedDescription)}
                 }
             }catch{self.backupNotice("Backup rejected",error.localizedDescription)}
@@ -706,7 +797,15 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
     }
     private func applyConfiguration(_ value:AmigaGameConfiguration,persist:Bool=true){
+        let previous=LotusLaunchChoice(configuration)
         var value=value;value.normalize();configuration=value
+        let target=LotusLaunchChoice(value)
+        if ready && target.needsPrompt(from:previous,active:activeChoice){
+            DispatchQueue.main.async{[weak self] in
+                guard let self=self,LotusLaunchChoice(self.configuration)==target else{return}
+                self.offerRestart()
+            }
+        }
         if persist && !smoke && !audioSmoke {value.save(defaults)}
         presenter.mode=CRTMode(rawValue:value.displayMode) ?? .arcade
         presenter.intensity=Float(value.intensity);presenter.aspect43=value.aspect43
@@ -940,6 +1039,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 if !self.closing && self.resumeAfterConfiguration && self.paused {self.togglePause()}
                 if !self.closing {self.window.makeKeyAndOrderFront(nil);self.window.makeFirstResponder(self.game)}
             })
+        panel.requestRestart={[weak self] in self?.offerRestart()}
         configurationPanel=panel;panel.window?.center();panel.showWindow(nil);panel.window?.makeKeyAndOrderFront(nil)
     }
     @objc private func toggleQuickSettings(){
@@ -1056,6 +1156,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         return options
     }
     private func open(_ path:String) {
+        let recovery=restoreOnOpen
+        if recovery != nil {statusLabel.stringValue="Recovering race…"}
         let engine=activeEngine,video=activeVideo,wantsSpatial=spatialSmoke,wantsStudio=studioSmoke
         let requestedBuffer=ProcessInfo.processInfo.arguments.first(where:{$0.hasPrefix("--buffer=")}).map{String($0.dropFirst(9))} ?? "classic"
         let legacyAudio=ProcessInfo.processInfo.environment["LOTUS_LEGACY_PAULA"]=="1"
@@ -1078,6 +1180,24 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if code == 0 {precondition((lotus_preview_t3_active() != 0) == (engine == .t3))}
             let pcmEnabled=code==0 ? lotus_preview_audio_enable() != 0:false
             let backend=lotus_preview_audio_backend()==1 ? "ARK Original":"Original"
+            var recoveredImage=Data(),recoveredStatus=LotusPreviewStatus()
+            if let entry=recovery,code==0,let host=self {
+                do {
+                    guard entry.engine==engine,entry.video==video,pcmEnabled else{throw LotusCheckpoint.Failure.invalid}
+                    recoveredImage=try host.history.replay(entry){percent in
+                        DispatchQueue.main.async{[weak host] in host?.statusLabel.stringValue="Recovering race… "+String(percent)+"%"}
+                    }
+                    lotus_preview_status(&recoveredStatus)
+                }catch{
+                    DispatchQueue.main.async{[weak host] in
+                        guard let host=host,!host.closing else{return}
+                        host.statusLabel.stringValue="Recovery stopped. Reopen normally."
+                        host.restartError(error,parent:host.window)
+                    }
+                    return
+                }
+            }
+            let image=recoveredImage,settled=recoveredStatus
             let tapped=(wantsSpatial || wantsStudio) && pcmEnabled && lotus_preview_audio_raw4_start() != 0
             DispatchQueue.main.async {
                 guard let self=self,!self.closing else{return}
@@ -1122,6 +1242,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     pictureNames:CRTMode.allCases.map{$0.name},manualAvailable:(try? LotusManualCatalogue.load()) != nil,
                     backupAvailable:!self.smoke && !self.audioSmoke)
                 self.ready=true
+                if recovery != nil {
+                    self.status=settled
+                    self.togglePause()
+                    if !image.isEmpty {_=self.presenter.upload(image,sequence:settled.frame);self.game.draw()}
+                    self.restoreOnOpen=nil
+                    self.statusLabel.stringValue="Checkpoint verified · Esc to resume"
+                }
                 if self.startFullscreen {self.toggleFullScreen()}
                 self.timer=Timer.scheduledTimer(withTimeInterval:0.002,repeats:true){[weak self] _ in self?.tick()}
             }
@@ -1296,6 +1423,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 }
                 packet.inputFlags |= in2
                 let rc=lotus_preview_step(automated ? 0:p1,in2,1)
+                if !automated && rc>=0 {self?.history.append(p1,in2)}
                 lotus_preview_status(&packet.status)
                 if rc<0 {packet.error=String(cString:lotus_preview_fault());break}
             }
@@ -1758,6 +1886,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if args.contains("--soft-picture"){config.softPicture=true}
             if args.contains("--smooth-motion"){config.smoothMotion=true}
             if args.contains("--no-smooth-motion"){config.smoothMotion=false}
+            var recovery:LotusCheckpoint?
+            if !automated,let flag=args.dropFirst().first(where:{$0.hasPrefix("--lotus-checkpoint=")}){
+                guard let id=UUID(uuidString:String(flag.dropFirst("--lotus-checkpoint=".count))) else{throw LotusCheckpoint.Failure.invalid}
+                let entry=try LotusCheckpoint.read(LotusCheckpoint.find(id))
+                guard entry.id==id,entry.engine.available(hybrid:PreviewBuild.hybridAvailable,neo:AmigaCPUEngine.neoLinked)
+                    else{throw LotusCheckpoint.Failure.invalid}
+                recovery=entry;config.engine=entry.engine;config.selectVideo(entry.video)
+            }
             let engine=try AmigaCPUEngine.resolve(Array(args.dropFirst()),preferred:config.engine,hybridAvailable:PreviewBuild.hybridAvailable,automated:automated,neoAvailable:lotus_preview_neo68k_available() != 0)
             // Preserve a user's explicit CPU preference; show the actual engine.
             config.engine=engine
@@ -1771,6 +1907,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let fullscreen=fullscreenSmoke || (!args.contains("--windowed") && (args.contains("--fullscreen") || (directStart && !PreviewBuild.updatesAllowed)))
             let app=NSApplication.shared;app.setActivationPolicy(.regular)
             let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke,configuration:config,activeEngine:engine,defaults:defaults,startFullscreen:fullscreen,fullscreenSmoke:fullscreenSmoke,displaySmoke:displaySmoke)
+            delegate.restoreOnOpen=recovery
             app.delegate=delegate
             app.run()
         } catch {fputs("Preview failed: \(error)\n",stderr);exit(1)}

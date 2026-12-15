@@ -221,3 +221,40 @@ the published folder. All signatures, executables and manuals passed
 verification. The local
 installation stayed on build 30. Next, check listening, switching real
 devices and a longer two-player run.
+
+## 2026-12-15 · Progressive 0.33 · Restart and race checkpoints
+
+The branch `experimental/progressive-033-restart` starts at 640a3ed.
+[Qualification](../qualification/progressive-033/README.md) records the release
+hashes, dependency pins, test procedure and replay boundaries. The 0.32 channel
+and its ZIP can be recovered independently. The 0.33 channel uses the same
+Progressive signing identity. No original media, recordings or memory dumps
+belong in this repository.
+
+The host prompts on a new effective CPU or timing change. Later keeps the
+selection and leaves the current CPU in place. The restart button remains in
+the footer. A new process opens the same bundle after exit. Replay is optional
+and uses the original profile. It does not migrate state between CPUs.
+
+The next validation priorities are a long two-player session, recovery after
+a physical controller reconnect and real audio output switching. A full
+serializable machine state and physical timing validation remain open.
+
+## Validation on Apple Silicon
+
+- The native configuration, controller, audio, Metal, overlay, T3 adapter and
+  portable regressions passed. The six manuals passed catalogue validation.
+- The decision test checked 3,375 active/previous/target combinations and
+  seven sets of strings. The AppKit trial ran Later, Restart Now, a boot
+  with 68020 and a second relaunch with the original T3 checkpoint.
+- Five independent replay trials reached field 3,122 and continued to 3,123
+  after exact RAM and counter comparisons. The runs used T3 PAL, RC1 PAL,
+  Musashi 68000 PAL, 68010 PAL and 68020 forced NTSC. Damaged payloads and
+  a deliberately divergent input stream failed recovery as expected.
+- All eight scripted CPU/timing race checks matched the previous audio
+  hashes without render errors or dropped PCM. The signed local feed
+  upgraded disposable builds 29, 30, 31 and 32. Each installed executable
+  and manual directory matched the packaged build.
+
+These checks use scripted input on a Mac. They do not measure original
+hardware timing, physical two-player controls or subjective sound quality.

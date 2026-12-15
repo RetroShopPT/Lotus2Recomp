@@ -402,6 +402,9 @@ int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames){
 #endif
  return copper.frame>=target?0:1;
 }
+void lotus_preview_ram_digest(uint8_t *out){
+ CC_SHA256(mem,(CC_LONG)sizeof mem,out);
+}
 void lotus_preview_status(LotusPreviewStatus *out){
  status.frame=copper.frame;status.cycles=beam.cpu_cycles;status.blits=blit_stats.completed;
 #ifdef LOTUS_NEO68K

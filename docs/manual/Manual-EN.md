@@ -1,8 +1,8 @@
 # Ultimate Lotus 2 — User manual
 
-**Manual edition:** 0.32 | 15 December 2026
+**Manual edition:** 0.33 | 15 December 2026
 
-Private test package 0.32: Display D12, IE17.1, Paula HD Engine RC7 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.33: Display D12, IE17.1, Paula HD Engine RC7 and Controller Dev 10. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 ## 1. Getting started
 
@@ -33,7 +33,7 @@ The qualification package has an ad hoc signature and is not notarised. Use only
 | Help > User Manual… | Built-in manual |
 | Command-Q | Quit |
 
-F5/F9 for save and restore are planned, not available in 0.32. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
+F5/F9 for save and restore are planned, not available in 0.33. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
 
 The new Demoscene pause overlay is shown over the frozen game image when Escape pauses the guest. PAUSING means the current worker request is still settling; wait for PAUSED before pressing Escape again. The overlay follows the shared UI language, consumes no input itself, and does not change guest timing. Audio is suspended, queued host PCM is flushed, and held controls are neutralized. Fresh Escape resumes only after the worker boundary. F1 and Studio retain their own input ownership.
 
@@ -102,11 +102,13 @@ Direct EDR (no bloom) is a new D12 launch-only option, default off. It uses a di
 
 ## 5. CPU Engine
 
-NEO68K 68000 Timing T3 is the experimental default in 0.32. A first-time upgrade from before 0.30 selects T3 once. If you have already run 0.30, your CPU preference is kept. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
+Changing CPU or video timing offers Restart Now or Later. Later saves your choice and leaves the race running on the current profile when you return to play. Restart Now starts a new game. Leave the checkpoint box selected to keep the previous race. If saving fails, the app stays open.
+
+NEO68K 68000 Timing T3 is the experimental default in 0.33. A first-time upgrade from before 0.30 selects T3 once. If you have already run 0.30, your CPU preference is kept. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
 
 Musashi 68010 and Musashi 68020 are experimental guest CPU options. They use the existing 24-bit board mapping, chipset and PAL/NTSC clocks. Instruction timing can change the pace of the game. Neither emulates an entire A1200. Use Timing T3 for the default 68000 experience. The launch flags are `--cpu-68010` and `--cpu-68020`.
 
-In Interface Studio > CPU Engine, check the active CPU and the selection for the next launch. Choose Classic 1.0 RC1 for the previous profile or Musashi for compatibility. Quit and reopen to switch. Your choice is saved. The app stops on a CPU fault without replaying the instruction. To recover, launch with `--cpu-musashi` and save your preferred CPU in the menu. `--cpu-rc1` and `--cpu-t3` are also available. Hybrid/AOT remains separate and unavailable in this build. The ADF stays on your Mac.
+In Interface Studio > CPU Engine, check the active CPU and the selection for the next launch. Choose Classic 1.0 RC1 for the previous profile or Musashi for compatibility. The app stops on a CPU fault without replaying the instruction. To recover, launch with `--cpu-musashi` and save your preferred CPU in the menu. `--cpu-rc1` and `--cpu-t3` are also available. Hybrid/AOT remains separate and unavailable in this build. The ADF stays on your Mac.
 
 ## 6. Audio
 
@@ -157,8 +159,9 @@ The shared Backup Engine belongs to AmigaRecompKit. Save & Backup uses a Lotus-s
 ### History and recovery
 Show Backup Folder… opens `~/Library/Application Support/Ultimate Lotus 2 Recomp/Backups/Qualification-027`. Normal exit attempts a backup of changed settings. Recent valid duplicates are skipped. No automatic deletion; a crash may prevent the exit backup. For a second copy, manually copy backups to a private Google Drive folder and verify sync before deleting any local copy. Automatic cloud sync, conflict handling, retention and full personal-data export are pending.
 
-### Save States — in development
-Race Save States is disabled. Neither settings backups nor Showcase captures restore a race. Planned: F5/F9, save slots with thumbnails, autosave, last-session resume and rewind. A full state requires consistent CPU, RAM, chipset, timing, audio and input, plus game/engine compatibility and trainer metadata. Replay-based checkpoints are being researched: they reconstruct the machine from boot and recorded inputs, validating a state fingerprint; not an instant snapshot and not available in this build. **Do not use F5/F9 to save progress in 0.32.**
+### Race Checkpoints
+
+Use Save & Backup > Save Race Checkpoint or Resume Race Checkpoint… in windowed mode. Select a local `.lotusreplay` in its original folder. Recovery replaces the current race. It replays both ports with the original CPU, video timing and disk, then checks RAM and execution counters before pausing. Press Esc to continue. Up to 216,000 steps per session. Long races take time to reconstruct. No instant save states or F5/F9 shortcuts.
 
 ## 10. Trainer Engine — in development
 

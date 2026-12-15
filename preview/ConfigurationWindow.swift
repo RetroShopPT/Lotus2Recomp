@@ -82,6 +82,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let studioTitle=NSTextField(labelWithString:"")
     private let pageTitle=NSTextField(labelWithString:"")
     private let pageDetail=NSTextField(wrappingLabelWithString:"")
+    var requestRestart:(()->Void)? {didSet{updateReadouts()}}
+    private lazy var restartButton=NSButton(title:"",target:self,action:#selector(restartTapped))
+    @objc private func restartTapped(){requestRestart?()}
     private let footerStatus=NSTextField(labelWithString:"")
     private var navButtons=[NSButton](), sliderReadouts=[(NSSlider,NSTextField)]()
     private var themeControl:NSPopUpButton?
@@ -247,7 +250,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let reset=NSButton(title:"Restore Defaults",target:self,action:#selector(confirmReset))
         let done=NSButton(title:"Return to Game",target:self,action:#selector(done));done.keyEquivalent="\r"
         inputHint.font=NSFont.systemFont(ofSize:11);inputHint.maximumNumberOfLines=2
-        let footer=NSStackView(views:[reset,footerStatus,NSView(),done]);footer.orientation = .horizontal;footer.alignment = .centerY;footer.spacing=10
+        let footer=NSStackView(views:[reset,footerStatus,NSView(),restartButton,done]);footer.orientation = .horizontal;footer.alignment = .centerY;footer.spacing=10
         for v in [brand,studioTitle,accentRule,sidebarView,pageTitle,pageDetail,inputHint,scroll,footer]{v.translatesAutoresizingMaskIntoConstraints=false;rootView.addSubview(v)}
         NSLayoutConstraint.activate([
             brand.leadingAnchor.constraint(equalTo:rootView.leadingAnchor,constant:22),brand.topAnchor.constraint(equalTo:rootView.topAnchor,constant:16),
@@ -279,6 +282,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     private func updateReadouts(){
         let restart=(config.engine.effective(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked)) != activeEngine || config.video != activeVideo
+        restartButton.isHidden = !restart || requestRestart==nil
+        restartButton.title=LotusRestartText(LotusInterfacePreferences.language(themeDefaults)).now+"…"
         footerStatus.stringValue=restart ? "RESTART TO APPLY CPU / TIMING" : "LIVE SETTINGS • HOST UI"
         for (slider,label) in sliderReadouts{label.stringValue=String(format:"%.0f%%",slider.doubleValue*100)}
     }
@@ -579,7 +584,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private func update(){config.normalize();changed(config);engineInfo?.stringValue=engineMessage();videoInfo?.stringValue=videoMessage();updateReadouts()}
     private func engineMessage()->String {
         let next=config.engine.effective(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked)
-        return "Active: "+activeEngine.title+(next == activeEngine ? "\nCPU selection is applied at launch.":"\nNext launch: "+next.title+". Quit and reopen the game to apply.")
+        return "Active: "+activeEngine.title+(next == activeEngine ? "\nCPU selection is applied at launch.":"\nNext launch: "+next.title+".")
     }
     private func videoMessage()->String {
         let active="Active: "+activeVideo.title
@@ -1094,6 +1099,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.interfaceProfile.pages.first(where:{$0.id==0})?.title=="CPU Engine")
         let cpuPicker=controls(panel.contents).compactMap{$0 as? NSPopUpButton}.first{$0.action==#selector(engineChanged(_:))}!
         precondition(cpuPicker.indexOfSelectedItem==AmigaCPUEngine.allCases.firstIndex(of:state.engine)!)
+        var restartRequests=0
+        panel.requestRestart={restartRequests+=1}
         let cpuEdits = AmigaCPUEngine.neoLinked ? 4 : 0
         if AmigaCPUEngine.neoLinked {
             precondition(state.engine == .t3)
@@ -1103,11 +1110,14 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             precondition(state.engine == .m68010 && panel.cpuOptions()?.active == .t3 && panel.cpuOptions()?.restartRequired == true)
             choose(#selector(engineChanged(_:)),5)
             precondition(state.engine == .m68020 && panel.cpuOptions()?.active == .t3)
+            precondition(!panel.restartButton.isHidden)
+            panel.restartButton.performClick(nil);precondition(restartRequests==1)
             choose(#selector(engineChanged(_:)),2)
             precondition(state.engine == .rc1)
             choose(#selector(engineChanged(_:)),3)
             precondition(state.engine == .t3 && panel.cpuOptions()?.restartRequired == false)
         }
+        precondition(panel.restartButton.isHidden)
         precondition(updates == cpuEdits)
         choose(#selector(engineChanged(_:)),1);toggle(#selector(diagnosticsChanged(_:)),false)
         precondition(state.engine == .musashi && !state.showDiagnostics)

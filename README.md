@@ -1,6 +1,8 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
-**[Progressive 0.32](qualification/progressive-032/README.md)** · The private Progressive Sparkle channel now offers build 32 with Interface Engine 0.17.1 and Paula HD RC7. Open Interface Studio with Command-comma. The Audio page reports the maximum sample offset and fault count. Engine Dashboard opens the shared sound editor, CPU picker, Setup Wizard and Max Performance review. A new profile keeps NEO68K 68000 Timing T3 and Original stereo. Existing CPU selections persist.
+**[Progressive 0.33](qualification/progressive-033/README.md)** · CPU and video timing changes now offer Restart Now or Later in Interface Studio. Save & Backup can keep a local experimental race checkpoint before restarting. Recovery replays both players with the original CPU and timing and pauses after verification. [Release notes](qualification/progressive-033/release-notes.md).
+
+**[Progressive 0.32](qualification/progressive-032/README.md)** · Build 32 shipped with Interface Engine 0.17.1 and Paula HD RC7. Open Interface Studio with Command-comma. The Audio page reports the maximum sample offset and fault count. Engine Dashboard opens the shared sound editor, CPU picker, Setup Wizard and Max Performance review. A new profile keeps NEO68K 68000 Timing T3 and Original stereo. Existing CPU selections persist.
 
 **[IE17 baseline](docs/INTERFACE-IE17.md)** · The previous [0.31 integration branch](https://github.com/RetroShopPT/Lotus2Recomp/commit/ba623d6e8537be510cf73028698914cae51f6e38) introduced the shared editor and shortcuts with RC6.
 

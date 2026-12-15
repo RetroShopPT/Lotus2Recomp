@@ -36,6 +36,8 @@ unsigned lotus_preview_cpu_hz(void);
 /* Returns 0=frame boundary reached, 1=bounded slice exhausted,
    negative=fault. 0..31 input bits; physical ports 1 and 2. */
 int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames);
+/* Worker only. Caller provides 32 bytes. No guest memory leaves the process. */
+void lotus_preview_ram_digest(uint8_t *out);
 void lotus_preview_status(LotusPreviewStatus *status);
 /* RGBA8888; false until an image has been generated. */
 int lotus_preview_copy_rgba(uint8_t *out,size_t bytes);
