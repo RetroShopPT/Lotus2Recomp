@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — Integration checkpoint INT-01 (14 December 2026)
 
+[Paula HD RC7 race recheck](PAULA-HD-RC7-RECHECK.md) · 15 December 2026. Compare the muted 0.29 and 0.35 runs with RC1, including cadence, window visibility and queue accounting. Experimental only.
+
 Ultimate Lotus 2 is the integration application for the reusable AmigaRecompKit engines. The term Fusion here is a working branch label, not a product rename or a release. Preserve main 0.26 and the independently maintained engine branches. No generated game code, ROMs, ADFs, proprietary assets, profiles, binaries, or private logs may be published.
 
 ## Pinned baseline and incoming candidates

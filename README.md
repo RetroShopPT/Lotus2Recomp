@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+[Paula HD RC7 race recheck](docs/PAULA-HD-RC7-RECHECK.md) · 15 December 2026. Compare the muted 0.29 and 0.35 runs with RC1, including cadence, window visibility and queue accounting. Experimental only.
+
 **[Progressive 0.35 development checkpoint](qualification/progressive-035/README.md)** · Display Studio D16 merged with 0.34. Six-language manual revision, future CPU/chipset preflight and staged qualification. No rollout.
 
 **[Progressive 0.34 qualification](qualification/progressive-034/README.md)** · Combines the 0.33 restart/checkpoint flow with Controller Dev13, Smart Assign, Input Monitor and Display D13. The existing RC7, IE17.1 and Timing T3 pins are retained. The [English manual](docs/manual/Manual-EN.md) and five private translations describe all three new controller panels. No new rollout is implied.
