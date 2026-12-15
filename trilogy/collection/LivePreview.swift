@@ -47,7 +47,9 @@ struct LivePreviewGate {
     func wakeDelay(now: Double, watchAudio: Bool) -> TimeInterval? {
         guard running, now.isFinite else { return nil }
         if inFlight { return watchAudio ? 0.25 : nil }
-        return max(0.00025, next - now)
+        // When the worker finishes late, rearm asynchronously without
+        // inserting a further quarter-millisecond delay into the next field.
+        return now >= next ? 0 : max(0.00025, next - now)
     }
 
     mutating func take(now: Double) -> Bool {
@@ -112,13 +114,57 @@ final class LivePreviewTimer {
 // Only throttle routine progress labels. Audio processing, input, video,
 // session boundaries and error handling stay on their original schedules.
 struct LiveStatusGate {
+    // At nominal PAL speed each sample spans one second. A new gate
+    // starts on resume, so the pause can never become a delivery gap.
+    private var start: Double?
+    private var previous: Double?
+    private var intervals = 0
+    private var longIntervals = 0
+    private var rasters = 0
+    private(set) var images = 0
+    private(set) var rate: Double?
+    private(set) var gaps = 0
+
+    var meter: String {
+        guard let rate = rate else { return "Host measuring" }
+        return String(format: "Host %.1f fields/s | >30 ms %d | Images %d/50", rate, gaps, images)
+    }
+
+    private mutating func record(_ now: Double, hasImage: Bool) {
+        defer { previous = now }
+        guard let first = start, let last = previous, now > last else {
+            start = now
+            intervals = 0
+            longIntervals = 0
+            rasters = 0
+            images = 0
+            rate = nil
+            gaps = 0
+            return
+        }
+        intervals += 1
+        if hasImage { rasters += 1 }
+        if now - last > 0.03 { longIntervals += 1 }
+        if intervals == 50 {
+            rate = Double(intervals) / (now - first)
+            gaps = longIntervals
+            images = rasters
+            rasters = 0
+            intervals = 0
+            longIntervals = 0
+            start = now
+        }
+    }
+
     private var next = 0.0
     private var armed: Bool?
     private var problem: String?
     private(set) var updates = 0
 
-    mutating func take(now: Double, armed: Bool, problem: String?) -> Bool {
-        guard now.isFinite, now >= next || armed != self.armed || problem != self.problem else { return false }
+    mutating func take(now: Double, armed: Bool, problem: String?, hasImage: Bool = true) -> Bool {
+        guard now.isFinite else { return false }
+        record(now, hasImage: hasImage)
+        guard now >= next || armed != self.armed || problem != self.problem else { return false }
         self.armed = armed
         self.problem = problem
         next = now + 0.2
@@ -133,6 +179,18 @@ func liveControlSelfTest() {
         _ = status.take(now: Double(i) / 50, armed: true, problem: nil)
     }
     precondition((9...10).contains(status.updates))
+    precondition(status.rate == 50 && status.gaps == 0)
+    var meter = LiveStatusGate()
+    for i in 0...50 {
+        _ = meter.take(now: Double(i) / 50 + (i >= 7 ? 0.05 : 0), armed: false, problem: nil, hasImage: i % 2 == 0)
+    }
+    precondition(abs((meter.rate ?? 0) - 50 / 1.05) < 0.00001 && meter.gaps == 1 && meter.images == 25)
+    for i in 51...100 { _ = meter.take(now: Double(i) / 50 + 0.05, armed: false, problem: nil) }
+    precondition(abs((meter.rate ?? 0) - 50) < 0.00001 && meter.gaps == 0 && meter.images == 50)
+    precondition(!meter.take(now: .nan, armed: false, problem: nil))
+    meter = LiveStatusGate()
+    precondition(meter.rate == nil && meter.gaps == 0 && meter.images == 0)
+    print("PASS live meter, 50 intervals, partial image coverage, isolated stall, clean next window and restart")
     precondition(status.take(now: 1.981, armed: false, problem: "Output changed"))
     precondition(!status.take(now: 1.982, armed: false, problem: "Output changed"))
     precondition(status.take(now: 1.983, armed: false, problem: "Unavailable"))
@@ -164,7 +222,7 @@ func liveControlSelfTest() {
     precondition(abs(timed.wakeDelay(now: 0.010, watchAudio: false)! - 0.0098) < 1e-9)
     precondition(!timed.take(now: 0.019) && timed.take(now: 0.020))
     timed.complete()
-    precondition(timed.wakeDelay(now: 2, watchAudio: false) == 0.00025)
+    precondition(timed.wakeDelay(now: 2, watchAudio: false) == 0)
     precondition(timed.take(now: 2))
     timed.complete()
     precondition(!timed.take(now: 2))

@@ -319,6 +319,9 @@ enum CRTMode: Int, CaseIterable {
 }
 enum PreviewError: Error { case metal, pipeline, texture, command, mismatch }
 final class Presenter {
+    #if TRILOGY_QUALIFICATION
+    var inspectSubmission: ((MTLDrawable, UInt64, UInt64?, Bool) -> Void)?
+    #endif
     let device:MTLDevice, queue:MTLCommandQueue, pipeline:MTLRenderPipelineState
     private let directEDRPipeline:MTLRenderPipelineState?
     private(set) var d12DirectFrames=0
@@ -670,6 +673,9 @@ final class Presenter {
                     DispatchQueue.main.async{self?.d7Pacing.record(time:time,token:generation)}
                 }
             }
+            #if TRILOGY_QUALIFICATION
+            inspectSubmission?(drawable, d9Session.generation, sequence, synthetic)
+            #endif
             cmd.present(drawable)
             let measure=displayOptions.adaptiveQueue || displayOptions.telemetry || displayOptions.adaptiveQuality || d9Bloom.active
             let token=pacing.generation,qualityToken=quality.generation,bloomToken=d9Bloom.generation,sessionToken=d9Session.generation

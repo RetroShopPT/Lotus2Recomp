@@ -26,6 +26,23 @@ static inline RasterResult raster_fetch_line(OcsRaster *r,const uint16_t regs[25
  unsigned start=regs[0x8e/2]>>8,end=regs[0x90/2]>>8;
  if(!(end&0x80))end+=256;
  if(vpos<start||vpos>=end)return RASTER_OUTSIDE;
+#ifdef LOTUS_OCS_BACKGROUND
+ /* OCS BPU=000 selects the backdrop. Restrict the shortcut to the same
+    fixed low-resolution window used by the preview. No bitplane fetch
+    or pointer increment occurs on this line. */
+ if(row && row_size>=RASTER_WIDTH*3 && (regs[0x100/2]&0xfc04)==0 &&
+    regs[0x8e/2]==0x2c81 && regs[0x90/2]==0xf4c1 &&
+    regs[0x92/2]==0x38 && regs[0x94/2]==0xd0){
+  uint32_t color=ocs_rgb12(regs[0x180/2]);
+  for(unsigned x=0;x<RASTER_WIDTH;x++){
+   row[3*x]=(uint8_t)(color>>16);
+   row[3*x+1]=(uint8_t)(color>>8);
+   row[3*x+2]=(uint8_t)color;
+  }
+  r->lines_rendered++;
+  return RASTER_RENDERED;
+ }
+#endif
  OcsSnapshot s;
  if(!ocs_config(regs,&s)){r->invalid_lines++;return RASTER_INVALID;}
  for(unsigned i=0;i<s.planes;i++)s.ptr[i]=r->ptr[i];

@@ -7,6 +7,20 @@ import MetalKit
 final class CollectionDisplayView:NSView,MTKViewDelegate {
     private let fallback=NSImageView()
     private var presenter:Presenter?
+    #if TRILOGY_QUALIFICATION
+    var probe: LivePresentationProbe? {
+        didSet {
+            guard let probe = probe else { presenter?.inspectSubmission = nil; return }
+            presenter?.inspectSubmission = { drawable, token, field, synthetic in
+                guard let record = probe.submit(field, generation: token, synthetic: synthetic) else { return }
+                drawable.addPresentedHandler { value in
+                    let time = value.presentedTime
+                    DispatchQueue.main.async { record(time) }
+                }
+            }
+        }
+    }
+    #endif
     private var metal:MTKView?
     private var last:Data?
     private(set) var field:UInt64?
@@ -69,6 +83,9 @@ final class CollectionDisplayView:NSView,MTKViewDelegate {
         guard !draining,token==generation,data.count==256000 else{return false}
         if let p=presenter{
             guard p.uploadSessionFrame(data,sequence:field,generation:token) else{return false}
+            #if TRILOGY_QUALIFICATION
+            probe?.offer(field, generation: token)
+            #endif
         }else{
             guard fallbackGate.permits(token),let image=CollectionWindow.image(data) else{return false}
             fallback.image=image

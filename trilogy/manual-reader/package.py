@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.8"
+VERSION = "0.1.9"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
@@ -45,6 +45,8 @@ def check_document(path, locale):
         raise ValueError(f"{locale}: missing keyboard and controller instructions")
     if any(field not in chapters[2] for field in ("Gamepads + Keys", "Gamepads swapped", "Copper", "Metal")):
         raise ValueError(f"{locale}: missing gamepad or interactive pause instructions")
+    if not all(token in chapters[2] for token in ("Host", "50", "30", "Gaps", "Images", "COLOR00")):
+        raise ValueError(f"{locale}: missing host delivery meter instructions")
     if any(field not in chapters[7] for field in ("Release controls", "Gaps")):
         raise ValueError(f"{locale}: missing input or output recovery instructions")
     if ARK_SESSION_PIN not in text or INTERFACE_PIN not in text:
@@ -88,7 +90,7 @@ def main():
 
     if subprocess.check_output(["git", "-C", str(musashi), "rev-parse", "HEAD"], text=True).strip() != MUSASHI_PIN:
         parser.error("Musashi checkout does not match the pinned commit")
-    subprocess.run(["make", "build/lotus_preview.o", "MUSASHI=" + str(musashi)], cwd=ROOT, check=True)
+    subprocess.run(["make", "build/lotus_trilogy.o", "MUSASHI=" + str(musashi)], cwd=ROOT, check=True)
     canonical, english_blocks = check_document(MANUAL, "en")
     documents = {"en": canonical}
     for locale in LOCALES[1:]:
@@ -110,7 +112,7 @@ def main():
         helpers.mkdir()
         worker = helpers / "lotus2-worker"
         run("clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
-            ROOT / "trilogy" / "lotus2_worker.c", ROOT / "build" / "lotus_preview.o",
+            ROOT / "trilogy" / "lotus2_worker.c", ROOT / "build" / "lotus_trilogy.o",
             musashi / "m68kcpu.o", musashi / "m68kops.o", musashi / "m68kdasm.o",
             musashi / "softfloat" / "softfloat.o", "-o", worker)
         fixture = Path(temp) / "protocol-fixture"
@@ -129,12 +131,12 @@ def main():
         (resources / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         metadata = {
             "CFBundleName": "Ultimate Lotus Trilogy",
-            "CFBundleDisplayName": "Ultimate Lotus Trilogy - Live 0.1.8",
-            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.live018.qualification",
+            "CFBundleDisplayName": "Ultimate Lotus Trilogy - Live 0.1.9",
+            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.live019.qualification",
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "8",
+            "CFBundleVersion": "9",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }

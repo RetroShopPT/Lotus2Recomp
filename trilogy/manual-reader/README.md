@@ -1,6 +1,6 @@
 # Collection host and embedded user manual
 
-Edition 0.1.8 — IE16, Copper pause and MG-03D Live Stereo.
+Edition 0.1.9 Live — host delivery meter, IE16, Copper pause and MG-03D Live Stereo.
 
 ## Documentation policy
 
@@ -27,11 +27,11 @@ The following command creates a new local app.
 
 ```sh
 python3 trilogy/manual-reader/package.py \
-  --localizations /path/to/private/manuals/0.1.8-Live \
+  --localizations /path/to/private/manuals/0.1.9-Live \
   --ark-source /path/to/AmigaRecompKit \
   --interface-source /path/to/AmigaRecompKit-IE16 \
   --musashi /path/to/musashi \
-  --output 'build/Ultimate Lotus Trilogy - 0.1.8 Live.app'
+  --output 'build/Ultimate Lotus Trilogy - 0.1.9 Live.app'
 ```
 
 The private directory supplies pt-PT.md, es.md, fr.md, de.md, it.md and ja.md.
@@ -40,6 +40,8 @@ identify edition and locale, followed by the same title and eight numbered
 chapters. The two fenced technical examples must match English exactly.
 Each chapter needs body text. The usage and troubleshooting chapters
 must name the Live Stereo control so every edition covers the option.
+The live instructions also describe the Host sample of 50 intervals, its 30 ms
+threshold, Images count and the separate Gaps audio counter. The package checks these terms.
 The script checks bounded UTF-8 files, writes a SHA-256 manifest, builds
 the Swift/AppKit collection and reference worker, signs the local app,
 verifies the signature and runs self-tests before publishing a new local
@@ -114,8 +116,8 @@ languages was performed. See [validation](../VALIDATION.md) and
 
 The collection package now links the qualified Session Engine source. Supply `--ark-source /path/to/AmigaRecompKit` to `package.py`; see [shared native collection qualification](../collection/ARK-INT07.md). The original INT-07 record describes edition 0.1.2.
 
-Use both current kit pins above and the 0.1.8 private manual directory for
-the native test. The complete command is in [LIVE-STEREO.md](../collection/LIVE-STEREO.md).
+Use both current kit pins above and the 0.1.9 private manual directory for
+the native test. The current test command is in [LIVE-019.md](../collection/LIVE-019.md).
 
 ### IE13 collection tools
 
@@ -131,4 +133,4 @@ The collection links the shared Copper overlay. Press Escape to pause. Wait for 
 
 ## IE16 and MG-03D
 
-The visual studio uses the shared profile editor and keyboard, checked against the current paused display and saved library. The new development identifier keeps preferences isolated. Use visual export and import to transfer profiles. Edition 0.1.8 covers the profile controls and pause panel in all seven manuals. See [integration and test coverage](../collection/LIVE-018.md) and [IE15 background](../collection/IE15-STEREO.md).
+The visual studio uses the shared profile editor and keyboard, checked against the current paused display and saved library. The new development identifier keeps preferences isolated. Use visual export and import to transfer profiles. Edition 0.1.9 covers the Host meter, profile controls and pause panel in all seven manuals. See [integration and test coverage](../collection/LIVE-019.md) and [IE15 background](../collection/IE15-STEREO.md).

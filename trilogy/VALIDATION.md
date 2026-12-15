@@ -160,3 +160,21 @@ The Mac was running other builds during parts of the sequence. A timing sample m
 - The paused Metal test verified mask, preset, filter, duplicate correction and profile recall. Eight synthetic AppKit captures covered four editor states at two sizes. Stereo comparisons covered both channels across three graphs per run. Synthetic output clocks of 47,995, 48,000 and 48,005 frames/s reported no missing frames with clock correction enabled.
 - Both mixed kit inputs and an obsolete manual edition were rejected. After ZIP extraction the ad hoc signature and the app self-test passed. The seven offline manuals matched their input SHA-256 values. The test-only polling selector was absent from the packaged executable.
 - The linker reduced common-section alignment from 32,768 to 16,384 bytes. The SDK still warns about the shared audio connection and audio unit APIs. This checkpoint does not change the default branch, installed app or updater.
+
+## 0.1.9 Live (9) · Paused checkpoint · 15 December 2026
+
+Apple M1 Pro. The two display modes were exercised before the COLOR00 change. Their 3,000-field runs both returned only 2,159 complete rasters. Standard measured 50.01 fields/s with two delivery intervals over 30 ms. Big Picture measured 49.79 with seven. A fresh 0.1.8 Standard run measured 47.68 with 55. Machine load varied. The window visibility flag was clear throughout these longer image samples and many presentation callbacks returned zero. Do not infer sustained visible frame rates from those numbers.
+
+| PAL capture over 3,000 fields | Prior path | With COLOR00 |
+| --- | ---: | ---: |
+| Complete images | 2,159 | 3,000 |
+| Partial images | 753 | 0 |
+| Empty images | 88 | 0 |
+| Longest incomplete run | 841 | 0 |
+| Rendered rows | 576,376 | 600,000 |
+
+The standalone audit attributed the 23,624 missing rows to zero active planes. The new path filled exactly that many background rows. A paired run compared the signed 0.1.8 Live worker with the worker extracted from the 0.1.9 Live ZIP. All 2,159 existing live images were byte-identical and 841 more were available. PCM and timing metadata agreed through 1,280 boot fields and 3,000 live fields, including 2,875,375 stereo frames during the latter. The aggregate runs preceded the additional coverage assertion and comparison timeout. The final wrappers still need a clean rerun.
+
+The C unit suite passed including COLOR00, palette changes, buffer bounds and DMA continuity. The arm64 app and worker passed strict ad hoc signature verification and the restored app passed 25 self-test checks. The seven manual files matched their inputs and hashes across 56 chapters. The checker rejected seven malformed variants per language. The ZIP SHA-256 is `a5cdb3766ed3268a06e96a1485bfd10409f96216023a3bf36f0df134c184c08b`.
+
+The owner paused the final Standard window run after the renderer change. Final display timing, Big Picture, clock drift, silent output, audible listening and physical controllers remain open. No extended gamepads were detected. An isolated attempt to verify a patch against Integrated did not find the new object target in its extracted tree. Keep that patch out of the verified build. The linker alignment and audio SDK deprecation warnings remain. See [instructions](collection/LIVE-019.md).
