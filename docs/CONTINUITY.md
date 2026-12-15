@@ -165,3 +165,28 @@ and controlled one- and two-player sessions.
 [Input Monitor](CONTROLLER-DEV12.md) joins the Controller Dev 11 and D13 work with Progressive 0.30 Timing T3 at merge `84aa4335ddf74f06628d7f954bdfb55d6ec9842b`. The component source matches kit `1a49eedf36cfa22a07c9e56a3eebbb44b9818aae`. The live plot follows the current two slots. Only selected Classic HID sources populate the host timing window during gameplay.
 
 Compatibility and Hybrid passed 53 checks each. The native probe reported no controllers, so physical checks and latency measurements are pending. The manual explains how to distinguish unavailable readings from a zero delay. No installed version or update channel changed. Next, exercise both physical slots, reconnect and focus behavior, GPA swaps and external timing measurements.
+
+## 2026-12-15 · Progressive 0.31 · Interface Studio audio
+
+Based on 26b392f. Added RC6 Sound, Output & latency and Capture directly to
+Audio, using the existing session model and host graph. Command-comma also
+opens the auxiliary panel in full screen. Returning to the live meter
+preserves the original pause owner. The release channel remains unchanged.
+The pinned 0.30 dependencies and private local reference are unchanged.
+On Apple M1 Pro, make check, neo68k-adapter-check, pause-overlay-check and
+preview-check passed, including the hosted Audio page, EQ presets and
+page teardown. Physical routes and listening need manual qualification.
+Next, add a display-aware performance option, test CPU choices and verify
+the complete candidate with the existing isolated app procedure.
+
+## 2026-12-15 · Progressive 0.31 · Mac wizard and CPU models
+
+The Max Performance wizard keeps guest timing, CPU, sound and controller
+preferences. The optional 68010 and 68020 run through Musashi on the existing
+board with startup readback. The 68000 T3 default and earlier user choices
+remain unchanged. See [the qualified build](../qualification/progressive-031/README.md)
+for test commands and results. Eight packaged races, capture, HRTF HQ, pause,
+six offline manuals and a Sparkle installation on a disposable 0.30 app passed.
+D10 reduced the 120 Hz target to 60 Hz twice. The hidden-window 60 Hz control
+failed once and passed on repeat. Foreground testing, extended driving,
+listening and two-player verification remain open. No new game data is shipped.

@@ -30,6 +30,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let activeEngine:AmigaCPUEngine,hybridAvailable:Bool
     private let activeVideo:AmigaVideoStandard
     private let changed:(AmigaGameConfiguration)->Void
+    private let setupHost: () -> LotusSetupHost
+    private let makeAudioControls: (() -> NSView?)?
+    private(set) var audioPageActive = false
     private let readVisual:(()->AmigaGameConfiguration?)?
     private let applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?
     private var monitorSheet: NSWindow?
@@ -91,7 +94,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     init(title:String,configuration:AmigaGameConfiguration,activeEngine:AmigaCPUEngine,hybridAvailable:Bool,
          displayNames:[String],activeVideo:AmigaVideoStandard = .pal,changed:@escaping(AmigaGameConfiguration)->Void,fullscreen:@escaping()->Void,configureControllers:(()->Void)?=nil,buildVersion:String="Research preview",
          checkUpdates:(()->Void)?=nil,showAbout:(()->Void)?=nil,themeDefaults:UserDefaults = .standard,
-         dashboardSnapshot:[String:[InterfaceReading]]=[:],featureSnapshot:[InterfaceFeatureRow]=[],featureTicket:((LotusStudioAction)->InterfaceActionTicket?)?=nil,featureAction:((LotusStudioAction,InterfaceActionTicket)->Void)?=nil,readVisual:(()->AmigaGameConfiguration?)?=nil,applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?=nil,studioSampler:(()->[AmigaControllerSample])?=nil,assignmentHost:(() -> AmigaSmartAssignPanel.Host?)?=nil,monitorHost:(() -> AmigaInputMonitorPanel.Host?)?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,closed:@escaping()->Void) {
+         dashboardSnapshot:[String:[InterfaceReading]]=[:],featureSnapshot:[InterfaceFeatureRow]=[],featureTicket:((LotusStudioAction)->InterfaceActionTicket?)?=nil,featureAction:((LotusStudioAction,InterfaceActionTicket)->Void)?=nil,readVisual:(()->AmigaGameConfiguration?)?=nil,applyVisual:((AmigaGameConfiguration,AmigaGameConfiguration)->AmigaGameConfiguration?)?=nil,studioSampler:(()->[AmigaControllerSample])?=nil,assignmentHost:(() -> AmigaSmartAssignPanel.Host?)?=nil,monitorHost:(() -> AmigaInputMonitorPanel.Host?)?=nil,captureFrames:[Data]=[],recordCapture:(()->Bool)?=nil,eraseCapture:(()->Void)?=nil,makeAudioControls:(()->NSView?)?=nil,setupHost:@escaping ()->LotusSetupHost={.fallback},closed:@escaping()->Void) {
         config=configuration;self.activeEngine=activeEngine;self.hybridAvailable=hybridAvailable
         self.activeVideo=activeVideo;self.displayNames=displayNames;self.changed=changed;self.fullscreen=fullscreen;self.configureControllers=configureControllers;self.closed=closed
         self.buildVersion=buildVersion;self.checkUpdates=checkUpdates;self.showAbout=showAbout
@@ -99,6 +102,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         self.monitorHost=monitorHost
         self.assignmentHost=assignmentHost
         self.studioSampler=studioSampler;self.dashboardSnapshot=dashboardSnapshot;self.featureSnapshot=featureSnapshot;self.featureTicket=featureTicket;self.featureAction=featureAction
+        self.setupHost=setupHost
+        self.makeAudioControls=makeAudioControls
         self.readVisual=readVisual;self.applyVisual=applyVisual
         let profile=LotusInterfaceProfile.make(hybridAvailable:hybridAvailable)
         self.interfaceProfile=profile;self.navigation=InterfaceNavigation(profile)
@@ -108,6 +113,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                           styleMask:[.titled,.closable,.resizable,.utilityWindow],backing:.buffered,defer:false)
         panel.title=title+" — Interface Studio";panel.isReleasedWhenClosed=false
         panel.contentMinSize=NSSize(width:850,height:580)
+        panel.collectionBehavior.insert(.fullScreenAuxiliary)
         super.init(window:panel);panel.delegate=self;AmigaDemosceneTheme.apply(panel)
         panel.contentView=rootView
         makeStudio()
@@ -653,6 +659,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         featureAction?(action,ticket)
     }
     private func render(){
+        audioPageActive = page == 3 && !closingStudio
         featureButtons.removeAll()
         controlIndex=nil;clearStudioHighlight();showcase?.pause();showcase=nil
         engineInfo=nil;videoInfo=nil;maskButtons.removeAll();maskInfo=nil;sliderReadouts.removeAll()
@@ -670,7 +677,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             if AmigaCPUEngine.neoLinked {
                 note("NEO68K 68000 Timing T3 — DEFAULT | EXPERIMENTAL")
                 note("Timing T3 schedules 68000 memory accesses, prefetch, interrupts and address exceptions. Chipset timing is approximate. Physical cycle accuracy remains unverified.")
-                note("Choose Classic RC1 to use the previous timing profile or Musashi for compatibility. Quit and reopen to switch. Hybrid/AOT is unavailable in this build.")
+                note("Classic RC1 and Musashi (Compatibility) use a 68000. The experimental Musashi 68010 and 68020 change instruction timing on the same board. Games can run differently. Quit and reopen to switch. Hybrid/AOT is unavailable.")
             }else{
                 note(hybridAvailable ? "Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet." : "Musashi is the available compatibility engine in this build. CPU selection applies at the next launch.")
             }
@@ -757,7 +764,13 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         case 3:
             row("Master volume",slider(config.volume,#selector(volumeChanged(_:))))
             row("Mute",toggle(config.muted,#selector(muteChanged(_:))))
-            note("Paula • four channels • 48 kHz stereo. Volume is applied to host playback only; the original game PCM is unchanged.")
+            if let editor=makeAudioControls?(){
+                contents.addArrangedSubview(editor)
+                editor.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive=true
+                note("Select a preset or adjust the sliders, then choose Apply Digital HD. Original stereo and Spatial 3D replace EQ. Changes to the audio graph last for this session.")
+            }else{
+                note("Paula • four channels • 48 kHz stereo. Master volume controls playback.")
+            }
         case 4:
             row("Controller backend",pop(["GameController","Classic USB HID"],config.classicHID ? 1:0,#selector(backendChanged(_:))))
             row("Swap controller ports",toggle(config.swapPorts,#selector(swapChanged(_:))))
@@ -788,7 +801,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                 }
             }
             row("Setup Wizard",NSButton(title:"Optimize & Configure…",target:self,action:#selector(openSetupWizard)))
-            note("Choose Optimal Performance, Balanced, Authentic CRT or Enhanced CRT. Review and apply a complete host picture profile without changing the game timing.")
+            row("Mac acceleration",NSButton(title:"Max Performance…",target:self,action:#selector(openMaxPerformance)))
+            note("Review the Mac display target and Metal settings, or choose a classic picture profile in Setup Wizard. Game timing stays unchanged.")
             row("Active CPU",NSTextField(labelWithString:activeEngine.title))
             row("Active timing",NSTextField(labelWithString:activeVideo.title))
             row("Picture preset",NSTextField(labelWithString:displayNames.indices.contains(config.displayMode) ? displayNames[config.displayMode]:"Default"))
@@ -798,7 +812,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Showcase",NSButton(title:"Demoscene & Game Archive",target:self,action:#selector(openShowcase)))
             row("Play",NSButton(title:"Return to Game",target:self,action:#selector(done)))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
-            note("Open Interface Studio with Command-comma in windowed mode. F1 / Control-Command-O opens Quick Settings over the game in either display mode. Control-Command-F exits or enters game-only fullscreen. If the race was already paused, returning preserves that pause.")
+            note("Open Interface Studio with Command-comma in a window or full screen. F1 / Control-Command-O opens Quick Settings over the game in either display mode. Control-Command-F exits or enters game-only fullscreen. If the race was already paused, returning preserves that pause.")
         case 6:
             row("Soft Picture",toggle(config.softEnabled,#selector(softChanged(_:))))
             row("Smooth Motion (experimental)",toggle(config.motionEnabled,#selector(motionChanged(_:))))
@@ -1014,17 +1028,20 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             self.feedbackSheet=nil;self.studioInput.reset()
         }
     }
-    @objc private func openSetupWizard(){
+    @objc private func openSetupWizard(){presentSetupWizard(.balanced)}
+    @objc private func openMaxPerformance(){presentSetupWizard(.maxPerformance)}
+    private func presentSetupWizard(_ preferred:LotusSetupPreset){
         guard !closingStudio,let w=window,w.attachedSheet==nil else{return}
         let original=config
-        let view=LotusSetupWizardView(frame:NSRect(x:0,y:0,width:440,height:230))
+        let view=LotusSetupWizardView(frame:NSRect(x:0,y:0,width:460,height:265))
+        view.configure(setupHost(),selected:preferred)
         let alert=NSAlert();alert.messageText="Ultimate Setup Wizard"
         alert.informativeText="Choose a profile. Review the changes before applying."
         alert.accessoryView=view;alert.addButton(withTitle:"Apply Profile");alert.addButton(withTitle:"Cancel")
         studioInput.reset()
         alert.beginSheetModal(for:w){[weak self] response in
             guard let self=self,!self.closingStudio,response == .alertFirstButtonReturn,self.config==original else{return}
-            self.config=view.selection.applying(to:original)
+            self.config=view.proposal(for:original)
             self.update();self.render()
         }
     }
@@ -1056,7 +1073,14 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             assignmentHost:{
                 AmigaSmartAssignPanel.Host(session:nil, sample:{ [] }, identity:{ _ in nil },
                     suggest:{ _,_ in nil }, family:{ _ in "" }, apply:{ _ in preconditionFailure("Unrequested apply") })
-            },monitorHost:{ .init(read:{[]},reset:{preconditionFailure("Unrequested reset")}) },closed:{closes+=1})
+            },monitorHost:{ .init(read:{[]},reset:{preconditionFailure("Unrequested reset")}) },
+            makeAudioControls:{
+                #if PAULA_HD_RC2
+                return LotusPaulaControls.host(model:PaulaStudioModel(),send:{_ in})
+                #else
+                return nil
+                #endif
+            },closed:{closes+=1})
         func controls(_ root:NSView)->[NSControl]{
             (root as? NSControl).map{[$0]} ?? root.subviews.flatMap{controls($0)}
         }
@@ -1077,10 +1101,22 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             precondition(!panel.contents.arrangedSubviews.isEmpty)
         }
         precondition(panel.page==5 && panel.navButtons.count==10)
+        precondition(controls(panel.contents).contains{$0.action == #selector(openMaxPerformance)})
         precondition(panel.interfaceProfile.modules.count==6 && panel.interfaceProfile.modules.last?.id=="interface")
         precondition(panel.studioTitle.stringValue.contains("INTERFACE ENGINE"))
         precondition(panel.window?.title.contains("Interface Studio") == true)
         for item in panel.interfaceProfile.pages{tab(item.id);precondition(panel.navButtons.filter{$0.state == .on}.count==1)}
+        #if PAULA_HD_RC2
+        tab(3)
+        let editor=panel.contents.arrangedSubviews.first{$0.identifier?.rawValue=="Lotus.PaulaHD"}
+        precondition(panel.audioPageActive && editor != nil && panel.window!.collectionBehavior.contains(.fullScreenAuxiliary))
+        precondition(LotusPaulaControls.Preset.allCases.allSatisfy{$0.gains.valid})
+        precondition(LotusPaulaControls.Preset.warm.gains == PaulaStudioEQ(bass:3,middle:0,treble:-2))
+        precondition(LotusPaulaControls.Preset.clarity.gains == PaulaStudioEQ(bass:-1,middle:2,treble:2))
+        tab(5)
+        precondition(!panel.audioPageActive && editor!.superview==nil)
+        print("PASS: Paula HD page, monitor model, EQ presets, fullscreen auxiliary and page teardown")
+        #endif
         tab(8)
         let labels=controls(panel.contents).compactMap{($0 as? NSTextField)?.stringValue}
         for feature in features {
@@ -1121,11 +1157,15 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.interfaceProfile.pages.first(where:{$0.id==0})?.title=="CPU Engine")
         let cpuPicker=controls(panel.contents).compactMap{$0 as? NSPopUpButton}.first{$0.action==#selector(engineChanged(_:))}!
         precondition(cpuPicker.indexOfSelectedItem==AmigaCPUEngine.allCases.firstIndex(of:state.engine)!)
-        let cpuEdits = AmigaCPUEngine.neoLinked ? 2 : 0
+        let cpuEdits = AmigaCPUEngine.neoLinked ? 4 : 0
         if AmigaCPUEngine.neoLinked {
             precondition(state.engine == .t3)
             precondition(cpuPicker.selectedItem?.title == AmigaCPUEngine.t3.title)
             precondition(cpuPicker.item(at:2)?.isEnabled == true && cpuPicker.item(at:3)?.isEnabled == true)
+            choose(#selector(engineChanged(_:)),4)
+            precondition(state.engine == .m68010)
+            choose(#selector(engineChanged(_:)),5)
+            precondition(state.engine == .m68020)
             choose(#selector(engineChanged(_:)),2)
             precondition(state.engine == .rc1)
             choose(#selector(engineChanged(_:)),3)
@@ -1257,5 +1297,5 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     func windowDidResignKey(_ notification:Notification){studioInput.reset()}
     func windowDidBecomeKey(_ notification:Notification){studioInput.reset()}
-    func windowWillClose(_ notification:Notification){closingStudio=true;closeInputMonitor();closeSmartAssign();featureButtons.removeAll();if let sheet=feedbackSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};feedbackSheet=nil;invalidateMenu?();invalidateMenu=nil;menuCommand=nil;if let sheet=menuSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};menuSheet=nil;invalidateVisualSheet?();invalidateVisualSheet=nil;if let sheet=visualSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};visualSheet=nil;inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
+    func windowWillClose(_ notification:Notification){closingStudio=true;audioPageActive=false;closeInputMonitor();closeSmartAssign();featureButtons.removeAll();if let sheet=feedbackSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};feedbackSheet=nil;invalidateMenu?();invalidateMenu=nil;menuCommand=nil;if let sheet=menuSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};menuSheet=nil;invalidateVisualSheet?();invalidateVisualSheet=nil;if let sheet=visualSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};visualSheet=nil;inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}
 }

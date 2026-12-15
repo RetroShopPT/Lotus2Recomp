@@ -7,7 +7,7 @@ enum LotusInterfaceProfile {
         .init(5, "Play", "Race setup and quick access"),
         .init(1, "Display", "Timing, presentation and picture"),
         .init(2, "CRT Studio", "Live phosphor and shadow mask gallery"),
-        .init(3, "Audio", "Paula output and host volume"),
+        .init(3, "Audio", "Paula HD, output and recording"),
         .init(4, "Controllers", "Input backend and joystick mapping"),
         .init(0, "CPU Engine", "Choose the 68000 engine and view CPU diagnostics"),
         .init(6, "Enhancements", "Optional host-side picture and motion processing"),
@@ -18,7 +18,7 @@ enum LotusInterfaceProfile {
     static func make(hybridAvailable: Bool) -> InterfaceProfile {
         // These are static build capabilities. Actual backend is shown separately.
         #if LOTUS_ARK_AUDIO_QUALIFICATION
-        let audioDetail = "Paula HD 0.9 shared Original bridge, restricted accelerated qualification. No enhanced processing or physical playback qualification."
+        let audioDetail = "Paula HD Engine RC6. Original stereo, Digital HD EQ, experimental headphone Spatial 3D, buffer profiles and FLAC capture."
         #else
         let audioDetail = "Original Paula PCM and host audio output. Paula HD 0.9 shared bridge remains a separate qualification path."
         #endif

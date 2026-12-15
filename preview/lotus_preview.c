@@ -91,6 +91,7 @@ unsigned int m68k_read_memory_8(unsigned int a){
  unsigned v=read_memory_8_impl(a);byte_bus_event(a&0xffffffu,0,v);return v;
 }
 unsigned int m68k_read_memory_16(unsigned int a){
+ a &= 0xffffffu; /* The host has a 24-bit board bus, including word MMIO. */
  if(copper_enabled && (a==0xdff088||a==0xdff08a))copper_jump(&copper,(a-0xdff088)/2);
  unsigned hi=m68k_read_memory_8(a),lo=m68k_read_memory_8(a+1);
  unsigned v=(hi<<8)|lo;bus_event(a,2,0,v);return v;}
@@ -102,6 +103,7 @@ void m68k_write_memory_8(unsigned int a,unsigned int v){
  mem[a]=v;
 }
 void m68k_write_memory_16(unsigned int a,unsigned int v){
+ a &= 0xffffffu;
  bus_event(a,2,1,v&0xffffu);
  m68k_write_memory_8(a,v>>8);m68k_write_memory_8(a+1,v);
  if(copper_enabled && in_custom(a) && !(a&1)){
@@ -212,9 +214,36 @@ unsigned lotus_preview_neo68k_available(void){
  return 0;
 #endif
 }
+static unsigned musashi_type=M68K_CPU_TYPE_68000;
+int lotus_preview_select_musashi_model(unsigned model){
+#if defined(LOTUS_NEO68K) && !defined(LOTUS_NATIVE_RESEARCH)
+ if(opened || neo_profile)return 0;
+ switch(model){
+  case 68000:musashi_type=M68K_CPU_TYPE_68000;break;
+  case 68010:musashi_type=M68K_CPU_TYPE_68010;break;
+  case 68020:musashi_type=M68K_CPU_TYPE_68020;break;
+  default:return 0;
+ }
+ return 1;
+#else
+ (void)model;return 0;
+#endif
+}
+unsigned lotus_preview_musashi_model(void){
+ if(!opened)return 0;
+#ifdef LOTUS_NEO68K
+ if(neo_profile)return 0;
+#endif
+ switch(m68k_get_reg(NULL,M68K_REG_CPU_TYPE)){
+  case M68K_CPU_TYPE_68000:return 68000;
+  case M68K_CPU_TYPE_68010:return 68010;
+  case M68K_CPU_TYPE_68020:return 68020;
+  default:return 0;
+ }
+}
 int lotus_preview_select_rc1(void){
 #ifdef LOTUS_NEO68K
- if(opened)return 0;
+ if(opened||musashi_type!=M68K_CPU_TYPE_68000)return 0;
  neo_profile=NEO_BCPU_PROFILE_CLASSIC_RC;return 1;
 #else
  return 0;
@@ -222,7 +251,7 @@ int lotus_preview_select_rc1(void){
 }
 int lotus_preview_select_t3(void){
 #ifdef LOTUS_NEO68K
- if(opened)return 0;
+ if(opened||musashi_type!=M68K_CPU_TYPE_68000)return 0;
  neo_profile=NEO_BCPU_PROFILE_TIMING_T3;return 1;
 #else
  return 0;
@@ -266,7 +295,8 @@ int lotus_preview_open(const char *adf){
  if(neo_profile){if(!neo_open())return 3;}
  else {
 #endif
- m68k_init();m68k_set_cpu_type(M68K_CPU_TYPE_68000);m68k_pulse_reset();
+ m68k_init();m68k_set_cpu_type(musashi_type);m68k_pulse_reset();
+ if(m68k_get_reg(NULL,M68K_REG_CPU_TYPE)!=musashi_type)return 4;
 #ifdef LOTUS_NATIVE_RESEARCH
  n68_note_reset();
 #endif
