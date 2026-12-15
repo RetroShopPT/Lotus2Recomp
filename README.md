@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+**Ultimate Lotus Trilogy 0.1.6 • IE15 and Live Stereo** is under development on this branch. Start with the [English user manual](trilogy/MANUAL.md), [build instructions](trilogy/manual-reader/README.md) and [validation record](trilogy/VALIDATION.md). The collection has its own build and leaves the single-title preview below unchanged.
+
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 
 **Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.11 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.

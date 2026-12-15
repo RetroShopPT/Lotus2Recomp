@@ -400,7 +400,7 @@ struct CollectionVisualSelection:Equatable {
                     .frame(maxWidth: 384)
                     .allowsHitTesting(false)
             } else {
-                Text("Paused • host appearance only • no live audio").font(.caption).foregroundStyle(.secondary)
+                Text("Paused • display settings only • audio stays paused").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             Button(InterfaceText.back.text(model.language), action: done)

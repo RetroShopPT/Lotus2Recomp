@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 
 @MainActor func collectionSelfTest(library: ManualLibrary, fixture: URL, bundledWorker: URL) throws {
+    try liveStereoSelfTest()
     func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
         if !condition() { throw NSError(domain: "CollectionTest", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
     }

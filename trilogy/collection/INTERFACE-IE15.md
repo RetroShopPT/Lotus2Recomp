@@ -1,5 +1,7 @@
 # IE15 on the Trilogy collection
 
+For the combined 0.1.6 build, use the [IE15 and MG-03C instructions](IE15-STEREO.md) and its updated runtime pin. The following record describes the 0.1.5 interface parent.
+
 Development build 0.1.5, 15 December 2026. This branch starts at the D12 and IE14 pause integration `e0ef4c74684f03567109efee59817169faad6b84`. It preserves the separate Lotus II application and its update channel.
 
 ## Source revisions

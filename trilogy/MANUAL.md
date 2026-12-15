@@ -1,7 +1,7 @@
-<!-- manual-version: 0.1.5 -->
+<!-- manual-version: 0.1.6 -->
 <!-- locale: en -->
 # Ultimate Lotus Trilogy
-User and developer manual · Edition 0.1.5 · MG-03B / D12 / IE15 · 15 December 2026
+User and developer manual · Edition 0.1.6 · MG-03C / D12 / IE15 · 15 December 2026
 
 ## 1. About this edition
 Ultimate Lotus Trilogy is an independent research project for running the three classic Amiga Lotus games in one Apple Silicon macOS application, using AmigaRecompKit. It is not an official release of the original games.
@@ -13,7 +13,7 @@ Ultimate Lotus Trilogy is an independent research project for running the three 
 The current development app provides a three-title collection, embedded manual and experimental continuous Lotus II reference preview. Lotus I and III remain unavailable; the separate Ultimate Lotus II application is unchanged. Native ARM64 host execution does not imply a complete native translation of the original 68000 game.
 
 ## 2. Requirements and first test
-Use an Apple Silicon Mac with Xcode Command Line Tools, Python 3 and the separately built Musashi revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. Supply your own lawful Lotus II reference ADF. The worker checks its exact size and SHA-256; other editions are not currently supported. The source and reference-diagnostic app do not include original games, ADFs, ROMs, graphics or music.
+To run the packaged app, use an Apple Silicon Mac and your own supported Lotus II reference ADF. The worker checks its size and SHA-256. No game, ADF, ROM, artwork or music is bundled. Building the worker requires Xcode Command Line Tools, Python 3 and Musashi at 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. Building the app also requires AmigaRecompKit at 75b037226912f610f1f7ce156a0d0e4808f67a51 and the six private translations.
 
 From the repository root, with Musashi already built:
 ```sh
@@ -30,9 +30,11 @@ IE14 adds a persistent Standard or Big Picture (TV-sized controls) preference fo
 
 Open Help > User Manual in the development app. Use the language selector to read the complete bundled edition in English, Portuguese (Portugal), Spanish, French, German, Italian or Japanese. The manual works offline; the chosen language is saved independently of game settings. If a translation is missing or invalid, English is the fallback. No online manual, account or game resource is needed to read the help.
 
-Choose a title in the collection. For Lotus II, select your lawful reference ADF, then Start Reference Session. The app verifies the exact size and SHA-256 before stopping any active guest, and uses a private read-only temporary copy. Advance 8 Fields runs one bounded request; Run Boot Probe runs up to 160 scripted batches from a fresh session. Run Live Preview requests one PAL field at a time at a nominal 50 fields/s, shows the latest valid image, and drains PCM without playing it. Player 1 uses arrows and Space; player 2 uses WASD and F (physical key positions). Opposite directions cancel. Escape, Pause Live Preview, opening Help or losing focus pauses and neutralizes the keys. Resume only after the outstanding request finishes; press keys again after resuming. Slow frames are not accumulated or fast-forwarded. Stop Session terminates the worker. Unsupported titles remain disabled. Fullscreen play, physical gamepads, audible sound and completed races are not yet qualified.
+Select Lotus II, choose Select Reference ADF… and click Start Reference Session. The app verifies the file before replacing a running guest and uses a private read-only copy. Advance 8 Fields runs one request. Run Boot Probe runs up to 160 scripted batches from a fresh session. Both diagnostics are silent.
 
-During live preview, press Escape once to pause. Wait for the pause screen to settle, then press Escape again to resume. Closing the studio leaves the preview paused.
+To hear the original mix, tick Live Stereo before starting or resuming Run Live Preview. Each new session starts muted. The app uses the Mac’s default stereo output and leaves system volume and device settings alone. Untick to mute at any time. Help > Live Stereo opens these instructions offline.
+
+Run Live Preview requests one PAL field at a time, nominally 50 per second. Use the arrow keys and Space for port 1, and WASD and F for port 2 (physical key positions). Opposite directions cancel. Escape or Pause Live Preview freezes the preview, releases the keys and discards queued audio. The overlay shows the last image as the current request finishes. When paused, press Escape again or click Run Live Preview. Press the controls again after resuming. Opening Help or leaving the window also pauses playback. Returning to the window does not resume it. Use Stop Session before choosing another title.
 
 ## 4. Game settings and personal data
 
@@ -47,7 +49,7 @@ Visual libraries remain isolated for Lotus I, II and III. Stop the session befor
 Other planned enhancements:
 
 • Display: original PAL by default; optional Enhanced presentation, CRT filters and shadow masks, HDR/EDR, 60/120 Hz and experimental NTSC when qualified. Presentation refresh must remain separate from guest simulation timing.
-• Sound: original mix by default; Paula HD, equalization, enhanced audio and capture after qualification. The current worker returns PCM and does not play audio.
+• The live preview uses the original stereo mix. Equalization, enhanced mixing and capture remain planned.
 • Controllers: keyboard, USB controllers, individual player assignment, mapping and autofire; Gamer-PRO Advanced and 4Play require physical testing. No automatic firmware changes.
 • Game Archive: per-title information, documentation, compatibility and local resources, subject to rights.
 • Saves: separate settings, high scores and future save states by game and revision; incompatible states must be rejected without changing the session. Current MG-02 does not save or restore game states.
@@ -71,7 +73,7 @@ ERR
 ```
 Input bits range from 0 to 31 per player, and a request advances 1 to 8 fields. A FRAME header is followed by 0 or 256000 RGBA8888 bytes and up to 16384 signed little-endian 16-bit stereo PCM frames (4 bytes/frame). rc 0 reaches the requested field boundary; rc 1 indicates a bounded slice ended. Intermediate fields in a batch may not be transferred. ERR terminates the worker. Validate lengths, timeouts and complete payloads. The final host must neutralize input, drain GPU/audio, reject stale events and reset per-session history. The current diagnostic client is not yet a full host.
 
-The shared ARK Session Engine owns transition barriers and generation tokens. The collection serializes worker operations, validates payload lengths and monotonic counters, and blocks replacement after an unconfirmed shutdown. Invalid resources preserve an active session. Live preview allows only one outstanding request; AppKit receives raster data and local keyboard input, while PCM is drained but not played. D12 Metal presentation is connected; physical pacing, physical controllers and audio output remain pending.
+ARK Session Engine tracks transitions and rejects stale generations. The host allows one outstanding request and shows the latest valid image through D12 Metal when available. Each live audio graph has its own identifier. Paula HD RC6 provides the fixed PAL settings. The 48 kHz queue starts at 1,920 frames, targets 2,880 and holds up to 5,760. Small timing corrections affect only the next host request. Pausing closes the graph. Resuming fills a new queue. A failed shutdown blocks replacement.
 
 ## 7. Adding another game
 1. Identify the exact authorized original version, record hashes locally and inventory hardware dependencies and private resources.
@@ -89,8 +91,8 @@ The shared ARK Session Engine owns transition barriers and generation tokens. Th
 • ERR GUEST: close the session and investigate compatibility using non-proprietary diagnostics.
 • Timeout or unexpected EOF: terminate the worker; never reuse a desynchronized stream.
 • No initial image: valid raster output can take time.
-• No audible sound in the diagnostic: PCM is returned, not sent to speakers.
+• If Live Stereo is silent, check that Run Live Preview is running. Advance 8 Fields and Run Boot Probe always stay silent. If the output changes or the queue fills, pause, check the Mac’s output, tick Live Stereo again and resume. If you see Retry Stop Session, click Stop Session before restarting.
 
-MG-01 established a synthetic lifecycle, MG-02 qualified real Lotus II reference restarts, MG-03A built the collection shell, and INT-07 integrated the shared Session Engine and reproduced matching PAL/NTSC traces within each mode. MG-03B recovers the exact authorized Lotus II reference and adds continuous PAL requests, local keyboard mapping for both ports, pause/resume and generation-safe shutdown. See VALIDATION.md for actual test results. Lotus I/III still require independent reference adapters; actual inter-title switching, full races, physical controllers/audio, Metal pacing, saves and recoverable updates remain release gates. See collection/REFERENCE-RESEARCH.md.
+MG-03C adds optional stereo output and direct help to the D12 and IE14 preview. The offline test compares both PCM channels, checks pause and restart, and simulates output changes. Listening tests, device latency, sustained display timing, physical controllers, full races, saves and recoverable updates still need validation. Lotus I and III require independent adapters before live switching can be tested. See VALIDATION.md and collection/REFERENCE-RESEARCH.md.
 
 Original games: Magnetic Fields / Gremlin. Trademarks and original game content belong to their respective owners. The project is independent; keep applicable source and third-party licenses, including Musashi. Do not distribute original game data or derived binaries without sufficient rights.

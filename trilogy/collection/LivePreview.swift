@@ -48,6 +48,10 @@ struct LivePreviewGate {
         inFlight = true
         return true
     }
+    mutating func adjustNext(by seconds: Double) {
+        guard running, !inFlight, seconds.isFinite, abs(seconds) <= 0.00025 else { return }
+        next += seconds
+    }
     mutating func complete() { inFlight = false }
     mutating func pause() { running = false }
 }

@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
@@ -18,7 +18,7 @@ SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
 INTERFACE = ROOT / "trilogy" / "interface"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
-ARK_SESSION_PIN = "d66c0e9dc7a2ff13098c8f9953564289e49985ef"
+ARK_SESSION_PIN = "75b037226912f610f1f7ce156a0d0e4808f67a51"
 
 
 def check_document(path, locale):
@@ -35,6 +35,13 @@ def check_document(path, locale):
     blocks = re.findall(r"^```[^\n]*\n(.*?)^```[ \t]*$", text, re.M | re.S)
     if len(blocks) != 2 or len([line for line in lines if line.startswith("```")]) != 4:
         raise ValueError(f"{locale}: missing or malformed code blocks")
+    chapters = re.split(r"^## [1-8]\. ", text, flags=re.M)[1:]
+    if any(len(part.partition("\n")[2].strip()) < 80 for part in chapters):
+        raise ValueError(f"{locale}: empty or incomplete chapter")
+    if any("Live Stereo" not in chapters[i] for i in (2, 7)):
+        raise ValueError(f"{locale}: missing playback or recovery instructions")
+    if "IE15" not in chapters[3] or "macOS" not in chapters[3]:
+        raise ValueError(f"{locale}: missing keyboard and controller instructions")
     return data, blocks
 
 
@@ -56,8 +63,12 @@ def main():
     musashi = args.musashi.resolve()
     ark = args.ark_source.resolve()
     if subprocess.run(["git", "-C", str(ark), "diff", "--quiet", ARK_SESSION_PIN, "--",
-                       "runtime/ark_session.c", "runtime/ark_session.h", "interface-engine/InterfacePauseOverlay.swift"]).returncode != 0:
-        parser.error("ARK Session Engine sources differ from the qualified pin")
+                       "runtime/ark_session.c", "runtime/ark_session.h", "interface-engine/InterfacePauseOverlay.swift",
+                       "runtime/ark_stereo_queue.c", "runtime/ark_stereo_queue.h", "runtime/apple/ARKNative.h",
+                       "runtime/apple/ARKRealtimeStereo.swift",
+                       "audio/paula_hd/apple/PaulaAdaptiveBuffer.swift",
+                       "audio/paula_hd/apple/PaulaAudioRoutes.swift"]).returncode != 0:
+        parser.error("ARK session, interface or audio sources differ from the qualified pin")
 
     if subprocess.check_output(["git", "-C", str(musashi), "rev-parse", "HEAD"], text=True).strip() != MUSASHI_PIN:
         parser.error("Musashi checkout does not match the pinned commit")
@@ -103,11 +114,11 @@ def main():
         metadata = {
             "CFBundleName": "Ultimate Lotus Trilogy",
             "CFBundleDisplayName": "Ultimate Lotus Trilogy - Development",
-            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ie15.qualification",
+            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ie15.stereo.qualification",
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "5",
+            "CFBundleVersion": "6",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
@@ -117,8 +128,16 @@ def main():
         session = Path(temp) / "ark_session.o"
         run("clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
             "-I", ark / "runtime", "-c", ark / "runtime" / "ark_session.c", "-o", session)
-        run("swiftc", "-swift-version", "5", "-O", "-framework", "AppKit", "-framework", "Metal", "-framework", "MetalKit", "-framework", "GameController",
-            "-import-objc-header", ark / "runtime" / "ark_session.h",
+        stereo = Path(temp) / "ark_stereo_queue.o"
+        run("clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
+            "-I", ark / "runtime", "-c", ark / "runtime/ark_stereo_queue.c", "-o", stereo)
+        run("swiftc", "-swift-version", "5", "-O", "-whole-module-optimization", "-num-threads", "2",
+            "-framework", "GameController", "-framework", "AppKit", "-framework", "Metal", "-framework", "MetalKit",
+            "-framework", "AVFoundation", "-framework", "CoreAudio",
+            "-import-objc-header", ark / "runtime/apple/ARKNative.h",
+            ark / "runtime/apple/ARKRealtimeStereo.swift", ark / "audio/paula_hd/apple/PaulaAdaptiveBuffer.swift",
+            ark / "audio/paula_hd/apple/PaulaAudioRoutes.swift",
+            COLLECTION / "LiveStereo.swift", COLLECTION / "LiveStereoTests.swift", stereo,
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionDisplayView.swift",
             *(ROOT / "preview" / source for source in ("DisplayEngine.swift", "GameConfiguration.swift", "PresentationTimeline.swift", "CRTMaskLibrary.swift", "DisplayD7.swift", "CRTDisplay.swift")),

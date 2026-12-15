@@ -76,3 +76,29 @@ See [pause overlay qualification](collection/PAUSE-OVERLAY.md) for the shared na
 - The arm64 development package passed strict deep ad-hoc signature verification, invalid-media rejection, seven offline manual tests and fallback checks. The linker warned about reducing common-section alignment from 32 to 16 KiB while linking the reference worker. Both worker checks and reference sessions passed with that warning.
 
 Next, test a physical extended controller across focus changes and reconnects. Keep real gameplay input, audio output, other game adapters and release promotion separate.
+
+## MG-03C — Live Stereo and manual edition 0.1.5
+
+15 December 2026. Based on the [pause overlay](collection/PAUSE-OVERLAY.md) and [pinned kit sources](collection/LIVE-STEREO.md). The single-title app, main branch and update feed remain unchanged.
+
+On Apple M1 Pro, the native test alternated PAL and NTSC twice and reproduced each mode's trace across fresh workers. Each pass covered 1,280 fields. PAL produced 109 image batches and 1,226,827 PCM frames. NTSC produced 100 image batches and 1,023,071 PCM frames.
+
+The AppKit timer ran from field 1,280 to pause at 1,380 and resumed to 1,400. Two offline graphs reproduced 115,015 live stereo frames exactly in both channels, with zero padding, discarded or late frames in that run. Escape, neutral input, the Metal edit transaction, renderer retirement and stale generation checks passed. Another 15,360 synthetic stereo frames matched. Fault cases included queue exhaustion and an output change while filling.
+
+A deterministic ten-minute timing model used 200 polls/s and a repeating 115,015 frames per 120 fields. At simulated consumption rates of 47,995, 48,000 and 48,005 frames/s, bounded host timing correction kept the queue between 1,637 and 2,875 frames after startup. The model consumed zero padding. With fixed 20 ms requests the same model needed 41,329, 44,329 and 47,328 padding frames respectively. This simulation assumes prompt worker replies. It cannot predict scheduling stalls, headphone latency or audible continuity on a Mac.
+
+The arm64 development bundle passed deep strict ad-hoc signature verification. All seven private build inputs matched the bundled SHA-256 manifest and had eight chapters, offline search, direct stereo help and two matching technical examples. A stale edition, empty chapter and missing playback or recovery instructions failed the packaging check. The application contains no reference image or fixture. The Mac SDK reported deprecation warnings for existing audio APIs. The linker also reported the existing section alignment adjustment. No physical listening test, manual translation review by native speakers, physical controller validation or release was performed.
+
+## Trilogy 0.1.6 — combined IE15 and MG-03C
+
+15 December 2026 on an Apple Silicon Mac. [Sources, controls and reproducible checks](collection/IE15-STEREO.md).
+
+- Both passes exercised four independent 1,280-field sessions. Repeated traces were identical within each timing mode. Each PAL run produced 109 image batches and 1,226,827 PCM frames. Each NTSC run produced 100 and 1,023,071.
+- The separate AppKit boot probe is bounded by 160 eight-field batches or 30 seconds. On the first run it stopped at field 1,232 with a valid image. The test paused at 1,332, resumed through 1,352 and reached 1,372 after the editor. Offline output matched 134,185 stereo frames across three distinct audio graphs. The field count and audio comparison counter stayed fixed during the edit. The presenter retained the applied settings.
+- The same binary repeated the test with no deadline change. Its probe reached field 1,280, paused at 1,380, resumed to 1,400 and reached 1,420 after the editor. All 134,184 stereo frames matched their live source. The two AppKit runs started live playback at different fields. Each comparison uses its own worker output.
+- Independent offline fixtures matched 15,360 stereo frames and exercised stale tickets, simulated output changes, overflow, mute and recovery. Each ten-minute simulation at 47,995, 48,000 and 48,005 frames/s reported zero missing frames with clock correction enabled. These are synthetic timings.
+- Apple controller snapshots, neutral gating, stale profile rejection, six offscreen editor views, visual readback, both pause and resume boundaries, clean restart and rejection of old frames passed. No physical gamepad, speaker, headphones or output switching was tested.
+- All seven manuals passed chapter, search, language, fallback, stereo help and packaging checks. The ZIP was extracted into a fresh directory. Its arm64 app matched the original files, all seven manual hashes matched the private inputs, and strict signature verification plus the extracted app's self-test passed. The app is signed ad hoc for local testing.
+- The macOS 27 SDK warned about deprecated AVFoundation calls in the pinned kit. The linker reduced common-section alignment from 32 to 16 KiB for the reference worker. Both warnings remain open.
+
+Before release, check the real output during editor transitions and device changes, and use a physical controller to verify focus on a TV. The two other title adapters are still unavailable.

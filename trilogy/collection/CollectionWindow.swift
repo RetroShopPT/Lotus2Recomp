@@ -45,6 +45,9 @@ final class CollectionWindow: NSWindowController {
     private var keyMonitor: Any?
     private var focusObservers: [NSObjectProtocol] = []
     private var liveAudioFrames = 0
+    private let stereo: LiveStereo
+    private let sound = NSButton(checkboxWithTitle: "Live Stereo", target: nil, action: nil)
+    private let soundStatus = NSTextField(labelWithString: "Muted")
     private let help = NSButton(title: "User Manual", target: nil, action: nil)
     private var reference: URL?
     private var busy = false
@@ -59,7 +62,9 @@ final class CollectionWindow: NSWindowController {
         cancellation.lock(); defer { cancellation.unlock() }; return quitting
     }
 
-    init(library: ManualLibrary, worker: URL, defaults:UserDefaults = .standard) {
+    init(library: ManualLibrary, worker: URL, defaults:UserDefaults = .standard,
+         stereo: LiveStereo = LiveStereo()) {
+        self.stereo = stereo
         self.visualDefaults=defaults;self.visualStore=InterfaceGameVisualStore(defaults:defaults)
         runtime = CollectionSupervisor { try PipeGuestWorker(executable: worker, resource: $0) }
         manual = ManualWindowController(library: library,defaults:defaults)
@@ -75,7 +80,7 @@ final class CollectionWindow: NSWindowController {
         let headline = NSTextField(labelWithString: "ULTIMATE LOTUS TRILOGY")
         headline.font = .systemFont(ofSize: 29, weight: .heavy)
         headline.textColor = .systemTeal
-        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   MG-03B   /   D12   /   IE15")
+        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   0.1.6   /   MG-03C   /   D12   /   IE15")
         tagline.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         tagline.textColor = .secondaryLabelColor
         for g in CatalogGame.entries { selection.addItem(withTitle: "\(g.year) — \(g.title)") }
@@ -108,7 +113,13 @@ final class CollectionWindow: NSWindowController {
             button.action = action
             button.bezelStyle = .rounded
         }
-        let first = NSStackView(views: [choose, start, stopButton])
+        sound.target = self
+        sound.action = #selector(changeSound)
+        sound.toolTip = "Enable before starting or resuming live preview. Untick to mute immediately."
+        soundStatus.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        soundStatus.setAccessibilityLabel("Live audio status")
+        soundStatus.lineBreakMode = .byTruncatingTail
+        let first = NSStackView(views: [choose, start, stopButton, sound, soundStatus])
         first.orientation = .horizontal
         first.spacing = 8
         let second = NSStackView(views: [advance, probe, liveButton, help])
@@ -121,7 +132,7 @@ final class CollectionWindow: NSWindowController {
         pauseOverlay.frame=screen.bounds
         pauseOverlay.autoresizingMask=[.width,.height]
         screen.addSubview(pauseOverlay,positioned:.above,relativeTo:nil)
-        let warning = NSTextField(wrappingLabelWithString: "EXPERIMENTAL PAL PREVIEW — P1 arrows + Space | P2 WASD + F (physical key positions). No sound output or physical gamepads.")
+        let warning = NSTextField(wrappingLabelWithString: "EXPERIMENTAL PAL PREVIEW — P1 arrows + Space | P2 WASD + F (physical key positions). Live Stereo is optional. Diagnostics stay silent.")
         warning.font = .systemFont(ofSize: 12, weight: .medium)
         warning.textColor = .secondaryLabelColor
         let stack = NSStackView(views: [headline, tagline, selection, tools, information, sourceLabel,
@@ -136,6 +147,7 @@ final class CollectionWindow: NSWindowController {
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -26),
             stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 22),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -20),
+            first.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
             selection.widthAnchor.constraint(equalTo: stack.widthAnchor),
             information.widthAnchor.constraint(equalTo: stack.widthAnchor),
             sourceLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -187,9 +199,14 @@ final class CollectionWindow: NSWindowController {
 
     private func refresh() {
         pauseOverlay.update(pauseState,language:collectionLanguage,gameTitle:activeGameID=="lotus2" ? "Lotus Turbo Challenge II" : "Ultimate Lotus Trilogy")
-        if isQuitting() {
+        sound.state = stereo.armed ? .on : .off
+        soundStatus.stringValue = stereo.label
+        soundStatus.textColor = stereo.problem != nil ? .systemOrange : (stereo.armed ? .systemTeal : .secondaryLabelColor)
+        sound.isEnabled = false
+        if isQuitting() || stereo.blocked {
             [choose, start, advance, probe, stopButton, liveButton, browse, visualLibrary, visualStudio, presentationSelector].forEach { $0.isEnabled = false }
             selection.isEnabled = false;languageSelector.isEnabled=false
+            stopButton.isEnabled = !isQuitting() && !busy && !liveGate.inFlight && stereo.blocked
             return
         }
         let eligible = selectedGame.spec != nil
@@ -200,9 +217,11 @@ final class CollectionWindow: NSWindowController {
         browse.title=InterfaceText.gameLibrary.text(collectionLanguage)
         visualLibrary.title=InterfaceText.profiles.text(collectionLanguage)+"…"
         visualStudio.title=InterfaceText.visualStudio.text(collectionLanguage)+"…"
-        visualStudio.isEnabled=quiet && active && !blocked && !displayFault && screen.metalActive &&
+        visualStudio.isEnabled=quiet && stereo.retired && active && !blocked && !displayFault && screen.metalActive &&
             activeGameID=="lotus2" && selectedGame.id==activeGameID
-        selection.isEnabled = quiet && catalogSheet==nil
+        selection.isEnabled = toolsAllowed
+        sound.isEnabled = active && !blocked && !displayFault && activeGameID == "lotus2" &&
+            (quiet || (liveGate.running && stereo.armed))
         choose.isEnabled = eligible && quiet
         start.isEnabled = eligible && reference != nil && quiet && !blocked && !displayFault
         stopButton.isEnabled = quiet && (active || blocked)
@@ -210,6 +229,16 @@ final class CollectionWindow: NSWindowController {
         probe.isEnabled = active && quiet && !blocked && currentField == 0
         liveButton.title = liveGate.running ? "Pause Live Preview" : "Run Live Preview"
         liveButton.isEnabled = active && !blocked && !busy && visualSheet==nil && catalogSheet==nil && (liveGate.running || !liveGate.inFlight)
+    }
+
+    @objc private func changeSound() {
+        guard sound.isEnabled else { refresh(); return }
+        if sound.state == .on {
+            if !liveGate.running && !liveGate.inFlight { stereo.arm() }
+        } else if !stereo.close(disarm: true) {
+            pauseLive(message: "Audio shutdown incomplete. Retry Stop Session.")
+        }
+        refresh()
     }
 
     @objc private func selectTitle() {
@@ -267,7 +296,7 @@ final class CollectionWindow: NSWindowController {
     private func visualBoundary(_ scope:UUID,_ generation:UInt64)->CollectionVisualSelection?{
         guard visualEditScope==scope,activeGeneration==generation,active,activeGameID=="lotus2",
               selectedGame.id=="lotus2",!isQuitting(),!blocked,!displayFault,
-              !liveGate.running,!liveGate.inFlight,screen.drained else{return nil}
+              !liveGate.running,!liveGate.inFlight,stereo.retired,screen.drained else{return nil}
         return screen.visualSelection
     }
 
@@ -400,7 +429,7 @@ final class CollectionWindow: NSWindowController {
     }
 
     @objc private func startReference() {
-        guard !busy, !liveGate.running, !liveGate.inFlight, catalogSheet==nil,visualSheet==nil,let source = reference else { return }
+        guard !busy, stereo.retired, !liveGate.running, !liveGate.inFlight, catalogSheet==nil,visualSheet==nil,let source = reference else { return }
         let game = selectedGame
         begin("Checking reference and starting isolated guest…")
         // Stop new draws and wait for actual Metal completions before the
@@ -424,6 +453,7 @@ final class CollectionWindow: NSWindowController {
                 DispatchQueue.main.async {
                     self.currentField = 0
                     self.liveAudioFrames = 0
+                    self.stereo.reset()
                     self.keyboard.neutralize()
                     self.pauseState.clear()
                     self.activeGameID=game.id
@@ -513,6 +543,8 @@ final class CollectionWindow: NSWindowController {
     @objc private func stopSession() {
         guard !busy, !liveGate.inFlight else { return }
         pauseLive(message: nil)
+        guard stereo.retired else { status.stringValue = "Retry Stop Session."; return }
+        stereo.reset()
         begin("Stopping reference session…")
         screen.drain { [weak self] drained in
             guard let self=self else{return}
@@ -541,7 +573,7 @@ final class CollectionWindow: NSWindowController {
     }
 
     @discardableResult private func handleEscape(repeated:Bool) -> Bool {
-        guard active,!blocked,!busy,!isQuitting(),catalogSheet==nil,visualSheet==nil,
+        guard active,!blocked,!busy,!stereo.blocked,!isQuitting(),catalogSheet==nil,visualSheet==nil,
               let generation=activeGeneration else { return false }
         let owns=liveGate.running || pauseState.generation==generation
         guard owns else{return false}
@@ -558,7 +590,9 @@ final class CollectionWindow: NSWindowController {
     @objc private func toggleLive() {
         if liveGate.running { pauseLive(message: "Preview paused."); return }
         guard !busy, active, !blocked, !isQuitting(),catalogSheet==nil,visualSheet==nil,
+              stereo.retired, let generation = activeGeneration,
               liveGate.start(now: ProcessInfo.processInfo.systemUptime) else { return }
+        stereo.begin(generation: generation)
         keyboard.neutralize()
         pauseState.clear()
         status.stringValue = "Live PAL preview — nominal 50 fields/s; Escape pauses or resumes."
@@ -573,6 +607,7 @@ final class CollectionWindow: NSWindowController {
         liveGate.pause()
         liveTimer?.invalidate()
         liveTimer = nil
+        stereo.close()
         keyboard.neutralize()
         if wasRunning,let generation=activeGeneration {
             pauseState.request(generation:generation,inFlight:liveGate.inFlight)
@@ -582,8 +617,12 @@ final class CollectionWindow: NSWindowController {
     }
 
     private func liveTick() {
-        guard !isQuitting(), let generation = activeGeneration,
-              liveGate.take(now: ProcessInfo.processInfo.systemUptime) else { return }
+        guard !isQuitting(), liveGate.running, let generation = activeGeneration else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        stereo.checkRoute(now: now)
+        if stereo.blocked { pauseLive(message: "Audio shutdown incomplete."); return }
+        guard liveGate.take(now: now) else { return }
+        let soundTicket = stereo.ticket
         let ports = keyboard.ports
         workerQueue.async {
             do {
@@ -595,10 +634,14 @@ final class CollectionWindow: NSWindowController {
                     self.liveAudioFrames += frame.pcm.count / 4
                     if !self.liveGate.running { self.pauseState.settle(generation:generation) }
                     if self.liveGate.running {
+                        self.stereo.checkRoute(now: ProcessInfo.processInfo.systemUptime)
+                        let trim = self.stereo.receive(frame.pcm, ticket: soundTicket)
+                        self.liveGate.adjustNext(by: trim)
+                        if self.stereo.blocked { self.pauseLive(message: "Audio shutdown incomplete."); return }
                         if !frame.rgba.isEmpty,let token=self.displayGeneration{
                             self.screen.offer(frame.rgba,field:frame.field,generation:token)
                         }
-                        self.status.stringValue = "LIVE PAL | Field \(frame.field) | PCM drained \(self.liveAudioFrames) (muted)"
+                        self.status.stringValue = "LIVE PAL | Field \(frame.field) | PCM received \(self.liveAudioFrames)"
                     }
                     self.refresh()
                 }
@@ -623,6 +666,12 @@ final class CollectionWindow: NSWindowController {
         guard visualEditScope==nil,catalogSheet==nil else{completion(false);return}
         cancellation.lock(); quitting = true; cancellation.unlock()
         pauseLive(message: nil)
+        guard stereo.retired else {
+            cancellation.lock(); quitting = false; cancellation.unlock()
+            refresh()
+            completion(false)
+            return
+        }
         begin("Stopping before quit…")
         screen.drain { [weak self] drained in
             guard let self=self else{completion(false);return}
@@ -650,10 +699,16 @@ final class CollectionWindow: NSWindowController {
         }
     }
 
+    @objc func openStereoHelp() {
+        openManual()
+        manual.locateStereo()
+    }
+
     @objc func showCollection() { showWindow(nil); window?.makeKeyAndOrderFront(nil) }
 
     // Qualification uses the real UI owner and timer, not system-wide input.
-    func testLiveReference(_ source: URL) throws {
+    func testLiveReference(_ source: URL, audit: StereoAudit) throws {
+        guard stereo.isOffline else { throw CollectionError.protocolError("Offline audio required") }
         func wait(_ message: String, seconds: Double, _ condition: () -> Bool) throws {
             let end = ProcessInfo.processInfo.systemUptime + seconds
             while !condition() && ProcessInfo.processInfo.systemUptime < end {
@@ -672,7 +727,15 @@ final class CollectionWindow: NSWindowController {
             throw CollectionError.protocolError("Boot image unavailable")
         }
         let baseline = currentField
+        guard stereo.retired, !stereo.armed, stereo.totals.accepted == 0,
+              sound.isEnabled, !selection.isEnabled else {
+            throw CollectionError.protocolError("Diagnostics started audio or unlocked the title")
+        }
+        sound.state = .on
+        changeSound()
         toggleLive()
+        let firstAudioTicket = stereo.ticket
+        guard stereo.armed, firstAudioTicket != nil else { throw CollectionError.protocolError("Audio did not arm") }
         _ = keyboard.update(key: 123, down: true)
         _ = keyboard.update(key: 3, down: true)
         try wait("Live preview did not advance 100 fields", seconds: 12) { self.currentField >= baseline + 100 }
@@ -683,6 +746,9 @@ final class CollectionWindow: NSWindowController {
         guard pauseState.phase == .paused,!pauseOverlay.isHidden,
               handleEscape(repeated:true),!liveGate.running else{
             throw CollectionError.protocolError("Pause state or autorepeat guard failed")
+        }
+        guard stereo.retired, stereo.armed, stereo.totals.retired == 1, audit.compared > 0 else {
+            throw CollectionError.protocolError("Pause retained audio")
         }
         let frozen = currentField
         let end = ProcessInfo.processInfo.systemUptime + 0.2
@@ -697,13 +763,26 @@ final class CollectionWindow: NSWindowController {
               handleEscape(repeated:true),liveGate.running else{
             throw CollectionError.protocolError("Escape resume or repeat guard failed")
         }
+        guard stereo.ticket != nil, stereo.ticket != firstAudioTicket else {
+            throw CollectionError.protocolError("Resume did not create a fresh graph")
+        }
         print("PASS Escape pause OSD, held-key repeat guard, neutral input and scoped resume")
         try wait("Resume did not advance", seconds: 8) { self.currentField >= frozen + 20 }
+        let secondAudioTicket = stereo.ticket
         pauseLive(message: nil)
         try wait("Resume step did not drain", seconds: 10) { !self.liveGate.inFlight }
+        let totals = stereo.totals
+        guard stereo.retired, stereo.armed, stereo.problem == nil, audit.error == nil,
+              totals.retired == 2, totals.accepted == UInt64(audit.compared),
+              totals.pulled == totals.accepted, totals.discarded == 0, totals.padding == 0,
+              liveAudioFrames >= audit.compared, liveAudioFrames - audit.compared <= 2 * 1024 else {
+            throw CollectionError.protocolError(audit.error ?? "Audio accounting failed")
+        }
+        print("PASS live PCM offline: \(audit.compared) exact stereo frames, \(totals.retired) graphs, \(liveAudioFrames - audit.compared) late frames excluded")
         try wait("Metal frame did not complete", seconds:5){self.screen.completed>0}
         guard screen.metalActive,screen.errors==0 else{throw CollectionError.protocolError("Metal renderer unavailable or failed")}
         // Exercise the real drained presenter with the same editor callbacks as the modal.
+        let comparedBeforeEditing = audit.compared
         let visualSuite="TrilogyIE15VisualTest."+UUID().uuidString
         let visualDefaults=UserDefaults(suiteName:visualSuite)!
         defer{visualDefaults.removePersistentDomain(forName:visualSuite)}
@@ -715,9 +794,9 @@ final class CollectionWindow: NSWindowController {
         guard editDrained==true,let workerGeneration=workerGeneration else{throw CollectionError.protocolError("No edit boundary")}
         if #available(macOS 12.0,*) {
             let model=CollectionVisualEditor(store:InterfaceGameVisualStore(defaults:visualDefaults),language:.portuguese,presentation:.init(mode:.bigPicture),
-                read:{[weak self] in guard let self=self,self.activeGeneration==workerGeneration,self.screen.drained else{return nil};return self.screen.visualSelection},
+                read:{[weak self] in guard let self=self,self.activeGeneration==workerGeneration,self.stereo.retired,self.screen.drained else{return nil};return self.screen.visualSelection},
                 commit:{[weak self] expected,proposed in
-                    guard let self=self,self.activeGeneration==workerGeneration,self.screen.visualSelection==expected,self.screen.applyVisual(proposed) else{return nil}
+                    guard let self=self,self.activeGeneration==workerGeneration,self.stereo.retired,self.screen.visualSelection==expected,self.screen.applyVisual(proposed) else{return nil}
                     return self.screen.visualSelection
                 })
             try model.qualificationExercise();model.invalidate()
@@ -733,6 +812,28 @@ final class CollectionWindow: NSWindowController {
         print("PASS IE15 actual paused Metal visual transaction, restored raster, unchanged worker/field and stale generation rejection")
         let previousDisplay=screen.generation
         print("PASS actual AppKit timer preview: boot=\(baseline), pause=\(frozen), resume=\(currentField), drained PCM=\(liveAudioFrames), Metal completions=\(screen.completed)")
+        // A paused studio must leave the graph retired. Resume only on a fresh
+        // host command and compare both PCM channels after the edit.
+        let restoredSelection = screen.visualSelection
+        guard stereo.retired, stereo.armed, stereo.ticket == nil, !liveGate.running,
+              audit.compared == comparedBeforeEditing, stereo.totals.retired == totals.retired,
+              currentField == fieldBeforeVisual, keyboard.ports.0 == 0, keyboard.ports.1 == 0,
+              handleEscape(repeated: false), liveGate.running,
+              let third = stereo.ticket, third != firstAudioTicket, third != secondAudioTicket else {
+            throw CollectionError.protocolError("Visual edit leaked audio or resumed a stale graph")
+        }
+        try wait("Post-editor stereo did not advance", seconds: 10) { self.currentField >= fieldBeforeVisual + 20 }
+        pauseLive(message: nil)
+        try wait("Post-editor request did not settle", seconds: 10) { !self.liveGate.inFlight }
+        guard stereo.retired, stereo.armed, stereo.totals.retired == 3,
+              audit.error == nil, stereo.problem == nil, audit.compared > comparedBeforeEditing,
+              stereo.totals.accepted == UInt64(audit.compared),
+              stereo.totals.pulled == stereo.totals.accepted, stereo.totals.discarded == 0,
+              stereo.totals.padding == 0, screen.visualSelection == restoredSelection,
+              screen.errors == 0, activeGeneration == workerGeneration else {
+            throw CollectionError.protocolError("Post-editor settings or stereo readback failed")
+        }
+        print("PASS IE15 + MG-03C: field \(currentField), \(audit.compared) exact stereo frames across three graphs, paused edits silent, settings retained")
         stopSession()
         try wait("Worker stop did not finish", seconds: 15) { !self.busy && !self.active && !self.blocked }
         guard screen.drained,!screen.hasFrame,pauseOverlay.isHidden,pauseState.phase == .hidden else{
@@ -740,7 +841,8 @@ final class CollectionWindow: NSWindowController {
         }
         startReference()
         try wait("Reference restart did not finish",seconds:15){!self.busy && self.active}
-        guard screen.generation != previousDisplay,!screen.hasFrame,pauseOverlay.isHidden,screen.visualSelection == .baseline,
+        guard stereo.retired, !stereo.armed, stereo.totals.accepted == 0,
+              screen.generation != previousDisplay,!screen.hasFrame,pauseOverlay.isHidden,screen.visualSelection == .baseline,
               !screen.offer(Data(repeating:255,count:256000),field:1,generation:previousDisplay) else{
             throw CollectionError.protocolError("Stale renderer generation accepted after restart")
         }
@@ -750,7 +852,7 @@ final class CollectionWindow: NSWindowController {
     }
 
     func testInitialState() -> Bool {
-        selection.numberOfItems == 3 && selectedGame.id == "lotus2" &&
+        stereo.retired && !sound.isEnabled && !stereo.armed && selection.numberOfItems == 3 && selectedGame.id == "lotus2" &&
             choose.isEnabled && !start.isEnabled && !advance.isEnabled && !stopButton.isEnabled && browse.isEnabled && visualLibrary.isEnabled && !visualStudio.isEnabled
     }
 }
@@ -769,6 +871,9 @@ final class CollectionApp: NSObject, NSApplicationDelegate {
         let item = NSMenuItem(title: "User Manual", action: #selector(CollectionWindow.openManual), keyEquivalent: "?")
         item.target = window
         menu.addItem(item)
+        let stereoHelp = NSMenuItem(title: "Live Stereo", action: #selector(CollectionWindow.openStereoHelp), keyEquivalent: "")
+        stereoHelp.target = window
+        menu.addItem(stereoHelp)
         let help = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
         help.submenu = menu
         main.addItem(help)
