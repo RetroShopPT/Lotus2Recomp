@@ -76,7 +76,7 @@ struct LotusInterfaceSession {
 
     static func configuration(_ settings: LotusQuickSettings, manualAvailable: Bool = false, backupAvailable: Bool = false) throws -> InterfaceHostConfiguration {
         #if LOTUS_ARK_AUDIO_QUALIFICATION
-        let audioDetail = "Shared Original PCM and optional Paula HD Engine RC6; experimental enhanced profiles and physical playback require qualification."
+        let audioDetail = "Shared Original PCM and optional Paula HD Engine RC7; experimental enhanced profiles and physical playback require qualification."
         #else
         let audioDetail = "Original Paula PCM and master volume/mute. Shared Paula HD 0.9 is an optional qualification path, not enabled in this app."
         #endif

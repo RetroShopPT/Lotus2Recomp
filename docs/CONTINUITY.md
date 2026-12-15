@@ -189,3 +189,23 @@ eight accelerated races with the 0.31 PCM hashes, muted pause and resume,
 capture, device readback and HRTF HQ. Repeat foreground cadence and listening
 checks with a physical output change, full-screen input and a longer race
 before considering a separate release.
+
+## 2026-12-15 · Progressive 0.32 · IE17.1 and Paula HD RC7
+
+The experimental branch `experimental/progressive-032` starts at the
+IE17 host (`ba623d6`). It consumes [AmigaRecompKit IE17.1](https://github.com/RetroShopPT/AmigaRecompKit/commit/cdb31c60023e05ea267723f8d0e64b96e6dcf3fe)
+for the shared UI and RC7 clock. The Timing T3 and Musashi pins are
+unchanged. Keep the 0.30 preference migration marker. Use the same
+Progressive bundle identity and signing account.
+
+[Candidate documentation](../qualification/progressive-032/README.md)
+contains the commands, measured results, release notes and artifact hashes.
+The compact Audio page and Live Studio share the guest sample clock.
+The host checks playback graph retirement separately from display cadence.
+The native suite, 23-file comparison and six offline manuals passed. The
+visible PAL HRTF race reached 3,122 fields with no sample mismatch.
+The eight accelerated race hashes matched 0.31. Three Digital HD runs
+ended early without final markers and passed on repeat with the same app
+in the background. Disposable 0.29, 0.30 and 0.31 copies upgraded to 0.32
+through Sparkle. The private Testes archive is verified. Next, check
+listening, switching real devices and a longer two-player run.

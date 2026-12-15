@@ -51,6 +51,7 @@ public enum InterfaceStudioText: CaseIterable {
     case discard
     case privacy
     case armed
+    case avWaiting, sampleOffset, avFaults, avTip
 
     public func text(_ language: InterfaceLanguage) -> String {
         let translations: [String]
@@ -102,6 +103,10 @@ public enum InterfaceStudioText: CaseIterable {
         case .stems: translations = ["Export four voices…","Exportar quatro canais…","Exportar cuatro canales…","Exporter les quatre voix…","Esporta quattro voci…","Vier Stimmen exportieren…","4チャンネル書き出し…"]
         case .discard: translations = ["Discard","Descartar","Descartar","Supprimer","Scarta","Verwerfen","破棄"]
         case .privacy: translations = ["Capture uses original PCM before EQ and spatial processing.","A gravação usa PCM original antes do EQ e do áudio espacial.","La grabación usa PCM original antes del EQ y del audio espacial.","La prise utilise le PCM d’origine avant égalisation et spatialisation.","La registrazione usa il PCM originale prima di EQ e audio spaziale.","Aufnahme des Original-PCM vor EQ und Raumklang.","EQと空間処理前のオリジナルPCMを録音します。"]
+        case .avWaiting: translations = ["Waiting for audio","A aguardar áudio","Esperando audio","En attente du son","In attesa di audio","Warte auf Audio","音声を待機中"]
+        case .sampleOffset: translations = ["Max offset (samples)","Desvio máx. (amostras)","Desvío máx. (muestras)","Écart max. (échantillons)","Scarto max. (campioni)","Max. Abweichung (Samples)","最大誤差 (サンプル)"]
+        case .avFaults: translations = ["Faults","Falhas","Fallos","Erreurs","Errori","Fehler","エラー"]
+        case .avTip: translations = ["Checks audio against the emulated clock. Device latency is separate.","Compara o áudio com o relógio emulado. A latência da saída é independente.","Compara el audio con el reloj emulado. La latencia de salida es independiente.","Compare le son à l’horloge émulée. La latence de sortie est indépendante.","Confronta l’audio con il clock emulato. La latenza di uscita è indipendente.","Vergleicht Audio mit der emulierten Uhr. Die Ausgabelatenz ist davon unabhängig.","エミュレートしたクロックと音声を比較します。出力遅延は別の指標です。"]
         case .armed: translations = ["Return to the game to record. Pause to stop.","Volta ao jogo para gravar. Faz pausa para parar.","Vuelve al juego para grabar. Pausa para detener.","Revenez au jeu pour enregistrer. Mettez en pause pour arrêter.","Torna al gioco per registrare. Metti in pausa per fermare.","Zum Aufnehmen zurück zum Spiel. Pause beendet die Aufnahme.","ゲームに戻ると録音し、一時停止で終了します。"]
         }
         let index = InterfaceLanguage.allCases.firstIndex(of: language) ?? 0

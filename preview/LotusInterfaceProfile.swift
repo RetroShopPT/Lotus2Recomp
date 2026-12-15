@@ -18,7 +18,7 @@ enum LotusInterfaceProfile {
     static func make(hybridAvailable: Bool) -> InterfaceProfile {
         // These are static build capabilities. Actual backend is shown separately.
         #if LOTUS_ARK_AUDIO_QUALIFICATION
-        let audioDetail = "Paula HD Engine RC6. Original stereo, Digital HD EQ, experimental headphone Spatial 3D, buffer profiles and FLAC capture."
+        let audioDetail = "Paula HD Engine RC7. Original stereo, Digital HD EQ, experimental headphone Spatial 3D, buffer profiles and FLAC capture."
         #else
         let audioDetail = "Original Paula PCM and host audio output. Paula HD 0.9 shared bridge remains a separate qualification path."
         #endif

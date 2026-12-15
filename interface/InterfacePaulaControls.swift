@@ -2,7 +2,7 @@
 import AppKit
 import SwiftUI
 
-// A compact editor for the running RC6 session. The monitor window and this
+// A compact editor for the current Studio session. The monitor window and this
 // view share a model. Only the host can start, stop or rebuild the audio graph.
 @available(macOS 12.0, *)
 public struct InterfacePaulaControls: View {
@@ -37,6 +37,17 @@ public struct InterfacePaulaControls: View {
               canExport: model.canExport, canExportVoices: model.canExportVoices, eqValid: model.eq.valid,
               routeValid: model.selectedOutput == 0 || model.outputDevices.contains { $0.id == model.selectedOutput })
     }
+    #if PAULA_HD_RC7
+    static func clockLabel(_ clock: PaulaAVTimeline.Reading, language: InterfaceLanguage) -> String {
+        if clock.packets == 0 && clock.faults == 0 {
+            return "A/V  ·  " + InterfaceStudioText.avWaiting.text(language)
+        }
+        let offset = InterfaceStudioText.sampleOffset.text(language)
+        let faults = InterfaceStudioText.avFaults.text(language)
+        return "A/V  ·  \(offset)  \(clock.maxSampleError)  ·  \(faults)  \(clock.faults)"
+    }
+    #endif
+
     private func accepts(_ action: InterfacePaulaAction) -> Bool {
         action.allowed(in: Self.state(model: model, supported: supported, paused: true, exporting: false))
     }
@@ -63,6 +74,15 @@ public struct InterfacePaulaControls: View {
             case .capture: capture
             }
             Spacer(minLength: 0)
+            #if PAULA_HD_RC7
+            if let clock = model.guestClock {
+                Text(Self.clockLabel(clock, language: language))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundColor(clock.faults == 0 ? (clock.packets == 0 ? .secondary : .cyan) : .orange)
+                    .lineLimit(1).minimumScaleFactor(0.82)
+                    .help(t(.avTip))
+            }
+            #endif
             Text(model.recording ? t(.armed) : model.status)
                 .font(.caption).foregroundColor(.secondary).lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)

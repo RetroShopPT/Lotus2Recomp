@@ -1,6 +1,8 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
-**[Interface Engine IE17](docs/INTERFACE-IE17.md)** · This development branch uses [23 pinned shared Swift files](interface/IE17.sha256) for the Paula HD RC6 editor, five display presets and CPU selection. Open Engine Dashboard for direct shortcuts to Audio, Setup Wizard, Max Performance and CPU Engine. The private 0.31 update channel is unchanged.
+**[Progressive 0.32](qualification/progressive-032/README.md)** · The current development candidate combines Interface Engine 0.17.1 and Paula HD RC7. Open Interface Studio with Command-comma. The Audio page reports the maximum sample offset and fault count. Engine Dashboard opens the shared sound editor, CPU picker, Setup Wizard and Max Performance review. A new profile keeps NEO68K 68000 Timing T3 and Original stereo. Existing CPU selections persist.
+
+**[IE17 baseline](docs/INTERFACE-IE17.md)** · The previous [0.31 integration branch](https://github.com/RetroShopPT/Lotus2Recomp/commit/ba623d6e8537be510cf73028698914cae51f6e38) introduced the shared editor and shortcuts with RC6.
 
 **[Progressive 0.31](qualification/progressive-031/README.md)** · Open Interface Studio with Command-comma in a window or full screen. Audio now controls the active Paula HD RC6 session. The standalone Live Studio remains available for metering. Play → Max Performance reviews the display, Metal and NEON settings. CPU Engine includes optional Musashi 68010 and 68020 profiles. NEO68K 68000 Timing T3 remains the default.
 

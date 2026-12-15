@@ -4,7 +4,14 @@ import AVFoundation
 // Reusable host-side 48 kHz stereo transport. All public methods and queue
 // accounting run on the main queue. AVAudio callbacks only enqueue completion.
 struct PCMQueueBudget {
-    struct Ticket { let epoch:UInt64, serial:UInt64, frames:Int }
+    // A replacement graph can start at the same epoch and serial.
+    // Keep an independent identity alive for every outstanding receipt.
+    fileprivate final class Owner {}
+    private let owner = Owner()
+    struct Ticket {
+        fileprivate let owner: Owner
+        let epoch: UInt64, serial: UInt64, frames: Int
+    }
     let limit:Int
     private(set) var pending=0, peak=0
     private(set) var scheduled:UInt64=0, completed:UInt64=0, rejected:UInt64=0, flushed:UInt64=0
@@ -18,10 +25,10 @@ struct PCMQueueBudget {
         pending+=count;peak=max(peak,pending);scheduled+=UInt64(count)
         serial &+= 1
         inFlight[serial]=count
-        return Ticket(epoch:epoch,serial:serial,frames:count)
+        return Ticket(owner:owner,epoch:epoch,serial:serial,frames:count)
     }
     @discardableResult mutating func complete(_ ticket:Ticket)->Bool {
-        guard ticket.epoch==epoch,inFlight[ticket.serial]==ticket.frames else{return false}
+        guard ticket.owner === owner,ticket.epoch==epoch,inFlight[ticket.serial]==ticket.frames else{return false}
         precondition(ticket.frames<=pending)
         inFlight.removeValue(forKey:ticket.serial)
         pending-=ticket.frames;completed+=UInt64(ticket.frames)
@@ -55,6 +62,7 @@ final class HostPCMOutput {
     private var adaptiveBuffer=PaulaAdaptiveBuffer()
     func bufferReading()->PaulaBufferReading{adaptiveBuffer.reading}
     private var spatialGraph:PaulaLiveSpatialGraph?
+    var spatialPeaks: SIMD4<Float>? { spatialGraph?.peaks }
     private var studioEQ:AVAudioUnitEQ?
     private var explicitOutputID:UInt32?
     private(set) var appliedEQ:[Float]?
@@ -87,6 +95,7 @@ final class HostPCMOutput {
     }
     private(set) var budget=PCMQueueBudget()
     private(set) var paused=false,started=false
+    var graphStopped:Bool { paused && !started && !engine.isRunning && budget.pending==0 }
     var running:Bool {
         #if PAULA_HD_RC2
         if (spatialActive || digitalActive || explicitOutputID != nil) && routeInvalidated{return false}
@@ -220,6 +229,10 @@ final class HostPCMOutput {
     static func selfTest() throws {
         var q=PCMQueueBudget(limit:2880)
         let a=q.reserve(960)!,b=q.reserve(960)!,c=q.reserve(960)!
+        var replacement = PCMQueueBudget(limit:2880)
+        let sameNumbers = replacement.reserve(960)!
+        precondition(!replacement.complete(a) && !q.complete(sameNumbers))
+        precondition(replacement.complete(sameNumbers) && replacement.completed == 960)
         precondition(q.pending==2880&&q.reserve(1)==nil&&q.rejected==1)
         precondition(q.complete(a));precondition(q.pending==1920&&q.completed==960)
         precondition(!q.complete(a)&&q.pending==1920&&q.completed==960)

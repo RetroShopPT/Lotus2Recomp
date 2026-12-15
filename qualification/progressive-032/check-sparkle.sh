@@ -1,0 +1,37 @@
+#!/bin/bash
+# Test a disposable copy of an earlier Progressive build. No production feed writes.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+zip=$1
+feed="$PWD/build/Updates-032"
+expected="$PWD/build/Release032/Ultimate Lotus 2.app"
+case "$(shasum -a 256 "$zip" | cut -d' ' -f1)" in
+    07a68812f6d6895f7610a6e9c04cc40fc8373ad9a0abfa59fc3d7a57fb1b8730) old=29 ;;
+    b7613283148c87dfd71a5f627084a45cff0901530cb2a120a05ebe197d656982) old=30 ;;
+    5442b811839e309ff5443c45073f329792e5fb41015566a0f2b126bb7b5e3b60) old=31 ;;
+    *) echo "Unexpected input archive" >&2; exit 1 ;;
+esac
+(cd "$feed" && shasum -a 256 -c SHA256SUMS)
+"$SPARKLE_DIR/bin/sign_update" --account ultimatelotus2-progressive --verify "$feed/appcast.xml"
+trial=$(mktemp -d "$PWD/build/Trial0$old.XXXXXX")
+ditto -x -k "$zip" "$trial"
+app="$trial/Ultimate Lotus 2.app"
+binary="$app/Contents/MacOS/InteractivePreview"
+pb=/usr/libexec/PlistBuddy
+codesign --verify --deep --strict "$app"
+test "$("$pb" -c 'Print CFBundleVersion' "$app/Contents/Info.plist")" = "$old"
+"$binary" --sparkle-probe "$feed" >"$trial/probe.log" 2>&1
+grep 'SPARKLE_FOUND 32' "$trial/probe.log"
+"$binary" --sparkle-install-test "$feed" >"$trial/install.log" 2>&1
+grep 'SPARKLE_INSTALL_ON_QUIT 32' "$trial/install.log"
+for i in {1..90};do
+    if test "$("$pb" -c 'Print CFBundleVersion' "$app/Contents/Info.plist" 2>/dev/null || true)" = 32 &&
+        codesign --verify --deep --strict "$app" 2>/dev/null;then break;fi
+    sleep 1
+done
+test "$("$pb" -c 'Print CFBundleVersion' "$app/Contents/Info.plist")" = 32
+codesign --verify --deep --strict "$app"
+cmp "$binary" "$expected/Contents/MacOS/InteractivePreview"
+diff -qr "$app/Contents/Resources/Manuals" "$expected/Contents/Resources/Manuals"
+test ! -e "$app/Contents/Resources/reference.adf"
+echo "PASS isolated 0.$old to 0.32 installation, signed app, executable and manuals"

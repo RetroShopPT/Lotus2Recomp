@@ -42,7 +42,7 @@ ARK_SOURCE ?=
 # Both 68000 profiles come from one checked build of the Timing T3 tree.
 # The historical RC1 checkout cannot provide the Timing T3 API.
 ifneq ($(strip $(NEO68K_RC1_SOURCE)),)
-$(error Use NEO68K_SOURCE with the pinned Timing T3 checkout for 0.30)
+$(error Use NEO68K_SOURCE with the pinned Timing T3 checkout for 0.32)
 endif
 NEO68K_SOURCE ?=
 NEO68K_FLAGS =
@@ -101,8 +101,8 @@ PREVIEW_EXECUTABLE = $(BUILD)/InteractivePreviewARK
 PREVIEW_HYBRID_EXECUTABLE = $(BUILD)/InteractivePreviewHybridARK
 ARK_RUNTIME = $(ARK_BUILD)/ark-runtime
 PREVIEW_ARK_LIBS = "$(ARK_RUNTIME)/libark_paula_bridge.a" "$(ARK_RUNTIME)/paula/libpaula_host.a" "$(ARK_RUNTIME)/paula/libpaula_spatial.a" "$(ARK_RUNTIME)/paula/libpaula_acoustic.a" "$(ARK_RUNTIME)/paula/libpaula_dsp.a" "$(ARK_RUNTIME)/paula/libpaula_capture.a" "$(ARK_RUNTIME)/paula/libpaula_meter.a" "$(ARK_RUNTIME)/paula/libpaula_studio.a" -lc++
-PREVIEW_ARK_SWIFT_FLAGS = -D LOTUS_ARK_AUDIO_QUALIFICATION -D PAULA_HD_RC2 -Xcc -DLOTUS_ARK_PAULA -Xcc -I -Xcc "$(ARK_SOURCE)/audio/paula_hd/include"
-PREVIEW_ARK_SWIFT_SOURCES = $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaLiveSpatialGraph.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaStudioLive.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaMastering.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaAudioRoutes.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaAdaptiveBuffer.swift
+PREVIEW_ARK_SWIFT_FLAGS = -D LOTUS_ARK_AUDIO_QUALIFICATION -D PAULA_HD_RC2 -D PAULA_HD_RC7 -Xcc -DLOTUS_ARK_PAULA -Xcc -I -Xcc "$(ARK_SOURCE)/audio/paula_hd/include"
+PREVIEW_ARK_SWIFT_SOURCES = $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaLiveSpatialGraph.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaStudioLive.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaMastering.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaAudioRoutes.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaAdaptiveBuffer.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaAVTimeline.swift
 .PHONY: ark-preview-prepare
 ark-preview-prepare: | $(BUILD)
 	cmake -S qualification/ark-consumer -B "$(ARK_BUILD)" -DCMAKE_BUILD_TYPE=Release -DARK_SOURCE="$(abspath $(ARK_SOURCE))" -DMUSASHI="$(abspath $(MUSASHI))"

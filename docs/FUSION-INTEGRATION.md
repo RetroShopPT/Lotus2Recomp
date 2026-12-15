@@ -383,3 +383,13 @@ CPU Engine replaces the previous NEO68K page label. The linked Classic RC1 is th
 Setup Wizard in Play > Optimize & Configure offers four deterministic host visual presets: Optimal Performance, Balanced (recommended), Authentic CRT and Enhanced CRT. A native sheet reviews the selection and only commits after Apply with unchanged configuration revision. Cancel does not change settings. All presets preserve CPU, guest timing, volume, controller settings and saved named profiles; the visual baseline intentionally replaces current picture/advanced display settings. Launch-only D7-D12 options require a restart. No hardware benchmark, measured optimum or guaranteed frame rate is claimed. Native preset isolation, idempotence, picker/readout, RC1 migration, full preview-check and pause-overlay-check passed. Updated English canonical manual and six complete offline manual resources, all passed packaged WebKit tests.
 
 Actual packaged default-CPU (no --cpu flag) PAL and NTSC Force scripted races passed with RC1: 3128/3600 fields, 48172120/46082650 retired instructions, zero render errors and core PCM drops, hashes 9cc597dd54302633 and 6ba11df185fd8591. Explicit Musashi PAL compatibility regression preserved previous hash 1d55728b099dbb93. No new physical or full manual gameplay tests. Previous application and settings backups preserved. Sparkle update from original 0.28 to 0.29 was discovered, downloaded and installed on quit in an isolated app copy, installed signature and executable verified. Same identity and Keychain signing account, signed app-only archive SHA256 07a68812f6d6895f7610a6e9c04cc40fc8373ad9a0abfa59fc3d7a57fb1b8730; appcast SHA256 4369c67fa675897ced7bd0fe16ed2cd4bad71f3154e5c45c75cc12f493403825. No ADF or game-derived AOT data in updates. Google Drive publication checked independently. Apple Silicon/macOS 27.3+, ad hoc signature; no notarization. Source-only build retains the existing optional-engine design. Private translations are external build inputs.
+
+## 15 December 2026 · Progressive 0.32
+
+[IE17.1 and RC7](https://github.com/RetroShopPT/AmigaRecompKit/commit/cdb31c60023e05ea267723f8d0e64b96e6dcf3fe) provide the shared controls, guest audio timeline,
+four-voice peak packing and graph retirement checks. The host keeps the
+Timing T3 and Musashi pins from 0.31. The compact panel shares the RC7 model
+with Live Studio. It reports sample error independently of display cadence.
+The scoped CPU picker, five visual presets and settings migration stay intact.
+See the [0.32 verification procedure](../qualification/progressive-032/README.md)
+for build inputs, synthetic checks and signed update trials.

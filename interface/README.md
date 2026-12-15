@@ -1,3 +1,18 @@
+# Interface Engine IE17.1 — Paula HD RC7 (0.17.1 candidate)
+
+The [23 shared files](IE17.sha256) come from [AmigaRecompKit cdb31c6](https://github.com/RetroShopPT/AmigaRecompKit/commit/cdb31c60023e05ea267723f8d0e64b96e6dcf3fe).
+The compact editor and Live Studio display the same guest clock readings.
+The native host validates recording, session ownership and device state.
+The UI exposes the highest sample offset and the number of faults across
+the current guest session. A/V fault detection leaves the selected output,
+CPU and display target alone.
+
+Run `make interface-ie17-check INTERFACE_SOURCE=/path/to/AmigaRecompKit`
+to compare local code with the pinned Git objects. See the [0.32 build and
+validation record](../qualification/progressive-032/README.md).
+
+---
+
 # Interface Engine IE17 — shared Studio controls (0.17.0 candidate)
 
 [Integration and validation](../docs/INTERFACE-IE17.md) · [Source checksums](IE17.sha256) · [AmigaRecompKit b78df30](https://github.com/RetroShopPT/AmigaRecompKit/commit/b78df3035f324c0bd3efddf5ecb3059da58d2653)
