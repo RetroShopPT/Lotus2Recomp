@@ -89,6 +89,9 @@ A deterministic ten-minute timing model used 200 polls/s and a repeating 115,015
 
 The arm64 development bundle passed deep strict ad-hoc signature verification. All seven private build inputs matched the bundled SHA-256 manifest and had eight chapters, offline search, direct stereo help and two matching technical examples. A stale edition, empty chapter and missing playback or recovery instructions failed the packaging check. The application contains no reference image or fixture. The Mac SDK reported deprecation warnings for existing audio APIs. The linker also reported the existing section alignment adjustment. No physical listening test, manual translation review by native speakers, physical controller validation or release was performed.
 
+
+
+
 ## Trilogy 0.1.6 — combined IE15 and MG-03C
 
 15 December 2026 on an Apple Silicon Mac. [Sources, controls and reproducible checks](collection/IE15-STEREO.md).
@@ -167,3 +170,28 @@ The [separate output test](collection/LIVE-GAMEPADS.md) sent only zeros to the d
 **Accounting passed. Continuity failed in all three trials.** The final test returned status 3 as intended on nonzero padding. Offline PCM comparisons establish channel values only. These runs cannot establish an improvement from asynchronous route checks, audible quality or latency under typical load. Live Stereo remains optional. Use the Gaps count when reproducing this issue.
 
 Recheck with a lightly loaded host and physical controllers. Measure worker and timer delays separately before changing queue limits. Then test audible device changes, a physical Escape key and TV readability. The existing audio API deprecation and linker alignment warnings remain. Lotus I and III still lack adapters. This checkpoint leaves the installed app and update feed unchanged.
+
+## Interactive Copper controls in Trilogy 0.1.6 build 7
+
+15 December 2026, Apple Silicon macOS 27.3. The build combines 3e1ef8e with 22c3fc2 and pins [the shared pause component](https://github.com/RetroShopPT/AmigaRecompKit/commit/46b007d3f18397602141c44b578e6dfb76913715). See the [reproduction steps](collection/PAUSE-OVERLAY.md). The optional buttons use the same session and audio checks as the keyboard. Standard opens the actual Visual Studio sheet with V. Big Picture opens it by activating the on-screen button. The test verifies that the sheet owns the keys, the last image stays at the paused field, the audio counter stays fixed and the controls return after closing. The first resume uses Escape. The second uses the Resume button after editing the Metal presenter settings.
+
+| Portuguese presentation | Boot | Paused | First resume | Second resume | Matched stereo frames across three graphs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | 856 | 957 | 977 | 997 | 134185 |
+| Big Picture | 1280 | 1381 | 1401 | 1421 | 134183 |
+
+Each run also completed four PAL and NTSC reference sessions of 1,280 fields each, synthetic Apple gamepad navigation, virtual keyboard and profile checks, late audio isolation, GPU drain and restart. The two session counts reflect host scheduling. They do not measure display rate.
+
+The shared component gate passed 224 passive and 35 interactive images per run. One early CoreText exception during a compact snapshot led to using font metrics for single-line height. Ten separate test processes passed afterward, followed by the optimized suite. The final package and its extracted copy passed the offline self-test and strict ad hoc signature checks. The seven manual files matched their hashes and private inputs.
+
+The linker alignment and audio deprecation warnings remain. Physical key, pointer and controller input, speakers, audio device replacement and TV latency still need hands-on testing. The next check is to repeat the workflow with a physical keyboard and mouse while monitoring real stereo output. No automatic update, stable installation or original media was changed.
+
+## Integrated branch preview 0.1.8 (8) · 15 December 2026
+
+This internal checkpoint combines the two 0.1.7 experiments and the interactive Copper controls with [INT-10](https://github.com/RetroShopPT/AmigaRecompKit/commit/b0c907534e54d579d559f05115b99623b34ede59). The four extra masks apply through the existing Metal presenter. Both assigned extended gamepads can use Menu to toggle pause and X to open the editor during pause. Stop, disconnection, sheet ownership and held-control guards are exercised with macOS snapshots. The single kit revision is checked by the live, silent and packaging paths.
+
+The M1 Pro passed both layouts, each with four alternating 1,280-field PAL and NTSC runs. The 100-field samples measured 50.14 fields/s in Standard and 50.24 in Big Picture. Both layouts compared 138,017 stereo frames offline across four graphs. The seven manuals passed the same packaging and restored self-test checks.
+
+The original 5 ms Foundation timer showed padding in three silent trials. An alternating A B B A A B experiment changed only the scheduling source in the standalone silent probe. A used the Foundation timer and B used strict 5 ms dispatch. Each trial submitted 383,382 stereo frames across two graphs at 48 kHz. A missed 6,732, 13,144 and 39,886 frames. B missed 485, 0 and 5,110. Both accounted for every submission, including data discarded at shutdown. The reduction from 59,762 to 5,595 padded frames is specific to those samples. The maximum B interval exceeded 134 ms. Three subsequent B runs had zero padding. Neither series establishes an audible guarantee. See the later one-shot scheduling comparison before selecting a build.
+
+This checkpoint retains the fixed-frequency experiment. The parallel 0.1.8 Live branch supplies monotonic one-shot timing and worker metrics for the combined 0.1.9 build.

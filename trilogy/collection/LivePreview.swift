@@ -75,6 +75,23 @@ struct LiveStatusGate {
 }
 
 func liveControlSelfTest() {
+    // Deliver via the main queue, cancel from the owner, and keep the old
+    // object alive while pumping events so a late callback would be visible.
+    var ticks = 0
+    let ticker = LivePreviewTicker { ticks += 1 }
+    let deadline = Date(timeIntervalSinceNow: 3)
+    while ticks == 0 && Date() < deadline {
+        _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+    }
+    precondition(ticks > 0)
+    ticker.invalidate()
+    let retiredCount = ticks
+    let until = Date(timeIntervalSinceNow: 0.04)
+    while Date() < until {
+        _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+    }
+    withExtendedLifetime(ticker) { precondition(ticks == retiredCount) }
+    print("PASS live ticker delivery and cancellation without late callbacks")
     var status = LiveStatusGate()
     for i in 0..<100 {
         _ = status.take(now: Double(i) / 50, armed: true, problem: nil)
@@ -118,4 +135,27 @@ func liveControlSelfTest() {
     gate.complete()
     precondition(gate.start(now: 11))
     print("PASS live preview input: two independent ports, opposite direction, neutral/rearm, single request and no catch-up")
+}
+
+// Main-queue only. Coalesce missed wakeups and leave guest pacing to
+// LivePreviewGate. Cancelling also clears the closure of a queued callback.
+final class LivePreviewTicker {
+    private let source: DispatchSourceTimer
+    private var callback: (() -> Void)?
+
+    init(_ tick: @escaping () -> Void) {
+        callback = tick
+        source = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+        source.schedule(deadline: .now() + .milliseconds(5), repeating: .milliseconds(5),
+                        leeway: .microseconds(100))
+        source.setEventHandler { [weak self] in self?.callback?() }
+        source.activate()
+    }
+
+    func invalidate() {
+        callback = nil
+        source.cancel()
+    }
+
+    deinit { source.cancel() }
 }

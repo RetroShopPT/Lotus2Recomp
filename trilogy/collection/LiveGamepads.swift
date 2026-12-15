@@ -1,7 +1,7 @@
 import Foundation
 import GameController
 
-// The live host samples directly before one STEP. The IE15 sheet router is
+// The live host samples directly before one STEP. The IE16 sheet router is
 // independent and cannot make a play assignment or trigger a worker request.
 struct LiveGamepads {
     enum Mode: Int, CaseIterable {
@@ -63,6 +63,33 @@ struct LiveGamepads {
         }
     }
 
+    // A held control must not cross a pause, sheet, focus or connection boundary.
+    // Only the two endpoints assigned at the last live poll can own the panel.
+    enum PanelCommand { case menu, studio }
+    private var participants = Set<String>()
+    private var ready = Set<String>()
+    var hasPanelController: Bool { mode != .keyboard && !participants.isEmpty }
+    mutating func resetPanelInput() { ready.removeAll(keepingCapacity: true) }
+
+    mutating func panelCommand(paused: Bool) -> PanelCommand? {
+        guard mode != .keyboard else { return nil }
+        var pending: PanelCommand?
+        for binding in bindings.values where participants.contains(binding.token) {
+            guard let pad = binding.device.extendedGamepad else { continue }
+            let menu = pad.buttonMenu.isPressed
+            let studio = paused && pad.buttonX.isPressed
+            if !menu && !studio {
+                ready.insert(binding.token)
+            } else if ready.remove(binding.token) != nil {
+                if menu { pending = .menu }
+                else if pending == nil { pending = .studio }
+            }
+        }
+        // Coalesce simultaneous presses into one transition.
+        if pending != nil { resetPanelInput() }
+        return pending
+    }
+
     private var routing = AmigaPlayerRouting()
     private var bindings = [ObjectIdentifier: Binding]()
     private var ports = [Port(), Port()]
@@ -80,6 +107,7 @@ struct LiveGamepads {
     }
 
     mutating func suspend() {
+        resetPanelInput()
         ports = [Port(), Port()]
         last = (0, 0)
     }
@@ -88,6 +116,8 @@ struct LiveGamepads {
     // replacement, even if the system reconnects the very same object.
     mutating func disconnect(_ device: GCController) {
         guard let old = bindings.removeValue(forKey: ObjectIdentifier(device)) else { return }
+        participants.remove(old.token)
+        ready.remove(old.token)
         for i in ports.indices where ports[i].connection == old.token {
             ports[i] = Port()
             if i == 0 { last.0 = 0 } else { last.1 = 0 }
@@ -118,6 +148,7 @@ struct LiveGamepads {
         }
         bindings = active
         let assigned = routing.resolve(endpoints)
+        participants.removeAll(keepingCapacity: true)
         var result = [keys.0, keys.1]
         for i in ports.indices {
             let slot = mode == .swapped ? 1 - i : i
@@ -125,8 +156,10 @@ struct LiveGamepads {
                 ports[i] = Port()
                 continue
             }
+            participants.insert(source.connection)
             result[i] |= ports[i].read(source.connection, pad: pad, name: source.name)
         }
+        ready.formIntersection(participants)
         last = (Self.resolve(result[0]), Self.resolve(result[1]))
         return last
     }

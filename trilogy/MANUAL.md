@@ -1,7 +1,7 @@
-<!-- manual-version: 0.1.7 -->
+<!-- manual-version: 0.1.8 -->
 <!-- locale: en -->
 # Ultimate Lotus Trilogy
-User and developer manual · Edition 0.1.7 · MG-03D / D12 / IE16 · 15 December 2026
+User and developer manual · Edition 0.1.8 · MG-03D / D12 / IE16 · 15 December 2026
 
 ## 1. About this edition
 Ultimate Lotus Trilogy is an independent research project for running the three classic Amiga Lotus games in one Apple Silicon macOS application, using AmigaRecompKit. It is not an official release of the original games.
@@ -13,7 +13,7 @@ Ultimate Lotus Trilogy is an independent research project for running the three 
 The current development app provides a three-title collection, embedded manual and experimental continuous Lotus II reference preview. Lotus I and III remain unavailable; the separate Ultimate Lotus II application is unchanged. Native ARM64 host execution does not imply a complete native translation of the original 68000 game.
 
 ## 2. Requirements and first test
-To run the packaged app, use an Apple Silicon Mac and your own supported Lotus II reference ADF. The worker checks its size and SHA-256. No game, ADF, ROM, artwork or music is bundled. Building the worker requires Xcode Command Line Tools, Python 3 and Musashi at 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. Building the app also requires AmigaRecompKit at 114ca5b42d7f786a7df0377936c57d7fa2617c16 and the six private translations.
+To run the packaged app, use an Apple Silicon Mac and your own supported Lotus II reference ADF. The worker checks its size and SHA-256. No game, ADF, ROM, artwork or music is bundled. Building the worker requires Xcode Command Line Tools, Python 3 and Musashi at 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd. Building the app also requires AmigaRecompKit at b0c907534e54d579d559f05115b99623b34ede59 and the six private translations.
 
 From the repository root, with Musashi already built:
 ```sh
@@ -38,17 +38,19 @@ Run Live Preview requests one PAL field at a time, nominally 50 per second. Use 
 
 Each session starts in Keyboard only. In an active Lotus II session, pause or wait before starting the preview. Choose Gamepads + Keys to use up to two extended gamepads recognized by macOS. Leave the D-pad, left stick and A button at rest until the port labels appear. Move with the D-pad or left stick. A is fire. The keyboard still works. Opposing directions cancel. Gamepads swapped exchanges the two pad assignments while keeping the keyboard on its usual ports. A single pad then controls port 2. Open Help > Gamepads or the question mark next to the selector to return here.
 
-Press Escape to show the Copper pause panel. Wait for the on-screen ESC key before pressing Escape again. The last pending field can finish while the panel opens. Release the controls after resuming. Closing Help does not restart the session.
+In the Copper pause panel, press ESC or click Resume to continue. With Metal, press V or click Visual Studio to change the picture. Closing the studio leaves the session paused. Narrow panels show only Resume. V still works when the editor is available.
+
+On either assigned gamepad, press Menu to pause. Release it and press Menu again to resume. While paused, X opens Visual Studio when Metal is available. Release the buttons after changing screens. The four new mask choices are RGB Slots, BGR Slots, Round Dots and Horizontal Lines.
 
 ## 4. Game settings and personal data
 
-The D12 Metal presenter now supports the real Visual Studio in a paused Lotus II reference session. Wait until the outstanding field request finishes, then open Visual Studio. The host drains the GPU before editing. Browse 14 shadow masks, four picture presets and six scaling filters; search, favorites and static mask A/B previews use the shared IE14 Visual Remote. Apply changes the actual presenter settings at the drained boundary and reads them back. Cancel or Back discards unapplied drafts. The Profiles page captures, renames, deletes and explicitly recalls named combinations of the three selections. Closing the studio reopens the display with its last raster; gameplay stays paused. A fresh worker starts with pixel-perfect, mask off and nearest sampling; explicitly recall a profile to reapply it. The fallback without Metal cannot edit these settings.
+The D12 Metal presenter now supports the real Visual Studio in a paused Lotus II reference session. Wait until the outstanding field request finishes, then open Visual Studio. The host drains the GPU before editing. Browse 18 shadow masks, four picture presets and six scaling filters; search, favorites and static mask A/B previews use the shared IE14 Visual Remote. Apply changes the actual presenter settings at the drained boundary and reads them back. Cancel or Back discards unapplied drafts. The Profiles page captures, renames, deletes and explicitly recalls named combinations of the three selections. Closing the studio reopens the display with its last raster; gameplay stays paused. A fresh worker starts with pixel-perfect, mask off and nearest sampling; explicitly recall a profile to reapply it. The fallback without Metal cannot edit these settings.
 
 In IE16, select Search in Visual Studio to open the on-screen keyboard. Move with the arrows and select keys with Return. The macOS keyboard button also accepts direct typing and input methods. Done submits the text. Back or Escape cancels the edit and preserves the previous search.
 
 In Visual profiles, choose Save current to store the three active display settings. Each tile shows a mask preview when available. Choose an existing tile to rename that profile. Done saves a unique name. If the name is already in use, correct it in place and try again. Cancel leaves the library unchanged. Use Apply to recall a profile, or Delete to remove one after confirmation. If the library changes elsewhere, close and reopen Visual Studio.
 
-The catalog, visual grid, profile tiles and keyboard support experimental navigation with the first extended gamepad recognized by macOS. Move with the D-pad or left stick. A confirms and B goes back. Release the controls after changing screens, reconnecting or returning to the app. Use the mouse for tabs and the Apply and Delete menus. The gamepad operates these menus only. Physical controller testing is pending.
+The catalog, visual grid, profile tiles and keyboard support experimental navigation with the first extended gamepad recognized by macOS. Move with the D-pad or left stick. A confirms and B goes back. Release the controls after changing screens, reconnecting or returning to the app. Use the mouse for tabs and the Apply and Delete menus. Physical controller testing is pending.
 
 Visual libraries remain isolated for Lotus I, II and III. Stop the session before using Visual profiles to import or export a new .arkvisual archive; import requires confirmation and only replaces the selected title’s stored library. Lotus II accepts the validated visual field of an IE12 schema-2 .lotusbackup, not other settings. Imported profiles do not auto-apply. Invalid, stale or wrong-title data are rejected; archives contain neither race state nor game media and are not encrypted or authenticated.
 
@@ -102,6 +104,6 @@ ARK Session Engine tracks transitions and rejects stale generations. The host al
 • If you see Release controls, let go of A and center the left stick and D-pad. A disconnected port falls back to Keys. Reconnect the controller, pause and check the mode. Try Gamepads swapped if the wrong port responds. The other connected pad keeps its assignment.
 • Gaps counts stereo frames that the output filled with silence in this run. Pause, let heavy tasks finish and resume. If the count keeps growing, switch off Live Stereo. This counter measures an empty software queue. Device latency and audible continuity need separate tests.
 
-MG-03D combines the IE15 menus, Copper pause and live input. The tests use macOS controller snapshots and compare both PCM channels offline. The separate device check sends silence. Physical play, listening, sustained timing, complete races, saves and update recovery still need verification. Lotus I and III require their own adapters. See VALIDATION.md and collection/REFERENCE-RESEARCH.md.
+MG-03D combines the IE16 menus, Copper pause and live input. The tests use macOS controller snapshots and compare both PCM channels offline. The separate device check sends silence. Physical play, listening, sustained timing, complete races, saves and update recovery still need verification. Lotus I and III require their own adapters. See VALIDATION.md and collection/REFERENCE-RESEARCH.md.
 
 Original games: Magnetic Fields / Gremlin. Trademarks and original game content belong to their respective owners. The project is independent; keep applicable source and third-party licenses, including Musashi. Do not distribute original game data or derived binaries without sufficient rights.

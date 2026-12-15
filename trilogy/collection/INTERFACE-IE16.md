@@ -1,5 +1,7 @@
 # Visual profiles, Copper pause and Live Stereo
 
+> Historical build instructions. For 0.1.8 use the [integrated build guide](../manual-reader/README.md) and its single kit revision.
+
 Ultimate Lotus Trilogy 0.1.7 (7) for Apple Silicon • 15 December 2026
 
 [User manual](../MANUAL.md) · [Build the app](../manual-reader/README.md) · [Results and limits](../VALIDATION.md)

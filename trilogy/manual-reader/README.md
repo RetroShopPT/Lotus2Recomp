@@ -1,6 +1,6 @@
 # Collection host and embedded user manual
 
-Edition 0.1.7 — IE16, Copper pause and MG-03C Live Stereo.
+Edition 0.1.8 — IE16, Copper pause and MG-03D Live Stereo.
 
 ## Documentation policy
 
@@ -21,17 +21,15 @@ gate checks structure and version, not independent linguistic quality.
 
 On an Apple Silicon Mac with Xcode Command Line Tools, Python 3 and
 prebuilt Musashi at revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd,
-use AmigaRecompKit revision 114ca5b42d7f786a7df0377936c57d7fa2617c16.
-Use a separate AmigaRecompKit worktree at revision be90e01c1a950780127900b6df06620b5024fd06 for IE16.
-The following command creates a new local app.
+use AmigaRecompKit revision b0c907534e54d579d559f05115b99623b34ede59.
+The package, reference checks and silent probe use the same [pin](../collection/ARK_REVISION). The checker rejects a mismatched HEAD or changes to the shared inputs. The app records the commit as AmigaRecompKitRevision in Info.plist. The following command creates a new local app.
 
 ```sh
 python3 trilogy/manual-reader/package.py \
-  --localizations /path/to/private/manuals/0.1.7-IE16 \
+  --localizations /path/to/private/manuals/0.1.8-Integrated \
   --ark-source /path/to/AmigaRecompKit \
-  --interface-source /path/to/AmigaRecompKit-IE16 \
   --musashi /path/to/musashi \
-  --output 'build/Ultimate Lotus Trilogy - 0.1.7 IE16.app'
+  --output 'build/Ultimate Lotus Trilogy - 0.1.8 Integrated.app'
 ```
 
 The private directory supplies pt-PT.md, es.md, fr.md, de.md, it.md and ja.md.
@@ -122,7 +120,7 @@ languages was performed. See [validation](../VALIDATION.md) and
 
 The collection package now links the qualified Session Engine source. Supply `--ark-source /path/to/AmigaRecompKit` to `package.py`; see [shared native collection qualification](../collection/ARK-INT07.md). The original INT-07 record describes edition 0.1.2.
 
-Use both current kit pins above and the 0.1.7 private manual directory for
+Use the current kit pin above and the 0.1.8 private manual directory for
 the native test. The complete command is in [LIVE-STEREO.md](../collection/LIVE-STEREO.md).
 
 ### IE13 collection tools
@@ -137,6 +135,13 @@ The 0.1.4 qualification package reconciles the D12 collection and IE13 recovery 
 
 The collection links the shared Copper overlay. Press Escape to pause. Wait for the on-screen ESC key before pressing Escape again. The collection test supports TRILOGY_BIG_PICTURE=1. See [pause overlay qualification](../collection/PAUSE-OVERLAY.md).
 
-## IE16 and MG-03C
+## IE16 and MG-03D
 
-The visual studio uses the shared profile editor and keyboard, checked against the current paused display and saved library. The new development identifier keeps preferences isolated. Use visual export and import to transfer profiles. Edition 0.1.7 covers the profile controls and pause panel in all seven manuals. See [integration and test coverage](../collection/INTERFACE-IE16.md) and [IE15 background](../collection/IE15-STEREO.md).
+The visual studio uses the shared profile editor and keyboard, checked against the current paused display and saved library. The new development identifier keeps preferences isolated. Use visual export and import to transfer profiles. Edition 0.1.8 covers the profile controls and pause panel in all seven manuals. See [integration and test coverage](../collection/INTERFACE-IE16.md) and [IE15 background](../collection/IE15-STEREO.md).
+
+
+## Integrated host 0.1.8
+
+The app links the shared session, stereo transport, controller routing, Copper overlay, visual editor components and 18-choice mask library directly from INT-10. The D12 Metal presenter uses the extra D14 masks. The standalone D14 calibration window, Dev 12 monitor, IE17 setup wizard, RC7 spatial studio, NC-03 and T3 research targets remain kit components. The reference worker continues to use Musashi. The independent bundle identifier keeps development preferences separate. Transfer visual profiles with the existing export and import commands.
+
+Use the [gamepad and native test instructions](../collection/LIVE-GAMEPADS.md) for both presentations. Retain the private originals, editions and compiled app outside Git.

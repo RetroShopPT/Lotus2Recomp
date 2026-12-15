@@ -35,7 +35,7 @@ import Foundation
             }
             let m = Meter()
             m.gate = gate
-            let timer = Timer(timeInterval: 0.005, repeats: true) { _ in
+            let timer = LivePreviewTicker {
                 guard m.count < fields, audio.ticket == token else { return }
                 let now = ProcessInfo.processInfo.systemUptime
                 audio.checkRoute(now: now)
@@ -56,7 +56,6 @@ import Foundation
                 m.gate.complete()
                 m.gate.adjustNext(by: trim)
             }
-            RunLoop.main.add(timer, forMode: .common)
             defer { timer.invalidate() }
             while m.count < fields {
                 guard ProcessInfo.processInfo.systemUptime - start < 3 + Double(fields) * 0.04 else {

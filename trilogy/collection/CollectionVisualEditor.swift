@@ -353,7 +353,7 @@ struct CollectionVisualSelection:Equatable {
             else if result == .none{throw CollectionError.protocolError("Visual action unavailable")}
         }
         guard let baseline=read() else{throw CollectionError.protocolError("Missing renderer readback")}
-        try require(catalogs.map{$0.options.count} == [14,4,6],"Visual catalogs")
+        try require(catalogs.map{$0.options.count} == [18,4,6],"Visual catalogs")
         try activate(.search)
         typeNatively { _ in "rgb" }
         guard var editor = keyboard, case .completed(let text) = editor.activate(.done, editorID: editor.id)
@@ -370,10 +370,15 @@ struct CollectionVisualSelection:Equatable {
         try require(navigator?.snapshot.comparison != nil && read()==baseline,"A/B changed renderer")
         try activate(.apply)
         try require(read()?.mask == .rgb && banner?.event.severity == .success,"Mask readback and notification")
+        for mask in [CRTMask.rgbSlot, .bgrSlot, .horizontal, .roundDot] {
+            try activate(.option(mask.key))
+            try activate(.apply)
+            try require(read()?.mask == mask, "D14 mask readback")
+        }
         changeMode(1);try activate(.option("monitor"));try activate(.apply)
         changeMode(2);try activate(.option("bilinear"));try activate(.apply)
         guard let selected=read() else{throw CollectionError.protocolError("Missing applied selection")}
-        try require(selected.mask == .rgb && selected.picture == .monitor && selected.filter == .bilinear,"Three selections")
+        try require(selected.mask == .roundDot && selected.picture == .monitor && selected.filter == .bilinear,"Three selections")
         changeMode(3)
         guard let request = profileEditor?.navigator.request(for: "capture") else {
             throw CollectionError.protocolError("Missing IE16 save action")
@@ -401,7 +406,7 @@ struct CollectionVisualSelection:Equatable {
         try require(read()==selected,"Profile recall readback")
         changeMode(0);try activate(.option("bgr"))
         try activate(.cancel);try require(read()==selected,"Cancel changed renderer")
-        print("PASS IE16 search, draft, static A/B, favorites, three Metal settings, OSD, keyboard profile capture/recall and cancel")
+        print("PASS IE16/D14 four new mask readbacks, search, draft, static A/B, favorites, three Metal settings, OSD, keyboard profile capture/recall and cancel")
     }
     func invalidate(){
         discardText()

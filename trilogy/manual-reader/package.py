@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.7"
+VERSION = "0.1.8"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
@@ -18,8 +18,7 @@ SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
 INTERFACE = ROOT / "trilogy" / "interface"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
-ARK_SESSION_PIN = "114ca5b42d7f786a7df0377936c57d7fa2617c16"
-INTERFACE_PIN = "be90e01c1a950780127900b6df06620b5024fd06"
+ARK_PIN = (COLLECTION / "ARK_REVISION").read_text(encoding="ascii").strip()
 
 
 def check_document(path, locale):
@@ -41,9 +40,11 @@ def check_document(path, locale):
         raise ValueError(f"{locale}: empty or incomplete chapter")
     if any("Live Stereo" not in chapters[i] for i in (2, 7)):
         raise ValueError(f"{locale}: missing playback or recovery instructions")
+    if ARK_PIN not in chapters[1] or "18" not in chapters[3]:
+        raise ValueError(f"{locale}: incorrect kit pin or display catalog")
     if "IE16" not in chapters[3] or "macOS" not in chapters[3] or "ESC" not in chapters[2]:
         raise ValueError(f"{locale}: missing keyboard and controller instructions")
-    if any(field not in chapters[2] for field in ("Gamepads + Keys", "Gamepads swapped", "Copper")):
+    if any(field not in chapters[2] for field in ("Gamepads + Keys", "Gamepads swapped", "Copper", "Menu", "X", "V")):
         raise ValueError(f"{locale}: missing gameplay or pause instructions")
     if any(field not in chapters[7] for field in ("Release controls", "Gaps")):
         raise ValueError(f"{locale}: missing input or output recovery instructions")
@@ -60,7 +61,6 @@ def main():
                         help="Private directory containing pt-PT.md, es.md, fr.md, de.md, it.md and ja.md")
     parser.add_argument("--musashi", required=True, type=Path, help="Prebuilt pinned Musashi checkout")
     parser.add_argument("--ark-source", required=True, type=Path, help="Pinned shared AmigaRecompKit session source")
-    parser.add_argument("--interface-source", required=True, type=Path, help="Pinned IE16 checkout")
     parser.add_argument("--output", required=True, type=Path, help="New .app path; existing apps are preserved")
     args = parser.parse_args()
     output = args.output.resolve()
@@ -68,21 +68,10 @@ def main():
         parser.error("output must be a new .app path")
     musashi = args.musashi.resolve()
     ark = args.ark_source.resolve()
-    ie = args.interface_source.resolve()
-    if subprocess.run(["git", "-C", str(ie), "diff", "--quiet", INTERFACE_PIN, "--",
-                       "interface-engine"]).returncode != 0:
-        parser.error("Shared interface sources differ from the qualified IE16 pin")
-    shared = [ie / "interface-engine" / f.name for f in sorted(INTERFACE.glob("Interface*.swift"))]
-    shared += [ie / "interface-engine" / f for f in
+    run("sh", COLLECTION / "check-kit.sh", ark)
+    shared = [ark / "interface-engine" / f.name for f in sorted(INTERFACE.glob("Interface*.swift"))]
+    shared += [ark / "interface-engine" / f for f in
                ("InterfaceVisualProfileEditor.swift", "InterfaceVisualProfileEditorPanel.swift")]
-    if subprocess.run(["git", "-C", str(ark), "diff", "--quiet", ARK_SESSION_PIN, "--",
-                       "macos/ControllerMapping.swift", "macos/ControllerEngine/ControllerEngineRouting.swift",
-                       "runtime/ark_session.c", "runtime/ark_session.h", "interface-engine/InterfacePauseOverlay.swift",
-                       "runtime/ark_stereo_queue.c", "runtime/ark_stereo_queue.h", "runtime/apple/ARKNative.h",
-                       "runtime/apple/ARKRealtimeStereo.swift",
-                       "audio/paula_hd/apple/PaulaAdaptiveBuffer.swift",
-                       "audio/paula_hd/apple/PaulaAudioRoutes.swift"]).returncode != 0:
-        parser.error("ARK session, controller, interface or audio sources differ from the qualified pin")
 
     if subprocess.check_output(["git", "-C", str(musashi), "rev-parse", "HEAD"], text=True).strip() != MUSASHI_PIN:
         parser.error("Musashi checkout does not match the pinned commit")
@@ -127,12 +116,13 @@ def main():
         (resources / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         metadata = {
             "CFBundleName": "Ultimate Lotus Trilogy",
-            "CFBundleDisplayName": "Ultimate Lotus Trilogy - Development",
-            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ie16.qualification",
+            "CFBundleDisplayName": "Ultimate Lotus Trilogy - Integrated",
+            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.integrated018.qualification",
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "7",
+            "AmigaRecompKitRevision": ARK_PIN,
+            "CFBundleVersion": "8",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
@@ -156,7 +146,8 @@ def main():
             COLLECTION / "LiveStereo.swift", COLLECTION / "LiveStereoTests.swift", stereo,
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionDisplayView.swift",
-            *(ROOT / "preview" / source for source in ("DisplayEngine.swift", "GameConfiguration.swift", "PresentationTimeline.swift", "CRTMaskLibrary.swift", "DisplayD7.swift", "CRTDisplay.swift")),
+            *(ark / "display-engine" / source for source in ("DisplayEngine.swift", "CRTMaskLibrary.swift", "DisplayD7.swift")),
+            *(ROOT / "preview" / source for source in ("GameConfiguration.swift", "PresentationTimeline.swift", "CRTDisplay.swift")),
             COLLECTION / "LivePreview.swift", COLLECTION / "CollectionTests.swift",
             COLLECTION / "CollectionController.swift", COLLECTION / "CollectionIE16Tests.swift",
             COLLECTION / "CollectionVisualTools.swift", COLLECTION / "CollectionVisualEditor.swift", INTERFACE / "BackupEngine.swift", *shared, ark / "interface-engine/InterfacePauseOverlay.swift",

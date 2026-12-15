@@ -1,8 +1,8 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
-**Ultimate Lotus Trilogy 0.1.7 • [IE16](trilogy/collection/INTERFACE-IE16.md), Copper pause and Live Stereo** is under development on this branch. Start with the [English user manual](trilogy/MANUAL.md), [build instructions](trilogy/manual-reader/README.md) and [validation record](trilogy/VALIDATION.md). The collection has its own build and leaves the single-title preview below unchanged.
+**Ultimate Lotus Trilogy 0.1.8 Integrated** combines the [interactive Copper pause](trilogy/collection/PAUSE-OVERLAY.md), [two-port controls](trilogy/collection/LIVE-GAMEPADS.md), IE16 visual profiles, D14 mask library and [Live Stereo](trilogy/collection/LIVE-STEREO.md). In Live Preview use Escape or an assigned pad’s Menu button to pause and resume. While paused, use V or X on a pad to edit Metal settings. The editor returns to the paused image.
 
-[Copper pause panel](trilogy/collection/PAUSE-OVERLAY.md) — In Live Preview, press Escape once to pause. When the on-screen ESC key appears, press Escape again to continue. Big Picture enlarges the panel where space allows.
+This development branch uses a single [AmigaRecompKit INT-10 revision](https://github.com/RetroShopPT/AmigaRecompKit/commit/b0c907534e54d579d559f05115b99623b34ede59). Only the Lotus II reference adapter is available. The separate single-title app remains unchanged. See the [English user manual](trilogy/MANUAL.md), [build instructions](trilogy/manual-reader/README.md) and [validation record](trilogy/VALIDATION.md).
 
 An independent Apple Silicon/macOS project exploring a game-specific native port of **Lotus Turbo Challenge II** (1991, Magnetic Fields / Gremlin). The Amiga version comes first.
 
