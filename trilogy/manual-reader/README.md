@@ -1,6 +1,6 @@
 # Collection host and embedded user manual
 
-Edition 0.1.4 — MG-03B development application.
+Edition 0.1.5 — MG-03B, D12 and IE15 development application.
 
 ## Documentation policy
 
@@ -24,10 +24,10 @@ prebuilt Musashi at revision 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd:
 
 ```sh
 python3 trilogy/manual-reader/package.py \
-  --localizations /path/to/private/manuals/0.1.4 \
+  --localizations /path/to/private/manuals/0.1.5-IE15 \
   --ark-source /path/to/AmigaRecompKit \
   --musashi /path/to/musashi \
-  --output 'build/Ultimate Lotus Trilogy - Development 0.1.4.app'
+  --output 'build/Ultimate Lotus Trilogy - 0.1.5 IE15 Qualification.app'
 ```
 
 The private directory supplies pt-PT.md, es.md, fr.md, de.md, it.md and ja.md.
@@ -74,7 +74,7 @@ automatic resource acquisition or arbitrary adapter loading.
 
 This is a local ad-hoc-signed development app, not a playable or
 notarized Trilogy release. Lotus I and III remain unavailable.
-Real-time Metal, audio playback, physical controllers, actual inter-title switching,
+Physical display pacing, audio playback, physical controllers, actual inter-title switching,
 save states and Sparkle remain separate integration milestones. The
 existing Lotus II application and update feed stay untouched.
 
@@ -102,7 +102,7 @@ The collection package now links the qualified Session Engine source. Supply `--
 
 The shared Session Engine pin and headless reproduction command are in
 [ARK-INT07.md](../collection/ARK-INT07.md). MG-03B extends that gate; use
-the 0.1.4 private manual directory.
+the 0.1.5 private manual directory.
 
 ### IE13 collection tools
 
@@ -114,4 +114,8 @@ The 0.1.4 qualification package reconciles the D12 collection and IE13 recovery 
 
 ## Pause overlay build supplement
 
-The collection links the shared pinned `InterfacePauseOverlay.swift` source. Escape pauses and, after the outstanding request is complete, Escape resumes. See [pause overlay qualification](../collection/PAUSE-OVERLAY.md). Existing private manual editions remain unchanged.
+The collection links the shared pinned `InterfacePauseOverlay.swift` source. Escape pauses and, after the outstanding request is complete, Escape resumes. See [pause overlay qualification](../collection/PAUSE-OVERLAY.md). The original supplement used manual edition 0.1.4.
+
+## IE15 development package
+
+The collection adds scoped on-screen search, profile naming, transient result messages and experimental extended-gamepad navigation inside the catalog, visual grid and keyboard. The new development identifier keeps preferences isolated. Use the existing visual export and import controls to transfer profiles. Edition 0.1.5 covers the Escape pause overlay and IE15 controls in all seven manuals. See [integration, exact dependencies and test commands](../collection/INTERFACE-IE15.md).

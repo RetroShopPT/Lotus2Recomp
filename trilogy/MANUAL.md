@@ -1,7 +1,7 @@
-<!-- manual-version: 0.1.4 -->
+<!-- manual-version: 0.1.5 -->
 <!-- locale: en -->
 # Ultimate Lotus Trilogy
-User and developer manual · Edition 0.1.4 · MG-03B / D12 / IE14 · 14 December 2026
+User and developer manual · Edition 0.1.5 · MG-03B / D12 / IE15 · 15 December 2026
 
 ## 1. About this edition
 Ultimate Lotus Trilogy is an independent research project for running the three classic Amiga Lotus games in one Apple Silicon macOS application, using AmigaRecompKit. It is not an official release of the original games.
@@ -32,9 +32,15 @@ Open Help > User Manual in the development app. Use the language selector to rea
 
 Choose a title in the collection. For Lotus II, select your lawful reference ADF, then Start Reference Session. The app verifies the exact size and SHA-256 before stopping any active guest, and uses a private read-only temporary copy. Advance 8 Fields runs one bounded request; Run Boot Probe runs up to 160 scripted batches from a fresh session. Run Live Preview requests one PAL field at a time at a nominal 50 fields/s, shows the latest valid image, and drains PCM without playing it. Player 1 uses arrows and Space; player 2 uses WASD and F (physical key positions). Opposite directions cancel. Escape, Pause Live Preview, opening Help or losing focus pauses and neutralizes the keys. Resume only after the outstanding request finishes; press keys again after resuming. Slow frames are not accumulated or fast-forwarded. Stop Session terminates the worker. Unsupported titles remain disabled. Fullscreen play, physical gamepads, audible sound and completed races are not yet qualified.
 
+During live preview, press Escape once to pause. Wait for the pause screen to settle, then press Escape again to resume. Closing the studio leaves the preview paused.
+
 ## 4. Game settings and personal data
 
-The D12 Metal presenter now supports the real Visual Studio in a paused Lotus II reference session. Wait until the outstanding field request finishes, then open Visual Studio. The host drains the GPU before editing. Browse 14 shadow masks, four picture presets and six scaling filters; search, favorites and static mask A/B previews use the shared IE14 Visual Remote. Apply changes the actual presenter settings at the drained boundary and reads them back. Cancel or Back discards unapplied drafts. The Profiles page captures, renames, deletes and explicitly recalls named combinations of the three selections. Closing the studio reopens the display with its last raster; gameplay stays paused. A fresh worker starts with pixel-perfect, mask off and nearest sampling; explicitly recall a profile to reapply it. The fallback without Metal cannot edit these settings. Keyboard and mouse are supported by the catalog grid; physical controller navigation and an on-screen keyboard remain pending.
+The D12 Metal presenter now supports the real Visual Studio in a paused Lotus II reference session. Wait until the outstanding field request finishes, then open Visual Studio. The host drains the GPU before editing. Browse 14 shadow masks, four picture presets and six scaling filters; search, favorites and static mask A/B previews use the shared IE14 Visual Remote. Apply changes the actual presenter settings at the drained boundary and reads them back. Cancel or Back discards unapplied drafts. The Profiles page captures, renames, deletes and explicitly recalls named combinations of the three selections. Closing the studio reopens the display with its last raster; gameplay stays paused. A fresh worker starts with pixel-perfect, mask off and nearest sampling; explicitly recall a profile to reapply it. The fallback without Metal cannot edit these settings.
+
+IE15 opens an on-screen keyboard when you choose Search in Visual Studio. Use the arrow keys to move and Return to select a key. The macOS keyboard button also accepts typing or an input method. Done submits the text. Back or Escape keeps the previous search. In Profiles, use the keyboard row to save the current settings or rename a profile. Done saves the name immediately. A brief notice reports the result. If the library changed elsewhere, reopen the studio before editing it again.
+
+The catalog, visual grid and on-screen keyboard accept experimental navigation from the first extended gamepad recognized by macOS. Use the D-pad or left stick to move, A to confirm and B to go back. Release the controls after changing pages, reconnecting or returning to the app. Use the mouse for tabs and native profile controls. Gamepad input stays in these menus. Physical hardware tests are pending.
 
 Visual libraries remain isolated for Lotus I, II and III. Stop the session before using Visual profiles to import or export a new .arkvisual archive; import requires confirmation and only replaces the selected title’s stored library. Lotus II accepts the validated visual field of an IE12 schema-2 .lotusbackup, not other settings. Imported profiles do not auto-apply. Invalid, stale or wrong-title data are rejected; archives contain neither race state nor game media and are not encrypted or authenticated.
 

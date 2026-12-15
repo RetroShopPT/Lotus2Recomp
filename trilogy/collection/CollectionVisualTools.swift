@@ -103,7 +103,16 @@ enum CollectionVisualTools {
 }
 @available(macOS 12.0,*)
 @MainActor final class CollectionMenuWindow:NSWindow {
+    let controller = CollectionControllerSampler()
+    var navigationPage: () -> UUID? = { nil }
     var route:((InterfaceMenuCommand)->Void)?
+
+    func endNavigation() {
+        controller.stop()
+        route = nil
+        navigationPage = { nil }
+        customNavigationAllowed = { false }
+    }
     var customNavigationAllowed:()->Bool = {true}
     override func sendEvent(_ event:NSEvent) {
         guard customNavigationAllowed() else{super.sendEvent(event);return}

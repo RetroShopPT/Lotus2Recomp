@@ -101,6 +101,22 @@ public enum InterfaceText: CaseIterable {
     case clearSearch
     case bigPicture
     case navigation
+    case keyboard
+    case letters
+    case accents
+    case symbols
+    case kana
+    case shift
+    case space
+    case cursorLeft
+    case cursorRight
+    case backspace
+    case clear
+    case done
+    case noticeInfo
+    case noticeSuccess
+    case noticeWarning
+    case noticeError
     public func text(_ language: InterfaceLanguage) -> String {
         let translations: [String]
         switch self {
@@ -152,6 +168,22 @@ public enum InterfaceText: CaseIterable {
         case .clearSearch: translations=["Clear search","Limpar pesquisa","Borrar búsqueda","Effacer la recherche","Cancella ricerca","Suche löschen","検索をクリア"]
         case .bigPicture: translations=["Big Picture","Modo TV","Modo TV","Mode TV","Modalità TV","TV-Modus","テレビモード"]
         case .navigation: translations=["Navigate","Navegar","Navegar","Naviguer","Naviga","Navigieren","移動"]
+        case .keyboard: translations=["Keyboard","Teclado","Teclado","Clavier","Tastiera","Tastatur","キーボード"]
+        case .letters: translations=["Letters","Letras","Letras","Lettres","Lettere","Buchstaben","文字"]
+        case .accents: translations=["Accents","Acentos","Acentos","Accents","Accenti","Akzente","アクセント"]
+        case .symbols: translations=["Symbols","Símbolos","Símbolos","Symboles","Simboli","Symbole","記号"]
+        case .kana: translations=["Hiragana","Hiragana","Hiragana","Hiragana","Hiragana","Hiragana","ひらがな"]
+        case .shift: translations=["Shift","Maiúsculas","Mayúsculas","Majuscules","Maiuscole","Großschreibung","大文字"]
+        case .space: translations=["Space","Espaço","Espacio","Espace","Spazio","Leerzeichen","スペース"]
+        case .cursorLeft: translations=["Cursor left","Cursor à esquerda","Cursor a la izquierda","Curseur à gauche","Cursore a sinistra","Cursor nach links","カーソルを左へ"]
+        case .cursorRight: translations=["Cursor right","Cursor à direita","Cursor a la derecha","Curseur à droite","Cursore a destra","Cursor nach rechts","カーソルを右へ"]
+        case .backspace: translations=["Backspace","Apagar carácter","Borrar carácter","Effacer le caractère","Cancella carattere","Zeichen löschen","一文字削除"]
+        case .clear: translations=["Clear","Limpar","Borrar","Effacer","Cancella","Leeren","クリア"]
+        case .done: translations=["Done","Concluir","Listo","Terminer","Fine","Fertig","完了"]
+        case .noticeInfo: translations=["Information","Informação","Información","Information","Informazioni","Information","情報"]
+        case .noticeSuccess: translations=["Success","Sucesso","Correcto","Succès","Successo","Erfolg","成功"]
+        case .noticeWarning: translations=["Warning","Aviso","Aviso","Avertissement","Avviso","Warnung","警告"]
+        case .noticeError: translations=["Error","Erro","Error","Erreur","Errore","Fehler","エラー"]
         }
         return translations[language.index]
     }

@@ -75,7 +75,7 @@ final class CollectionWindow: NSWindowController {
         let headline = NSTextField(labelWithString: "ULTIMATE LOTUS TRILOGY")
         headline.font = .systemFont(ofSize: 29, weight: .heavy)
         headline.textColor = .systemTeal
-        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   MG-03B   /   D12   /   IE14")
+        let tagline = NSTextField(labelWithString: "AMIGA RECOMP KIT   /   MG-03B   /   D12   /   IE15")
         tagline.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         tagline.textColor = .secondaryLabelColor
         for g in CatalogGame.entries { selection.addItem(withTitle: "\(g.year) — \(g.title)") }
@@ -247,12 +247,14 @@ final class CollectionWindow: NSWindowController {
             guard let parent=parent,let sheet=sheet,parent.attachedSheet===sheet else{return}
             parent.endSheet(sheet,returnCode:.OK)
         }
+        sheet.navigationPage = { model.navigator.snapshot.scope.pageID }
         sheet.route={model.command($0,complete:complete)}
         sheet.contentViewController=NSHostingController(rootView:CollectionMenuSheet(model:model,complete:complete))
         catalogSheet=sheet;refresh()
+        sheet.controller.start(on: sheet)
         parent.beginSheet(sheet){[weak self,weak sheet] _ in
             let id=model.finish()
-            sheet?.route=nil;sheet?.orderOut(nil)
+            sheet?.endNavigation();sheet?.orderOut(nil)
             guard let self=self else{return}
             self.catalogSheet=nil
             if !self.busy,!self.active,!self.blocked,!self.isQuitting(),let id=id,
@@ -303,20 +305,23 @@ final class CollectionWindow: NSWindowController {
                 guard let parent=parent,let sheet=sheet,parent.attachedSheet===sheet else{return}
                 parent.endSheet(sheet,returnCode:.OK)
             }
-            let search:(String)->String?={current in
-                let alert=NSAlert();alert.messageText=InterfaceText.search.text(model.language)
+            let typeText:(String)->String?={current in
+                let alert=NSAlert()
+                let label: InterfaceText = model.keyboard?.purpose == .profileName ? .profileName : .search
+                alert.messageText=label.text(model.language)
                 let input=NSTextField(string:current);input.frame=NSRect(x:0,y:0,width:300,height:24);alert.accessoryView=input
-                alert.addButton(withTitle:InterfaceText.apply.text(model.language));alert.addButton(withTitle:InterfaceText.cancel.text(model.language))
+                alert.window.initialFirstResponder=input
+                alert.addButton(withTitle:InterfaceText.done.text(model.language));alert.addButton(withTitle:InterfaceText.cancel.text(model.language))
                 return alert.runModal() == .alertFirstButtonReturn ? input.stringValue:nil
             }
-            sheet.customNavigationAllowed={model.navigator != nil}
-            sheet.route={command in
-                // Profile name fields use native text editing; only catalog grid owns remote keys.
-                if model.navigator != nil {model.command(command,search:search,close:done)}
-                else if command == .back {done()}
-            }
-            self.visualSheet=sheet;self.invalidateEditor={model.invalidate();sheet.route=nil}
-            sheet.contentViewController=NSHostingController(rootView:CollectionVisualEditorSheet(model:model,search:search,done:done))
+            sheet.customNavigationAllowed = { model.keyboard != nil || model.navigator != nil }
+            sheet.navigationPage = { model.keyboard?.id ?? model.navigator?.snapshot.draft.id }
+            sheet.route = { model.command($0, close: done) }
+            self.visualSheet = sheet
+            self.invalidateEditor = { [weak sheet] in sheet?.endNavigation(); model.invalidate() }
+            sheet.contentViewController = NSHostingController(rootView:
+                CollectionVisualEditorSheet(model: model, typeText: typeText, done: done))
+            sheet.controller.start(on: sheet)
             parent.beginSheet(sheet){[weak self,weak sheet] _ in
                 guard let self=self,self.visualEditScope==scope else{return}
                 self.invalidateEditor?();self.invalidateEditor=nil;self.visualSheet=nil;self.visualEditScope=nil
@@ -699,7 +704,7 @@ final class CollectionWindow: NSWindowController {
         try wait("Metal frame did not complete", seconds:5){self.screen.completed>0}
         guard screen.metalActive,screen.errors==0 else{throw CollectionError.protocolError("Metal renderer unavailable or failed")}
         // Exercise the real drained presenter with the same editor callbacks as the modal.
-        let visualSuite="TrilogyIE14VisualTest."+UUID().uuidString
+        let visualSuite="TrilogyIE15VisualTest."+UUID().uuidString
         let visualDefaults=UserDefaults(suiteName:visualSuite)!
         defer{visualDefaults.removePersistentDomain(forName:visualSuite)}
         let initialGeneration=screen.generation,fieldBeforeVisual=currentField,workerGeneration=activeGeneration
@@ -725,7 +730,7 @@ final class CollectionWindow: NSWindowController {
         displayGeneration=screen.generation
         try wait("Edited raster did not complete",seconds:5){self.screen.completed>0}
         guard screen.errors==0 else{throw CollectionError.protocolError("Edited raster failed")}
-        print("PASS IE14 actual paused Metal visual transaction, restored raster, unchanged worker/field and stale generation rejection")
+        print("PASS IE15 actual paused Metal visual transaction, restored raster, unchanged worker/field and stale generation rejection")
         let previousDisplay=screen.generation
         print("PASS actual AppKit timer preview: boot=\(baseline), pause=\(frozen), resume=\(currentField), drained PCM=\(liveAudioFrames), Metal completions=\(screen.completed)")
         stopSession()

@@ -139,6 +139,7 @@ import CryptoKit
     try require(d.data(forKey:key)==Data([0xff]),"Corrupt bytes preserved")
     print("PASS IE13 visual archive roundtrip, Lotus II schema 2 extraction, no overwrite, title isolation and stale/corrupt guards")
     if #available(macOS 12.0,*) {
+        try collectionIE15Tests()
         var selected="lotus2",routed=0
         for language in InterfaceLanguage.allCases {
             let model=CollectionMenuModel(selected:selected,language:language,read:{selected})!

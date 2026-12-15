@@ -63,3 +63,16 @@ See [IE14 integration and qualification](collection/INTERFACE-IE14.md). The real
 ## Demoscene pause OSD
 
 See [pause overlay qualification](collection/PAUSE-OVERLAY.md) for the shared native overlay, generation-scoped Escape pause/resume and native test results.
+
+## IE15 development build 0.1.5
+
+15 December 2026 on an Apple Silicon Mac. [Setup and source pins](collection/INTERFACE-IE15.md).
+
+- The shared kit regression suite passed, including Unicode limits, seven locales, one-shot search completion, controller rearming, notice priority and expiry. The eight shared render checks measure output dimensions only.
+- The collection exercised two synthetic Apple extended-controller snapshots. Direction repeat, slow stick travel, chords, held confirm, page changes, disconnect, replacement, focus reset, catalog selection and keyboard focus passed. No physical gamepad was attached.
+- The AppKit host rendered the keyboard, failed Apply and saved profile at 640x500 and 1040x720 points. A targeted review of Portuguese samples checked the keys and footer placement. This does not cover every language, font setting or physical display.
+- Cancel preserved the prior query. Stale completions and out-of-date profile writes were rejected. A rejected display change produced an error with a persistent explanation. Real paused Metal readback passed for the mask, picture and filter. Profile capture via the keyboard, recall, favorites, cancel, raster restoration, unchanged worker and generation checks passed.
+- Four independent 1,280-field runs matched within each mode. PAL produced 109 image batches and 1,226,827 drained PCM frames per run. NTSC produced 100 and 1,023,071. AppKit booted to field 1,280, paused at 1,380 and resumed to 1,400. Escape, neutral input, the pause overlay and clean stop passed. No sound was played.
+- The arm64 development package passed strict deep ad-hoc signature verification, invalid-media rejection, seven offline manual tests and fallback checks. The linker warned about reducing common-section alignment from 32 to 16 KiB while linking the reference worker. Both worker checks and reference sessions passed with that warning.
+
+Next, test a physical extended controller across focus changes and reconnects. Keep real gameplay input, audio output, other game adapters and release promotion separate.

@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.4"
+VERSION = "0.1.5"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
@@ -103,11 +103,11 @@ def main():
         metadata = {
             "CFBundleName": "Ultimate Lotus Trilogy",
             "CFBundleDisplayName": "Ultimate Lotus Trilogy - Development",
-            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ie14.qualification",
+            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ie15.qualification",
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "4",
+            "CFBundleVersion": "5",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
@@ -117,12 +117,13 @@ def main():
         session = Path(temp) / "ark_session.o"
         run("clang", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
             "-I", ark / "runtime", "-c", ark / "runtime" / "ark_session.c", "-o", session)
-        run("swiftc", "-swift-version", "5", "-O", "-framework", "AppKit", "-framework", "Metal", "-framework", "MetalKit",
+        run("swiftc", "-swift-version", "5", "-O", "-framework", "AppKit", "-framework", "Metal", "-framework", "MetalKit", "-framework", "GameController",
             "-import-objc-header", ark / "runtime" / "ark_session.h",
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionDisplayView.swift",
             *(ROOT / "preview" / source for source in ("DisplayEngine.swift", "GameConfiguration.swift", "PresentationTimeline.swift", "CRTMaskLibrary.swift", "DisplayD7.swift", "CRTDisplay.swift")),
             COLLECTION / "LivePreview.swift", COLLECTION / "CollectionTests.swift",
+            COLLECTION / "CollectionController.swift", COLLECTION / "CollectionIE15Tests.swift",
             COLLECTION / "CollectionVisualTools.swift", COLLECTION / "CollectionVisualEditor.swift", *sorted(INTERFACE.glob("*.swift")), ark / "interface-engine/InterfacePauseOverlay.swift",
             SOURCES / "main.swift", session, "-o", executable)
         run("codesign", "--force", "--sign", "-", stage)

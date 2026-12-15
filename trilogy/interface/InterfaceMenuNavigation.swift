@@ -142,9 +142,9 @@ public struct InterfaceMenuNavigator: Equatable {
 /// Shared directional geometry; no dependency on a menu's ID type.
 enum InterfaceGridFocus {
     static func move(from index: Int, enabled: [Bool], columns requested: Int,
-                     command: InterfaceMenuCommand) -> Int? {
+                     command: InterfaceMenuCommand, maximumColumns: Int = InterfaceMenuLayout.maxColumns) -> Int? {
         guard enabled.indices.contains(index), enabled[index] else { return nil }
-        let columns=max(1,min(InterfaceMenuLayout.maxColumns,requested))
+        let columns=max(1,min(max(1,min(12,maximumColumns)),requested))
         let row=index/columns, column=index%columns
         var target: Int?
         switch command {
