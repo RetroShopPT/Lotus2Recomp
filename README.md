@@ -4,7 +4,15 @@ An independent Apple Silicon/macOS project exploring a game-specific native port
 
 **Research prototype, not a playable native recompilation.** The current CPU probes execute original 68000 instructions through Musashi. Interactive Preview 0.3 has a MetalKit window, input and Paula playback. The separate locally built 0.11 Hybrid preview executes a validated subset of original 68000 instructions through generated ARM64 code with Musashi fallback; no complete native runtime, cycle-accurate emulator or native release is present. The separate historical Swift launcher uses FS-UAE, not native recompilation.
 
-## Current milestone — 12 December 2026
+## Display diagnostics on Progressive 0.29
+
+[Display Engine D13](docs/DISPLAY-ENGINE-D13.md) adds an opt-in comparison
+of SDR and both EDR paths. It checks visibility during the measurement
+window, timestamp coverage, guest cadence and audio independently.
+Use `make display-d13-check` for the synthetic checks. The real comparison
+requires the private input and an explicit CPU selection.
+
+## Research milestone — 12 December 2026
 
 | Component | Evidence and limitations |
 | --- | --- |

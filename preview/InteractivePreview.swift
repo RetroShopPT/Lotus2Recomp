@@ -163,6 +163,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var d10Governor=DisplayD10Governor()
     private var d10DrawTiming=DisplayD10Timing(),d10WorkerTiming=DisplayD10Timing(),d10HandoffTiming=DisplayD10Timing()
     private var d10Requested=false
+    private let qualifyDisplay = CommandLine.arguments.contains("--display-evidence")
+    private var qualification = DisplayQualification()
+    private var measureHostTiming: Bool { d10Governor.enabled || qualifyDisplay }
     private var busy=false,paused=false,ready=false,closing=false
     private var status=LotusPreviewStatus()
     private var dashboardNativeCounts:(native:UInt64,fetched:UInt64)?
@@ -182,7 +185,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     func applicationDidFinishLaunching(_ notification:Notification) {
         let root=NSView()
-        window=NSWindow(contentRect:NSRect(x:0,y:0,width:960,height:680),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+        let frame = NSRect(x:0,y:0,width:960,height:680)
+        if qualifyDisplay {
+            let panel = NSPanel(contentRect:frame, styleMask:[.titled,.nonactivatingPanel], backing:.buffered, defer:false)
+            panel.hidesOnDeactivate = false
+            window = panel
+        } else {
+            window=NSWindow(contentRect:frame,styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+        }
         window.title="Ultimate Lotus 2 for Mac — \(PreviewBuild.version)"
         AmigaDemosceneTheme.apply(window)
         window.minSize=NSSize(width:840,height:440);window.center();window.delegate=self
@@ -275,8 +285,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             #endif
         }
         applyConfiguration(configuration,persist:false)
-        window.makeKeyAndOrderFront(nil);window.makeFirstResponder(game)
-        NSApp.activate(ignoringOtherApps:true)
+        if qualifyDisplay {
+            window.orderFront(nil)
+        } else {
+            window.makeKeyAndOrderFront(nil);window.makeFirstResponder(game)
+            NSApp.activate(ignoringOtherApps:true)
+        }
         if let p=initialPath {open(p)}
         else {
             let panel=NSOpenPanel();panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
@@ -1163,7 +1177,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
         busy=true
         let packetEpoch=epoch
-        let d10Measure=d10Governor.enabled
+        let d10Measure=measureHostTiming
         var primary:UInt32=0,secondary:UInt32=0
         if window.isKeyWindow {
             let samples=controllerSamples()
@@ -1314,6 +1328,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             attractCapture.offer(rgba,now:ProcessInfo.processInfo.systemUptime,sequence:packet.status.frame,valid:packet.status.valid_image != 0)
         }
         observeD10()
+        if qualifyDisplay { sampleDisplayWindow() }
         updateFPS()
         #if PAULA_HD_RC2
         if let reading=packet.studioReading{studioModel.reading=reading;studioReadings+=1}
@@ -1382,6 +1397,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 guard let self=self else{return}
                 precondition(self.status.frame==frozen && self.paused && !self.busy && !self.pauseOverlay.isHidden)
                 self.togglePause()
+                if self.qualifyDisplay {
+                    self.qualification.begin(field: self.status.frame, pacing: self.presenter.d7Pacing)
+                    self.sampleDisplayWindow()
+                }
                 precondition(!self.paused && self.pauseOverlay.isHidden && self.game.pressed.isEmpty)
                 print("PASS: actual game pause overlay, frozen field, audio queue flush and resume")
                 fflush(stdout)
@@ -1403,6 +1422,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 guard status.valid_frames>1500,raceInputs==31 else{exit(7)}
             }
             if displaySmoke{
+                if qualifyDisplay {
+                    sampleDisplayWindow()
+                    print(qualification.report(pacing: presenter.d7Pacing, field: status.frame))
+                    fflush(stdout)
+                }
                 guard recentFPS.count>=3 else{exit(8)}
                 let rates=(recentFPS.map{$0.0}.reduce(0,+)/Double(recentFPS.count),recentFPS.map{$0.1}.reduce(0,+)/Double(recentFPS.count))
                 let target=Double(game.preferredFramesPerSecond)
@@ -1411,6 +1435,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 print("D12_RUNTIME \(presenter.d12OutputSummary) | visible \(window.occlusionState.contains(.visible)) | drawable \(Int(game.drawableSize.width))x\(Int(game.drawableSize.height)) | headroom \(presenter.d7Headroom)")
                 print("REALTIME_DISPLAY timing=\(activeVideo.rawValue) target=\(target) render=\(rates.0) fields=\(rates.1) samples=\(fpsSamples) overlay=\(!fpsLabel.isHidden) motionPairs=\(presenter.compensatedPairs)")
                 let rateOK=abs(rates.1-1/activeVideo.interval)<3 && rates.0>5 && rates.0<=target+5
+                if qualifyDisplay {
+                    print("D13_GATES engine=\(activeEngine.rawValue) nominal=\(1/activeVideo.interval) rateOK=\(rateOK) audioOK=\(ok) recent=\(recentFPS.count)")
+                    fflush(stdout)
+                }
                 guard rateOK,fpsSamples>0,!fpsLabel.isHidden else{exit(8)}
                 if activeVideo == .enhanced && configuration.motionEnabled(for:activeVideo){
                     let motionOK=DisplayD10SmokeGate.motionQualified(compensatedPairs:presenter.compensatedPairs,tier:presenter.d10Tier,downgrades:d10Governor.down,reducedDraws:presenter.d10ReducedDraws,policyViolations:presenter.d10PolicyViolations)
@@ -1486,8 +1514,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         return true
     }
     func draw(in view:MTKView) {
-        let start=d10Governor.enabled ? ProcessInfo.processInfo.systemUptime:0
-        defer{if d10Governor.enabled,!paused{d10DrawTiming.record(ProcessInfo.processInfo.systemUptime-start)}}
+        let start=measureHostTiming ? ProcessInfo.processInfo.systemUptime:0
+        defer {
+            if measureHostTiming,!paused { d10DrawTiming.record(ProcessInfo.processInfo.systemUptime-start) }
+            if qualifyDisplay { sampleDisplayWindow() }
+        }
         guard configureD7Output(view) else{return}
         guard presenter.canSubmit else{presenter.noteBackpressure();return}
         guard let pass=view.currentRenderPassDescriptor,let drawable=view.currentDrawable else{return}
@@ -1506,7 +1537,20 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
     }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) {}
-    func windowDidChangeScreen(_ notification:Notification){d8ForcedSDR=false;if game != nil{updatePresentationRate()}}
+    private func sampleDisplayWindow() {
+        guard qualification.started else { return }
+        let visible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+        qualification.observe(visible: visible, focused: window.isKeyWindow && NSApp.isActive,
+                              width: Int(game.drawableSize.width), height: Int(game.drawableSize.height),
+                              pacing: presenter.d7Pacing)
+    }
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        if qualifyDisplay { sampleDisplayWindow() }
+    }
+    func windowDidChangeScreen(_ notification:Notification){
+        if qualifyDisplay { qualification.screenChanged() }
+        d8ForcedSDR=false;if game != nil{updatePresentationRate()}
+    }
     func windowDidResignKey(_ notification:Notification) {game?.pressed.removeAll();resetControllerRuntime()}
     func windowWillClose(_ notification:Notification) {closing=true;manualViewer?.close();closeQuickSettings(allowResume:false);interfaceHost.close();mappingPanel?.close();configurationPanel?.close();timer?.invalidate();audio?.shutdown();if raw4Active || studioOwnsRaw4{worker.sync{lotus_preview_audio_raw4_stop()};raw4Active=false;studioOwnsRaw4=false};classic_hid_close();NSApp.terminate(nil)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
@@ -1515,8 +1559,13 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     static func main() {
         let args=CommandLine.arguments
         do {
+            let evidence = args.contains("--display-evidence")
+            if evidence && !DisplayQualification.accepts(Array(args.dropFirst())) {
+                print("D13_USAGE use the fixed windowed evidence matrix in check-d12-realtime.py")
+                exit(2)
+            }
             #if LOTUS_ARK_AUDIO_QUALIFICATION
-            // Only local self-tests and accelerated, muted race qualification.
+            // Restrict the standalone binary to explicit local qualification modes.
             // This binary must never become a second installed application.
             let selfTests:Set<String>=["--update-test","--configuration-test","--backup-test","--quick-settings-test","--input-test","--metal-test","--audio-test","--hid-test"]
             let testOnly=args.count==2 && selfTests.contains(args[1])
@@ -1533,7 +1582,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 args.dropFirst().filter({$0.hasPrefix("--")}).allSatisfy{allowed.contains($0)} &&
                 args.filter({$0.hasPrefix("--buffer=")}).count<=1
             let packagedTester=Bundle.main.bundleIdentifier=="com.retroshoppt.ultimatelotus2.progressive"
-            guard packagedTester || testOnly || raceOnly || audioOnly else{print("ARK qualification requires an explicit private test or Studio session");exit(2)}
+            guard packagedTester || testOnly || raceOnly || audioOnly || evidence else{print("ARK qualification requires an explicit private test or Studio session");exit(2)}
             #endif
             if args.contains("--update-test"){
                 AmigaUpdateCheck.selfTest();PrivateGameData.selfTest()
@@ -1644,7 +1693,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             // A private packaged game opens directly, with an explicit windowed override.
             let directStart=explicitPath==nil && bundledPath != nil && !automated
             let fullscreen=fullscreenSmoke || (!args.contains("--windowed") && (args.contains("--fullscreen") || (directStart && !PreviewBuild.updatesAllowed)))
-            let app=NSApplication.shared;app.setActivationPolicy(.regular)
+            let app=NSApplication.shared;app.setActivationPolicy(evidence ? .accessory : .regular)
             let delegate=PreviewApp(presenter:presenter,path:path,smoke:smoke,audioSmoke:audioSmoke,raceSmoke:raceSmoke,configuration:config,activeEngine:engine,defaults:defaults,startFullscreen:fullscreen,fullscreenSmoke:fullscreenSmoke,displaySmoke:displaySmoke)
             app.delegate=delegate
             app.run()

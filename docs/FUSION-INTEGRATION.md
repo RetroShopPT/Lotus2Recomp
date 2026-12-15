@@ -383,3 +383,17 @@ CPU Engine replaces the previous NEO68K page label. The linked Classic RC1 is th
 Setup Wizard in Play > Optimize & Configure offers four deterministic host visual presets: Optimal Performance, Balanced (recommended), Authentic CRT and Enhanced CRT. A native sheet reviews the selection and only commits after Apply with unchanged configuration revision. Cancel does not change settings. All presets preserve CPU, guest timing, volume, controller settings and saved named profiles; the visual baseline intentionally replaces current picture/advanced display settings. Launch-only D7-D12 options require a restart. No hardware benchmark, measured optimum or guaranteed frame rate is claimed. Native preset isolation, idempotence, picker/readout, RC1 migration, full preview-check and pause-overlay-check passed. Updated English canonical manual and six complete offline manual resources, all passed packaged WebKit tests.
 
 Actual packaged default-CPU (no --cpu flag) PAL and NTSC Force scripted races passed with RC1: 3128/3600 fields, 48172120/46082650 retired instructions, zero render errors and core PCM drops, hashes 9cc597dd54302633 and 6ba11df185fd8591. Explicit Musashi PAL compatibility regression preserved previous hash 1d55728b099dbb93. No new physical or full manual gameplay tests. Previous application and settings backups preserved. Sparkle update from original 0.28 to 0.29 was discovered, downloaded and installed on quit in an isolated app copy, installed signature and executable verified. Same identity and Keychain signing account, signed app-only archive SHA256 07a68812f6d6895f7610a6e9c04cc40fc8373ad9a0abfa59fc3d7a57fb1b8730; appcast SHA256 4369c67fa675897ced7bd0fe16ed2cd4bad71f3154e5c45c75cc12f493403825. No ADF or game-derived AOT data in updates. Google Drive publication checked independently. Apple Silicon/macOS 27.3+, ad hoc signature; no notarization. Source-only build retains the existing optional-engine design. Private translations are external build inputs.
+
+## Fusion Display D13 on Progressive 0.29 — 15 December 2026
+
+[Reproduction, measurements and limits](DISPLAY-ENGINE-D13.md) cover
+the opt-in visible-window comparison on Classic RC1 and Paula HD RC6.
+D13 separates cadence, window visibility, callback coverage and timeouts.
+The signed update feed, public defaults, private input and CPU pins are
+unchanged. No package or installation was produced.
+
+The SDR 120 request passed. Visible reference EDR missed guest cadence.
+Hidden direct EDR at 120 and hidden SDR at 60 both produced zero valid
+timestamps. The two 60 EDR runs timed out. Both matrices failed overall.
+Keep Direct EDR off by default. Repeat under light load with a visible
+window, starting once with direct EDR to check for order effects.

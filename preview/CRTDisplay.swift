@@ -382,7 +382,7 @@ final class Presenter {
     }
     var d7Headroom:Float=1
     private var d7Postprocess:DisplayD7Postprocess?
-    private var d7Pacing=DisplayD7Pacing()
+    private(set) var d7Pacing=DisplayD7Pacing()
     var d7Idle:Bool{inFlight==0}
     private(set) var d7LastOffscreenGPUms:Double?
     var d7PacingSummary:String{d7Pacing.summary}
