@@ -35,7 +35,7 @@ enum LotusInterfaceProfile {
         let modules: [InterfaceModule] = [
             .init("cpu", "NEO68K", hybridAvailable ? "68K → ARM64 hybrid with Musashi fallback. Turbo and 68010 research are not integrated in this candidate." : cpuRevision + "NEO68K 68000 Timing T3 is the default when linked. Classic RC1, Musashi 68000 and experimental Musashi 68010/68020 are available in the progressive build. Physical timing remains unverified.", hybridAvailable ? .experimental : .compatibility),
             .init("controller", "Controller Engine", "GameController, USB HID, assign, AutoFire and explicit paused GamerPro diagnostics. Rumble requires physical validation.", .experimental),
-            .init("display", "Monica HD Engine", "Display Studio D16 on Metal. Six CRT monitors, 18 mask choices, scanlines, curvature, RGB convergence and phosphor persistence. Open from View with ⇧⌘D. Optional EDR and ProMotion presentation.", .candidate),
+            .init("display", "Monica HD Engine", "Display Studio D17 on Metal. Six CRT monitors, 18 mask choices, scanlines, curvature, RGB convergence, phosphor persistence and optional surface effects. Open from View with ⇧⌘D. Optional EDR and ProMotion presentation.", .candidate),
             .init("audio", "Paula HD Engine", audioDetail, .candidate),
             .init("chipset", "NeoChipset", chipsetDetail, .experimental),
             .init("interface", InterfaceEngine.name, "IE17 shares CPU selection, Setup Wizard and Max Performance with the optional Paula HD editor. Studio also hosts themes, Quick Settings, controller navigation and Game Archive.", .candidate)

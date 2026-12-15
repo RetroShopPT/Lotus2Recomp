@@ -6,7 +6,7 @@ Press Command-comma to open Settings. Design Studio · Auto follows the light or
 
 **Manual edition:** 0.39 | 15 December 2026
 
-Private test package 0.39: Monica HD Engine D16, IE17.1, Paula HD Engine RC7 and Controller Dev 13. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.39: Monica HD Engine D17, IE17.1, Paula HD Engine RC7 and Controller Dev 13. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 The C14 CPU revision uses guarded micro-operation batches under the existing Timing T3/RC1 profiles. NC13 supplies the shared OCS Copper decoder, Blitter, CIA input and raster primitives. The original Lotus host calendar and Paula RC7 are retained; the NC13 slot DMA scheduler, AGA and SAGA are not active guest paths. Physical cycle accuracy remains unverified.
 
@@ -73,11 +73,11 @@ Open Settings > Play > Max Performance… to review the Mac renderer and current
 
 Settings > Play > Setup Wizard… also offers Max Performance alongside Optimal Performance (60 FPS presentation, sharp nearest pixels, no CRT mask/bloom/interpolation), Balanced (60 FPS, classic monitor, bilinear, subtle PVM grille), Authentic CRT (60 FPS, 4:3 classic monitor, Fine Slot mask, integer scaling, original motion) or Enhanced CRT (Auto presentation, bicubic, Fine Slot, half-resolution bloom and Smooth Motion). Balanced is the recommended starting profile. Review the description and press Apply Profile, or Cancel to leave settings untouched. All profiles enable bounded texture reuse and D10 protection; advanced launch-only effects require quitting and reopening. The wizard changes visual preferences only, preserving CPU, guest timing, volume, controllers and named profiles. These are deterministic starting points, not hardware benchmarks or promises of FPS.
 
-## 4. Picture and Monica HD Engine D16
+## 4. Picture and Monica HD Engine D17
 
-### Display Studio D16
+### Display Studio D17
 
-Choose View → Monica HD Engine… or press Shift-Command-D during play. The game pauses and Display Studio D16 opens. Drag the divider to compare your picture with the draft. Press Command-G for the six CRT profiles. Apply or cancel, then close Settings to return to the game. If you had already paused, the game stays paused.
+Choose View → Monica HD Engine… or press Shift-Command-D during play. The game pauses and Display Studio D17 opens. Drag the divider to compare your picture with the draft. Press Command-G for the six CRT profiles. Apply or cancel, then close Settings to return to the game. If you had already paused, the game stays paused.
 
 Pause and choose Open Display Studio… on the Display or CRT Studio page (Shift-Command-D). Choose Sunset or Test card and drag the divider to compare your settings on the left with the draft on the right. Use 2× or 4× to inspect the pixels. Try any of the six looks, then adjust the scanlines, mask, pitch or filter. Revert restores your starting settings. Cancel closes without saving. Apply updates only the picture.
 
@@ -95,7 +95,9 @@ Choose CRT monitors… (Command-G). Try Broadcast, Home RGB, Triad TV, Arcade, V
 
 Choose Long glow and Motion test. Compare the bright points on the two sides of the divider. Phosphor half-life is the time in milliseconds for a fading highlight to lose half its linear brightness. Set it to zero to remove trails. Pause freezes the pattern. With Reduce Motion enabled, press Play to begin.
 
-Zero effects clears the four optical controls and keeps the mask. The six quick looks below the picture also reset the optics. Choose Picture controls to fine-tune scanlines and mask pitch. Apply keeps the draft. Revert restores the original picture.
+Zero effects clears the tube and surface controls and keeps the mask. The six quick looks below the picture also reset the optics. Choose Picture controls to fine-tune scanlines and mask pitch. Apply keeps the draft. Revert restores the original picture.
+
+Select Surface › in CRT monitors for Highlight bloom (local highlight diffusion), Glass reflection (simulated glass), Beam shaping (active scanlines), and Mask softness (active shadow mask). All four start at zero. Select ‹ Tube to return to geometry and convergence. The draft keeps both pages of adjustments. Zero effects clears both pages without changing the selected mask. These are optional SDR/EDR picture effects; MetalFX remains a separate scaling comparison, and Display Studio previews SDR.
 
 ### Visual Studio IE17.1
 

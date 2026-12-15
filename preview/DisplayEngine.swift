@@ -101,15 +101,26 @@ enum DisplayScaleFilter:Int,Codable,CaseIterable {
 // Canonical nil completely bypasses the new effects in old profiles.
 struct CRTOptics: Codable, Equatable {
     var curvature=0.0, red=0.0, blue=0.0, halfLifeMS=0.0
+    // D17 additions are optional for backwards-compatible D16 profile decoding.
+    var halo:Double? = nil, glass:Double? = nil, beamShape:Double? = nil, maskSoftness:Double? = nil
     var canonical:Self? {
         func clamp(_ n:Double,_ lo:Double,_ hi:Double)->Double {n.isFinite ? min(hi,max(lo,n)):0}
-        let clean=Self(curvature:clamp(curvature,0,1),red:clamp(red,-1.5,1.5),
+        var clean=Self(curvature:clamp(curvature,0,1),red:clamp(red,-1.5,1.5),
                        blue:clamp(blue,-1.5,1.5),halfLifeMS:clamp(halfLifeMS,0,100))
+        func optional(_ n:Double?)->Double? {
+            let v=clamp(n ?? 0,0,1); return v>0 ? v:nil
+        }
+        clean.halo=optional(halo);clean.glass=optional(glass)
+        clean.beamShape=optional(beamShape);clean.maskSoftness=optional(maskSoftness)
         return clean == Self() ? nil:clean
     }
     var shaderVector:SIMD4<Float> {
         guard let v=canonical else{return .zero}
         return SIMD4(Float(v.curvature)*0.16,Float(v.red),Float(v.blue),0)
+    }
+    var surfaceVector:SIMD4<Float> {
+        guard let v=canonical else{return .zero}
+        return SIMD4(Float(v.halo ?? 0),Float(v.glass ?? 0),Float(v.beamShape ?? 0),Float(v.maskSoftness ?? 0))
     }
     func remaining(after seconds:Double)->Float {
         guard let v=canonical,v.halfLifeMS>0,seconds.isFinite,seconds>0,seconds<0.5 else{return 0}

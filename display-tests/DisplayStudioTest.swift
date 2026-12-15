@@ -68,6 +68,28 @@ import MetalFX
         }
         let native=try draw(bar,nil),flat=try draw(bar,CRTOptics())
         precondition(native==flat && pixel(native)==[255,255,255])
+        let zero=try draw(bar,CRTOptics(halo:0,glass:0,beamShape:0,maskSoftness:0))
+        precondition(zero==native)
+        let bloom=try draw(bar,CRTOptics(halo:1))
+        precondition(pixel(bloom,254).contains{$0>10} && pixel(bloom,220)==[0,0,0])
+        let glass=try draw(black,CRTOptics(glass:1))
+        let flatBlack=try draw(black,nil)
+        precondition(glass != flatBlack)
+        var tube=StudioMonitor.arcade.applying(to:.clean)
+        tube.optics=nil
+        let unfiltered=bytes(try renderer.render(.chart,scale:2,profile:tube,metalFX:false))
+        for surface in [CRTOptics(beamShape:1),CRTOptics(maskSoftness:1)] {
+            tube.optics=surface
+            let filtered=bytes(try renderer.render(.chart,scale:2,profile:tube,metalFX:false))
+            precondition(filtered != unfiltered)
+        }
+        let d17=CRTOptics(curvature:0.4,halo:0.7,glass:0.2,beamShape:0.5,maskSoftness:0.3)
+        let decoded=try JSONDecoder().decode(CRTOptics.self,from:JSONEncoder().encode(d17))
+        precondition(decoded==d17 && decoded.surfaceVector==SIMD4<Float>(0.7,0.2,0.5,0.3))
+        precondition(CRTOptics(halo:.infinity,glass:-1,beamShape:0,maskSoftness:0).canonical==nil)
+        let legacyTube=try JSONDecoder().decode(CRTOptics.self,from:Data("{\"curvature\":0.4,\"red\":0,\"blue\":0,\"halfLifeMS\":0}".utf8))
+        precondition(legacyTube.surfaceVector == .zero)
+        print("PASS D17 zero bypass, D16 JSON, bounded bloom, glass, beam and physical mask")
         let split=try draw(bar,CRTOptics(red:1,blue:-1))
         precondition(pixel(split,254)==[0,0,255] && pixel(split)==[0,255,0] && pixel(split,258)==[255,0,0])
         let rounded=try draw(white,CRTOptics(curvature:1))
@@ -240,6 +262,13 @@ import MetalFX
         for (i,n) in [0.61,1.12,-0.52,49.0].enumerated(){v.monitors.testSlider(i,n)}
         wait(v)
         precondition(v.draft.optics==CRTOptics(curvature:0.61,red:1.12,blue:-0.52,halfLifeMS:49))
+        v.monitors.testPage()
+        for (i,n) in [0.61,0.24,0.73,0.42].enumerated(){v.monitors.testSlider(i,n)}
+        wait(v)
+        precondition(v.draft.optics==CRTOptics(curvature:0.61,red:1.12,blue:-0.52,halfLifeMS:49,halo:0.61,glass:0.24,beamShape:0.73,maskSoftness:0.42))
+        try snapshot(v,"Display-Studio-D17-Surface")
+        v.monitors.testPage()
+        precondition(v.draft.optics?.halo==0.61)
         let mask=v.draft.mask
         v.monitors.testClear();wait(v)
         precondition(v.draft.optics==nil && v.draft.mask==mask)
@@ -267,7 +296,7 @@ import MetalFX
         }
         print("PASS Monica HD Engine native logo at 1x and 2x")
         let labels=v.subviews.compactMap{$0 as? NSTextField}
-        precondition(MonicaHD.name=="Monica HD Engine" && MonicaHD.revision=="D16")
+        precondition(MonicaHD.name=="Monica HD Engine" && MonicaHD.revision=="D17")
         for text in [MonicaHD.name,MonicaHD.caption] {
             let fields=labels.filter{$0.stringValue==text}
             precondition(fields.count==1 && fields[0].fittingSize.width<=fields[0].frame.width)

@@ -245,7 +245,8 @@ final class StudioRenderer {
     private let presenter: RTGPresenter
     private var sources = [StudioSignal: MTLTexture]()
     private var scaler: MTLFXSpatialScaler?
-    private var scalerWidth = 0
+    private var scalerSize: SIMD4<Int>?
+    private var scalerOutput: MTLTexture?
     private let left=CRTPhosphor(),right=CRTPhosphor()
     private var lastMotion:(CRTProfile,CRTProfile)?
     private var lastTime:Double?
@@ -314,7 +315,8 @@ final class StudioRenderer {
         guard let target=device.makeTexture(descriptor:targetDesc) else { throw PreviewError.texture }
         if metalFX {
             guard MTLFXSpatialScalerDescriptor.supportsDevice(device) else { throw PreviewError.pipeline }
-            if scaler == nil || scalerWidth != w {
+            let size=SIMD4(source.width,source.height,w,h)
+            if scaler == nil || scalerSize != size {
                 let descriptor=MTLFXSpatialScalerDescriptor()
                 descriptor.inputWidth=source.width; descriptor.inputHeight=source.height
                 descriptor.outputWidth=w; descriptor.outputHeight=h
@@ -322,14 +324,15 @@ final class StudioRenderer {
                 descriptor.outputTextureFormat = .bgra8Unorm
                 descriptor.colorProcessingMode = .perceptual
                 scaler=descriptor.makeSpatialScaler(device:device)
-                scalerWidth=w
+                scalerSize=size;scalerOutput=nil
             }
             guard let fx=scaler else { throw PreviewError.pipeline }
             // MetalFX requires a private destination. Read back only the finished
             // test signal through a blit, never a game drawable.
             targetDesc.storageMode = .private
             targetDesc.usage = fx.outputTextureUsage
-            guard let output=device.makeTexture(descriptor:targetDesc) else { throw PreviewError.texture }
+            if scalerOutput == nil {scalerOutput=device.makeTexture(descriptor:targetDesc)}
+            guard let output=scalerOutput else { throw PreviewError.texture }
             fx.colorTexture=source
             fx.outputTexture=output
             fx.encode(commandBuffer:command)

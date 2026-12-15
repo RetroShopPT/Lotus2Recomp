@@ -157,7 +157,7 @@ inline float4 amiga_crt_color(VOut in,texture2d<float> tex,
                                       texture2d<float,access::read> maskTile,
                                       constant float4 &maskSettings,
                                       constant float4 &displayTone,
-                                      constant float4 &displayEdges,constant float4 &optics) {
+                                      constant float4 &displayEdges,constant float4 &optics,constant float4 &surface) {
     constexpr sampler nearest(coord::normalized,address::clamp_to_edge,filter::nearest);
     // Warp the sampling coordinates only. Phosphor pitch remains anchored
     // to the output raster, including fractional and letterboxed viewports.
@@ -241,7 +241,34 @@ inline float4 amiga_crt_color(VOut in,texture2d<float> tex,
         raw.rgb=clamp(raw.rgb+displayEdges.w*halo*0.25,0.0,1.0);
     }
     float2 local=in.position.xy-viewport.xy;
+    // D17: bounded linear-light, highlight-only diffusion. No extra reads at zero.
+    if(surface.x>0.0){
+        constexpr sampler diffusion(coord::normalized,address::clamp_to_edge,filter::linear);
+        float2 d=1.5/float2(tex.get_width(),tex.get_height());
+        float2 taps[4]={float2(d.x,0),float2(-d.x,0),float2(0,d.y),float2(0,-d.y)};
+        float3 spread=float3(0);
+        for(int i=0;i<4;i++){
+            float3 c=tex.sample(diffusion,in.uv+taps[i]).rgb;
+            float3 lin=pow(max(c,0.0),float3(2.2));
+            spread+=lin*smoothstep(0.35,0.85,dot(lin,float3(0.2126,0.7152,0.0722)));
+        }
+        float3 base=pow(max(raw.rgb,0.0),float3(2.2));
+        raw.rgb=pow(clamp(base+surface.x*0.12*spread,0.0,1.0),float3(1.0/2.2));
+    }
+    // A restrained glass reflection in display coordinates, independent of warp.
+    if(surface.y>0.0){
+        float2 n=local/viewport.zw;
+        float highlight=exp(-18.0*pow(n.y+0.38*n.x-0.18,2.0));
+        raw.rgb=mix(raw.rgb,float3(0.52,0.68,0.85),surface.y*0.075*highlight);
+    }
     float3 customMask=lotus_shadow_mask(maskTile,local,maskSettings);
+    if(surface.w>0.0 && maskSettings.x>=2.0 && maskSettings.y>0.0){
+        float3 neighbours=lotus_shadow_mask(maskTile,local+float2(1,0),maskSettings)
+                         +lotus_shadow_mask(maskTile,local-float2(1,0),maskSettings)
+                         +lotus_shadow_mask(maskTile,local+float2(0,1),maskSettings)
+                         +lotus_shadow_mask(maskTile,local-float2(0,1),maskSettings);
+        customMask=mix(customMask,neighbours*0.25,surface.w*0.5);
+    }
     if(crt.x<=0.0) return display_edge(display_grade(float4(clamp(raw.rgb*customMask,0.0,1.0),raw.a),displayTone),local,viewport.zw,displayEdges);
     float2 size=float2(tex.get_width(),tex.get_height());
     // NeoGeo-compatible presentation overlay. The original SDL filter
@@ -251,6 +278,7 @@ inline float4 amiga_crt_color(VOut in,texture2d<float> tex,
         float2 local=in.position.xy-viewport.xy;
         float2 uv=optics.x>0.0 ? in.uv:local/viewport.zw;
         float phase=sin(3.141592653589793*uv.y*size.y);
+        if(surface.z>0.0) phase=mix(phase,pow(abs(phase),0.65),surface.z);
         float gain=1.0-0.18*crt.x*phase*phase;
         float3 mask=float3(1.0);
         if(style==2u){
@@ -270,6 +298,10 @@ inline float4 amiga_crt_color(VOut in,texture2d<float> tex,
     // Phase chosen for distinct bright/dark rows at integer 2x.
     float phase=fract(in.uv.y*size.y);
     float beam=0.5+0.5*cos(6.28318530718*(phase-0.25));
+    if(surface.z>0.0){
+        float luminance=dot(raw.rgb,float3(0.2126,0.7152,0.0722));
+        beam=mix(beam,pow(beam,mix(1.8,0.65,clamp(luminance,0.0,1.0))),surface.z);
+    }
     float scan=1.0-crt.x*fade*(1.0-beam);
     float3 c=raw.rgb;
     if(crt.z>0.0){
@@ -300,8 +332,8 @@ fragment float4 amiga_crt_fragment(VOut in [[stage_in]],texture2d<float> tex [[t
                                       constant float4 &maskSettings [[buffer(4)]],
                                       constant float4 &displayTone [[buffer(5)]],
                                       constant float4 &displayEdges [[buffer(6)]],
-                                      constant float4 &optics [[buffer(8)]]) {
-    return amiga_crt_color(in,tex,crt,viewport,style,previous,presentation,forward,backward,maskTile,maskSettings,displayTone,displayEdges,optics);
+                                      constant float4 &optics [[buffer(8)]],constant float4 &surface [[buffer(9)]]) {
+    return amiga_crt_color(in,tex,crt,viewport,style,previous,presentation,forward,backward,maskTile,maskSettings,displayTone,displayEdges,optics,surface);
 }
 fragment float4 amiga_crt_edr(VOut in [[stage_in]],texture2d<float> tex [[texture(0)]],
                                       constant float4 &crt [[buffer(0)]],
@@ -315,8 +347,8 @@ fragment float4 amiga_crt_edr(VOut in [[stage_in]],texture2d<float> tex [[textur
                                       constant float4 &maskSettings [[buffer(4)]],
                                       constant float4 &displayTone [[buffer(5)]],
                                       constant float4 &displayEdges [[buffer(6)]],constant float &headroom [[buffer(7)]],
-                                      constant float4 &optics [[buffer(8)]]) {
-    float4 raw=amiga_crt_color(in,tex,crt,viewport,style,previous,presentation,forward,backward,maskTile,maskSettings,displayTone,displayEdges,optics);
+                                      constant float4 &optics [[buffer(8)]],constant float4 &surface [[buffer(9)]]) {
+    float4 raw=amiga_crt_color(in,tex,crt,viewport,style,previous,presentation,forward,backward,maskTile,maskSettings,displayTone,displayEdges,optics,surface);
     raw=rint(clamp(raw,0.0,1.0)*255.0)/255.0;
     float3 c=select(raw.rgb/12.92,pow((raw.rgb+0.055)/1.055,float3(2.4)),raw.rgb>0.04045);
     float peak=max(c.r,max(c.g,c.b));
@@ -706,6 +738,7 @@ final class Presenter {
         }
         let a16=displayOptions.optics
         var tube=a16?.shaderVector ?? .zero
+        var surface=a16?.surfaceVector ?? .zero
         var committed=false
         defer {if !committed {phosphor.reset()}}
         let driven=try phosphor.encode(cmd,source:currentLease.resource,optics:a16,at:ProcessInfo.processInfo.systemUptime)
@@ -719,6 +752,7 @@ final class Presenter {
             d12DirectFrames+=1
         }
         e.setFragmentBytes(&tube,length:16,index:8)
+        e.setFragmentBytes(&surface,length:16,index:9)
         e.setFragmentTexture(driven,index:0);e.setFragmentTexture(priorLease.resource,index:1)
         e.setFragmentTexture(forward,index:2);e.setFragmentTexture(backward,index:3)
         var requestedFilter=displayOptions.scaleFilter.effective(sourceWidth:w,sourceHeight:h,viewport:geometry)
@@ -1239,7 +1273,7 @@ final class Presenter {
 
         print("PASS: D12 direct EDR \(directCount) channel comparisons / max linear error \(maxDelta); all 6 spatial filters and 4 CRT modes")
         // Exercise the same source, optics and 4:3 framing on both EDR routes.
-        pooled.displayOptions.optics=CRTOptics(curvature:0.72,red:0.5,blue:-0.5,halfLifeMS:35)
+        pooled.displayOptions.optics=CRTOptics(curvature:0.72,red:0.5,blue:-0.5,halfLifeMS:35,halo:0.65,glass:0.25,beamShape:0.5,maskSoftness:0.4)
         pooled.mode = .monitor;pooled.displayOptions.scaleFilter = .nearest
         pooled.d7Settings.directEDR=false
         try pooled.encode(pass,width:640,height:480)
@@ -1259,7 +1293,7 @@ final class Presenter {
               direct16[center..<(center+3)].contains(where:{$0>0}) else{throw PreviewError.mismatch}
         pooled.displayOptions.optics=nil
         guard pooled.phosphor.surfaceCount==0 else{throw PreviewError.mismatch}
-        print("PASS D16 OCS optics, direct and reference EDR \(direct16.count) channels, maximum error \(opticsDelta), history release")
+        print("PASS D17 OCS optics, direct and reference EDR \(direct16.count) channels, maximum error \(opticsDelta), history release")
         // Benchmarks isolate the EDR path (not complete game or scanout).
         pooled.mode = .pixel;pooled.displayOptions.scaleFilter = .nearest
         for (dw,dh) in [(960,600),(1920,1200)]{
@@ -1372,11 +1406,13 @@ final class RTGPresenter {
               let g=layout.viewport(targetWidth:target.width,targetHeight:target.height,profile:profile) else{throw PreviewError.mismatch}
         var p=profile;p.normalize();let mode=CRTMode(rawValue:p.mode) ?? .pixel,mask=CRTMask(rawValue:p.mask) ?? .off
         var tube=p.optics?.shaderVector ?? .zero
+        var surface=p.optics?.surfaceVector ?? .zero
         let driven=try phosphor?.encode(command,source:source,optics:p.optics,at:time) ?? source
         let pass=MTLRenderPassDescriptor();pass.colorAttachments[0].texture=target;pass.colorAttachments[0].loadAction = .clear;pass.colorAttachments[0].storeAction = .store;pass.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,1)
         guard let e=command.makeRenderCommandEncoder(descriptor:pass) else{throw PreviewError.command};defer{e.endEncoding()}
         e.setRenderPipelineState(pipeline);e.setViewport(MTLViewport(originX:g.x,originY:g.y,width:g.width,height:g.height,znear:0,zfar:1))
         e.setFragmentBytes(&tube,length:16,index:8)
+        e.setFragmentBytes(&surface,length:16,index:9)
         e.setFragmentTexture(driven,index:0);e.setFragmentTexture(driven,index:1);e.setFragmentTexture(emptyFlow,index:2);e.setFragmentTexture(emptyFlow,index:3);e.setFragmentTexture(maskTiles[mask.rawValue],index:4)
         var crt=mode.parameters(Float(p.intensity)),viewport=g.shaderVector,style=mode.style,presentation=SIMD4<Float>(p.softPicture ? 1:0,1,0,Float(p.options.scaleFilter.effective(sourceWidth:source.width,sourceHeight:source.height,viewport:g).rawValue))
         let scale=min(g.width/Double(source.width),g.height/Double(source.height)),fade=Float(max(0,min(1,(scale-0.75)/0.75)))

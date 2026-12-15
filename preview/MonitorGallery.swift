@@ -52,6 +52,10 @@ final class MonitorGallery:NSView {
     var onOptics:((CRTOptics?)->Void)?
     var onMotion:(()->Void)?
     var hasImages:Bool {cards.allSatisfy{$0.thumbnail != nil}}
+    private var titles=[NSTextField]()
+    private var current=CRTOptics()
+    private var surfacePage=false
+    private let page=NSButton(title:"Surface ›",target:nil,action:nil)
     private let motion=NSButton(title:"Motion test",target:nil,action:nil)
     override init(frame:NSRect) {
         super.init(frame:frame)
@@ -65,8 +69,9 @@ final class MonitorGallery:NSView {
             item.textColor=StudioInk.white;return item
         }
         put(label("CRT monitors",17),16,10,207,24)
-        let count=label("D16",11);count.textColor=StudioInk.cyan;count.alignment = .right
-        put(count,230,14,57,17)
+        page.target=self;page.action = #selector(switchPage)
+        page.toolTip="Switch between tube geometry and surface effects"
+        put(page,208,9,83,27)
         for model in StudioMonitor.allCases {
             let b=TubeChoice(model)
             b.target=self;b.action = #selector(choose(_:))
@@ -78,7 +83,7 @@ final class MonitorGallery:NSView {
         for (i,spec) in config.enumerated() {
             let y=207+i*47
             let title=label(spec.0);title.textColor=StudioInk.soft
-            put(title,18,y,176,18)
+            put(title,18,y,176,18);titles.append(title)
             let value=label("")
             value.font=NSFont.monospacedDigitSystemFont(ofSize:12,weight:.semibold)
             value.textColor=StudioInk.cyan;value.alignment = .right
@@ -94,7 +99,7 @@ final class MonitorGallery:NSView {
             put(slider,16,y+18,273,21);knobs.append(slider)
         }
         let flat=NSButton(title:"Zero effects",target:self,action:#selector(zero))
-        flat.toolTip="Clear the four optical adjustments and keep the selected mask."
+        flat.toolTip="Clear all tube and surface adjustments and keep the selected mask."
         put(flat,12,399,133,30)
         motion.target=self;motion.action = #selector(play)
         put(motion,148,399,146,30)
@@ -108,25 +113,51 @@ final class MonitorGallery:NSView {
             card.selected=card.model.applying(to:draft)==draft
             card.setAccessibilityValue(card.selected ? "Selected":"")
         }
-        let optics=draft.optics ?? CRTOptics()
-        let settings=[optics.curvature,optics.red,optics.blue,optics.halfLifeMS]
+        current=draft.optics ?? CRTOptics()
+        refreshControls()
+        motion.title=isMotion ? "Still image":"Motion test"
+    }
+    private func refreshControls(){
+        let optics=current
+        let config:[(String,Double,Double,String)] = surfacePage ?
+            [("Highlight bloom",0,1,"Linear-light highlight diffusion"),("Glass reflection",0,1,"Subtle simulated faceplate reflection"),("Beam shaping",0,1,"Luminance-sensitive scanline profile; requires scanlines"),("Mask softness",0,1,"Physical-pixel mask filtering; requires a shadow mask")] :
+            [("Screen curvature",0,1,"Screen geometry"),("Red shift",-1.5,1.5,"Horizontal source pixels relative to green"),("Blue shift",-1.5,1.5,"Horizontal source pixels relative to green"),("Phosphor half-life",0,100,"Linear-light decay in milliseconds")]
+        for (i,spec) in config.enumerated(){
+            titles[i].stringValue=spec.0;knobs[i].setAccessibilityLabel(spec.0)
+            knobs[i].minValue=spec.1;knobs[i].maxValue=spec.2;knobs[i].toolTip=spec.3
+        }
+        page.title=surfacePage ? "‹ Tube":"Surface ›"
+        let settings=surfacePage ? [optics.halo ?? 0,optics.glass ?? 0,optics.beamShape ?? 0,optics.maskSoftness ?? 0] :
+            [optics.curvature,optics.red,optics.blue,optics.halfLifeMS]
         for (i,slider) in knobs.enumerated(){slider.doubleValue=settings[i]}
+        if surfacePage {
+            for i in 0..<4 {values[i].stringValue=String(format:"%.0f%%",settings[i]*100)}
+            return
+        }
         values[0].stringValue=String(format:"%.0f%%",optics.curvature*100)
         for i in [1,2]{values[i].stringValue=String(format:"%+.2f px",settings[i])}
         values[3].stringValue=optics.halfLifeMS>0 ? String(format:"%.0f ms",optics.halfLifeMS):"Off"
-        motion.title=isMotion ? "Still image":"Motion test"
     }
+    @objc private func switchPage(){surfacePage.toggle();refreshControls()}
     @objc private func choose(_ sender:TubeChoice){onModel?(sender.model)}
     @objc private func adjust(_ sender:NSSlider) {
         let v=knobs.map{$0.doubleValue}
         func step(_ x:Double)->Double { (x*100).rounded()/100 }
-        onOptics?(CRTOptics(curvature:step(v[0]),red:step(v[1]),blue:step(v[2]),halfLifeMS:v[3].rounded()).canonical)
+        var next=current
+        if surfacePage {
+            next.halo=step(v[0]);next.glass=step(v[1]);next.beamShape=step(v[2]);next.maskSoftness=step(v[3])
+        } else {
+            next.curvature=step(v[0]);next.red=step(v[1]);next.blue=step(v[2]);next.halfLifeMS=v[3].rounded()
+        }
+        current=next.canonical ?? CRTOptics()
+        onOptics?(next.canonical)
     }
     @objc private func zero(){onOptics?(nil)}
     @objc private func play(){onMotion?()}
     #if STUDIO_TEST
     func testChoose(_ index:Int){choose(cards[index])}
     func testSlider(_ index:Int,_ value:Double){knobs[index].doubleValue=value;adjust(knobs[index])}
+    func testPage(){switchPage()}
     func testClear(){zero()}
     func testMotion(){play()}
     #endif

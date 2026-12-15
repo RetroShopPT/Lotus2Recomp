@@ -5,7 +5,7 @@ import MetalFX
 // Public display name. Configuration keys and stable profile IDs are independent.
 enum MonicaHD {
     static let name = "Monica HD Engine"
-    static let revision = "D16"
+    static let revision = "D17"
     static let studio = "Display Studio"
     static let caption = studio + "   /   " + revision
     static let title = name + "  ·  " + studio + " " + revision
