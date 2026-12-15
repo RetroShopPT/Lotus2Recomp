@@ -41,7 +41,7 @@ enum LotusInterfaceProfile {
             .init("interface", InterfaceEngine.name, "IE17 shares CPU selection, Setup Wizard and Max Performance with the optional Paula HD editor. Studio also hosts themes, Quick Settings, controller navigation and Game Archive.", .candidate)
         ]
         // Fixed source literals are covered by the portable profile test.
-        return try! InterfaceProfile(gameTitle:"Ultimate Lotus 2",pages:pages,initialPageID:5,
+        return try! InterfaceProfile(gameTitle:"Ultimate Lotus 2",studioTitle:"Settings",pages:pages,initialPageID:5,
                      initialTheme:.motorsport,themeTitles:[.motorsport:"Lotus Motorsport",.classic:"Classic 1991"],modules:modules)
     }
 }

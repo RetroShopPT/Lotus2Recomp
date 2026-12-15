@@ -2,11 +2,11 @@
 
 The Display page groups controls in cards for timing, scaling, Metal, SDR, HDR and display actions. Next Launch marks deferred effects.
 
-Press Command-comma to open Interface Studio. Design Studio · Auto follows the light or dark appearance of your Mac. Use Interface Theme to select any of the three earlier themes. Shift-Command-D opens Monica HD Engine.
+Press Command-comma to open Settings. Design Studio · Auto follows the light or dark appearance of your Mac. Use Interface Theme to select any of the three earlier themes. Shift-Command-D opens Monica HD Engine.
 
-**Manual edition:** 0.38 | 15 December 2026
+**Manual edition:** 0.39 | 15 December 2026
 
-Private test package 0.38: Monica HD Engine D16, IE17.1, Paula HD Engine RC7 and Controller Dev 13. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
+Private test package 0.39: Monica HD Engine D16, IE17.1, Paula HD Engine RC7 and Controller Dev 13. Native macOS Apple Silicon application with default NEO68K 68000 Timing T3 and Musashi compatibility; private game-derived AOT code is not distributed. The initial private test ZIP can contain a separately supplied lawful reference.adf beside the app. It is validated and copied to Application Support on first normal launch. Future app-only updates do not contain game data.
 
 The C14 CPU revision uses guarded micro-operation batches under the existing Timing T3/RC1 profiles. NC13 supplies the shared OCS Copper decoder, Blitter, CIA input and raster primitives. The original Lotus host calendar and Paula RC7 are retained; the NC13 slot DMA scheduler, AGA and SAGA are not active guest paths. Physical cycle accuracy remains unverified.
 
@@ -21,7 +21,7 @@ Open **Help > User Manual…** for the built-in offline reader. Select a languag
 1. Extract the private recovery package if necessary and open Ultimate Lotus 2.app.
 2. Select the supported ADF when prompted. The app also checks for a validated `reference.adf` in `~/Library/Application Support/Ultimate Lotus 2 Recomp/`.
 3. Wait for the original menu; press Fire (Space or Return) to proceed.
-4. Open Interface Studio with Command-comma to customise the game.
+4. Open Settings with Command-comma to customise the game.
 
 The qualification package has an ad hoc signature and is not notarised. Use only a trusted private package. Do not modify the ADF or disable validation.
 
@@ -33,21 +33,21 @@ The qualification package has an ad hoc signature and is not notarised. Use only
 | Space or Return | Fire |
 | Esc | Pause / resume outside panels |
 | F1 or Control-Command-O | Quick Settings OSD |
-| Command-comma | Interface Studio |
+| Command-comma | Settings |
 | Control-Command-F | Toggle full screen |
 | Control-1 through Control-9 and Control-0 | Ten Studio pages |
 | Help > User Manual… | Built-in manual |
 | Command-Q | Quit |
 
-F5/F9 for save and restore are planned, not available in 0.38. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
+F5/F9 for save and restore are planned, not available in 0.39. The original game's menus and driving rules still apply. Fire can be reassigned in the controller editor.
 
 The new Demoscene pause overlay is shown over the frozen game image when Escape pauses the guest. PAUSING means the current worker request is still settling; wait for PAUSED before pressing Escape again. The overlay follows the shared UI language, consumes no input itself, and does not change guest timing. Audio is suspended, queued host PCM is flushed, and held controls are neutralized. Fresh Escape resumes only after the worker boundary. F1 and Studio retain their own input ownership.
 
-## 3. Ultimate Studio and Quick Settings
+## 3. Settings and Quick Settings
 
 IE17.1 adaptive menu: in Play, choose Shared UI language and Open Menu. The ten-page launcher adapts to the available width. Use arrow keys, Tab/Shift-Tab, Return/Space or Escape; the opt-in controller navigation uses the same directional graph. The selected language applies to the launcher and shared Visual Studio labels, not every legacy control or game-specific description. Seven UI languages are available, including Japanese. The six offline manuals have independent language selection.
 
-Studio pauses gameplay when required and resumes only if it owned the pause. Themes include Lotus Motorsport, Amiga Demoscene and Classic 1991.
+Opening Settings pauses gameplay when required. Closing the window resumes gameplay only if the window initiated the pause. Themes include Lotus Motorsport, Amiga Demoscene and Classic 1991.
 
 | Page | Purpose |
 |---|---|
@@ -69,15 +69,15 @@ Enable Controller navigation (opt-in) under Play to navigate the Studio with a c
 
 IE06 validates the whole F1 draft against the current session and configuration revision, then acknowledges the actual applied settings. Cancel or Escape discards the draft. The Dashboard includes nine host capability areas; availability describes the adapter, not physical hardware qualification.
 
-Open Interface Studio > Play > Max Performance… to review the Mac renderer and current display refresh limit. Select Apply Profile to use Auto refresh, a clean nearest-neighbour picture, reusable Metal textures, NEON comparison when supported, an adaptive queue and Realtime Protection. Smooth Motion is optional above 60 Hz. It adds interpolated frames and extra GPU work. Quit and reopen to finish applying the advanced options. The Amiga clock, CPU and audio stay unchanged. Display refresh is a target, not a measured game frame rate.
+Open Settings > Play > Max Performance… to review the Mac renderer and current display refresh limit. Select Apply Profile to use Auto refresh, a clean nearest-neighbour picture, reusable Metal textures, NEON comparison when supported, an adaptive queue and Realtime Protection. Smooth Motion is optional above 60 Hz. It adds interpolated frames and extra GPU work. Quit and reopen to finish applying the advanced options. The Amiga clock, CPU and audio stay unchanged. Display refresh is a target, not a measured game frame rate.
 
-Interface Studio > Play > Setup Wizard… also offers Max Performance alongside Optimal Performance (60 FPS presentation, sharp nearest pixels, no CRT mask/bloom/interpolation), Balanced (60 FPS, classic monitor, bilinear, subtle PVM grille), Authentic CRT (60 FPS, 4:3 classic monitor, Fine Slot mask, integer scaling, original motion) or Enhanced CRT (Auto presentation, bicubic, Fine Slot, half-resolution bloom and Smooth Motion). Balanced is the recommended starting profile. Review the description and press Apply Profile, or Cancel to leave settings untouched. All profiles enable bounded texture reuse and D10 protection; advanced launch-only effects require quitting and reopening. The wizard changes visual preferences only, preserving CPU, guest timing, volume, controllers and named profiles. These are deterministic starting points, not hardware benchmarks or promises of FPS.
+Settings > Play > Setup Wizard… also offers Max Performance alongside Optimal Performance (60 FPS presentation, sharp nearest pixels, no CRT mask/bloom/interpolation), Balanced (60 FPS, classic monitor, bilinear, subtle PVM grille), Authentic CRT (60 FPS, 4:3 classic monitor, Fine Slot mask, integer scaling, original motion) or Enhanced CRT (Auto presentation, bicubic, Fine Slot, half-resolution bloom and Smooth Motion). Balanced is the recommended starting profile. Review the description and press Apply Profile, or Cancel to leave settings untouched. All profiles enable bounded texture reuse and D10 protection; advanced launch-only effects require quitting and reopening. The wizard changes visual preferences only, preserving CPU, guest timing, volume, controllers and named profiles. These are deterministic starting points, not hardware benchmarks or promises of FPS.
 
 ## 4. Picture and Monica HD Engine D16
 
 ### Display Studio D16
 
-Choose View → Monica HD Engine… or press Shift-Command-D during play. The game pauses and Display Studio D16 opens. Drag the divider to compare your picture with the draft. Press Command-G for the six CRT profiles. Apply or cancel, then close Interface Studio to return to the game. If you had already paused, the game stays paused.
+Choose View → Monica HD Engine… or press Shift-Command-D during play. The game pauses and Display Studio D16 opens. Drag the divider to compare your picture with the draft. Press Command-G for the six CRT profiles. Apply or cancel, then close Settings to return to the game. If you had already paused, the game stays paused.
 
 Pause and choose Open Display Studio… on the Display or CRT Studio page (Shift-Command-D). Choose Sunset or Test card and drag the divider to compare your settings on the left with the draft on the right. Use 2× or 4× to inspect the pixels. Try any of the six looks, then adjust the scanlines, mask, pitch or filter. Revert restores your starting settings. Cancel closes without saving. Apply updates only the picture.
 
@@ -134,17 +134,17 @@ Direct EDR (no bloom) is a new D12 launch-only option, default off. It uses a di
 
 Changing CPU or video timing offers Restart Now or Later. Later saves your choice and leaves the race running on the current profile when you return to play. Restart Now starts a new game. Leave the checkpoint box selected to keep the previous race. If saving fails, the app stays open.
 
-NEO68K 68000 Timing T3 is the experimental default in 0.38. A first-time upgrade from before 0.30 selects T3 once. If you have already run 0.30, your CPU preference is kept. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
+NEO68K 68000 Timing T3 is the experimental default in 0.39. A first-time upgrade from before 0.30 selects T3 once. If you have already run 0.30, your CPU preference is kept. T3 models the order and timing of 68000 memory accesses, prefetch, interrupts and address exceptions. The Lotus chipset still uses approximate timing. Accuracy against a physical Amiga remains unverified.
 
 Musashi 68010 and Musashi 68020 are experimental guest CPU options. They use the existing 24-bit board mapping, chipset and PAL/NTSC clocks. Instruction timing can change the pace of the game. Neither emulates an entire A1200. Use Timing T3 for the default 68000 experience. The launch flags are `--cpu-68010` and `--cpu-68020`.
 
-In Interface Studio > CPU Engine, check the active CPU and the selection for the next launch. Choose Classic 1.0 RC1 for the previous profile or Musashi for compatibility. The app stops on a CPU fault without replaying the instruction. To recover, launch with `--cpu-musashi` and save your preferred CPU in the menu. `--cpu-rc1` and `--cpu-t3` are also available. Hybrid/AOT remains separate and unavailable in this build. The ADF stays on your Mac.
+In Settings > CPU Engine, check the active CPU and the selection for the next launch. Choose Classic 1.0 RC1 for the previous profile or Musashi for compatibility. The app stops on a CPU fault without replaying the instruction. To recover, launch with `--cpu-musashi` and save your preferred CPU in the menu. `--cpu-rc1` and `--cpu-t3` are also available. Hybrid/AOT remains separate and unavailable in this build. The ADF stays on your Mac.
 
 ## 6. Audio
 
 In IE17.1, Engine Dashboard opens Paula HD, CPU Engine, Setup Wizard and Max Performance directly. The RC7 A/V readout compares the generated audio with the emulated clock. It shows the maximum offset in samples and the number of faults, including any packet or field mismatch. A fault invalidates an active recording. The values do not measure headphone latency. Use Original with the fixed buffer as a starting point.
 
-Press Command-comma in a window or full screen, then choose Audio. Interface Studio pauses the game. Select Sound for Original stereo or experimental headphone Spatial 3D. For Digital HD, click Flat, Warm or Clarity or adjust Bass, Mid and Treble (±12 dB), then click Apply Digital HD. Applying EQ replaces Spatial. Use Output & latency to choose the device and buffer and apply both together. Use Capture to arm a recording, return to the game and pause to finish. Choose Live Studio… for the separate live spectrum and meters. A game paused before opening Studio remains paused on return.
+Press Command-comma in a window or full screen, then choose Audio. Opening Settings pauses the game. Select Sound for Original stereo or experimental headphone Spatial 3D. For Digital HD, click Flat, Warm or Clarity or adjust Bass, Mid and Treble (±12 dB), then click Apply Digital HD. Applying EQ replaces Spatial. Use Output & latency to choose the device and buffer and apply both together. Use Capture to arm a recording, return to the game and pause to finish. Choose Live Studio… for the separate live spectrum and meters. A game paused before opening Studio remains paused on return.
 
 Use Master volume and Mute in Audio or Quick Settings. ARK Original stereo PCM at 48 kHz is the default. Audio > Paula HD Engine — Studio… offers optional Digital HD EQ, Spatial 3D for headphones, output device selection and RC7 buffer profiles. Pause the game and stop capture before applying EQ, output or buffer changes; resume with Esc. Original/fixed is recommended. Adaptive, Low Latency and experimental Ultra Low Latency adjust host scheduling, not the guest clock. Device and buffer settings are session-local; failures attempt Original on the system default. Capture can record up to 30 seconds; export completed private stereo FLAC or four RAW4 chip-voice stems while paused, not music-only stems. Do not redistribute captured game audio. Physical route changes, listening and latency need further tests.
 

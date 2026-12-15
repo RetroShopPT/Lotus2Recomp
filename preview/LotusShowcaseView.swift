@@ -110,7 +110,7 @@ final class LotusShowcaseView:NSView {
         default:
             label("NEO68K  //  ARM64",NSRect(x:44,y:67,width:710,height:47),size:35,color:yellow,weight:.heavy)
             label("METAL PRESENTATION   /   PAULA AUDIO",NSRect(x:47,y:116,width:704,height:22),size:18,color:ink)
-            label("INTERFACE STUDIO   •   ORIGINAL GAME ARCHIVE",NSRect(x:47,y:141,width:704,height:22),size:14,color:cyan)
+            label("ULTIMATE LOTUS 2   •   ORIGINAL GAME ARCHIVE",NSRect(x:47,y:141,width:704,height:22),size:14,color:cyan)
         }
         fill(NSRect(x:0,y:265,width:800,height:35),NSColor.black.withAlphaComponent(0.9))
         let scrollText="ORIGINAL PROCEDURAL DEMOSCENE   ///   LOTUS 1991   ///   PRESS ARCHIVE   ///   CAPTURED REPLAY   ///   "

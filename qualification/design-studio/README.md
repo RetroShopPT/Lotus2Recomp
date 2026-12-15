@@ -1,12 +1,12 @@
-# Ultimate Lotus 2 · Progressive 0.38 (38)
+# Ultimate Lotus 2 · Progressive 0.39 (39)
 
-This single-title build starts from the [Monica HD 0.36.1 integration](../monica-hd/README.md). Keep its engine, audio, CPU and updater dependencies. Set DESIGN_STUDIO_SOURCE to interface-engine/InterfaceDesignStudio.swift from [AmigaRecompKit DS01](https://github.com/RetroShopPT/AmigaRecompKit/commit/cb2ac46ffb338be8f88ef28038aa259451136512). The expected SHA-256 is 207ac7ab00eb5f8f4dc09817924cd64bb4c24f87e9c9b6cdd35c927c64ee4bf3.
+This single-title build starts from the [Monica HD 0.36.1 integration](../monica-hd/README.md). Keep its engine, audio, CPU and updater dependencies. Set DESIGN_STUDIO_SOURCE to interface-engine/InterfaceDesignStudio.swift from [AmigaRecompKit DS01](https://github.com/RetroShopPT/AmigaRecompKit/commit/918a71fcac09885212e0566d9603e368e66fb10a). The expected SHA-256 is 9b73263725d028703ba8e5fc0cdbfd8c26036ac13d35a7ddf58e61daa56621d5.
 
-The default Interface Studio appearance uses a static landscape strip, native adaptive surfaces and semantic sidebar icons. The earlier palette selection remains available to other panels and the three explicit themes. The host can set LOTUS_OPEN_STUDIO=1 on a windowed launch to open Display once the game is ready. This does not edit the saved fullscreen setting. Command-comma opens the panel during normal use.
+The default Settings appearance uses a static landscape strip, native adaptive surfaces and semantic sidebar icons. The earlier palette selection remains available to other panels and the three explicit themes. The host can set LOTUS_OPEN_STUDIO=1 on a windowed launch to open Display once the game is ready. This does not edit the saved fullscreen setting. Command-comma opens the panel during normal use.
 
 ## Local verification
 
-Use the private 0.38 translation source folder, the previous signed app, the authorized development keychain and a local reference disk. Keep all private inputs and generated packages out of source control.
+Use the private 0.39 translation source folder, the previous signed app, the authorized development keychain and a local reference disk. Keep all private inputs and generated packages out of source control.
 
 ```sh
 mkdir -p build/prefs
@@ -14,7 +14,7 @@ LOTUS_MONICA_PROOF_DIR="$PWD/build/prefs" make -j3 SWIFTC="swiftc -j8" preview-c
 python3 -B docs/manual/test_manual.py
 sh interface/validation/check_portable.sh "$PWD"
 bash qualification/design-studio/stage-app.sh "$PREVIOUS_APP"
-app="$PWD/build/Release038/Ultimate Lotus 2.app"
+app="$PWD/build/Release039/Ultimate Lotus 2.app"
 "$app/Contents/MacOS/InteractivePreview" --manual-reader-test
 LOTUS_CHECK=display bash qualification/design-studio/check-app.sh "$app" "$PRIVATE_ADF" "$PWD/build/races"
 bash qualification/design-studio/stage-sparkle.sh
@@ -34,3 +34,11 @@ Sparkle found 37 and installed it on quit from disposable copies of both 0.33 an
 Display uses six cards. CRT, playback, input, setup, processor, enhancements and updates also group related controls. The dashboard and archive keep their existing layouts. The embedded Paula editor remains a direct child to preserve its lifecycle. The two native appearance checks assert six non-overlapping Display cards and inspect the background lightness. All 66 preview PASS records and six offline manuals were verified. A disposable 0.37 copy found build 38 and installed it on quit. The executable and manuals matched staging after strict signature verification.
 
 The 0.38 T3 race checks matched the previous PCM digests across 3128 PAL and 3600 forced NTSC fields with zero reported errors and drops.
+
+## 0.39 Settings
+
+Use the shared language for the toolbar gear and the app menu. Commands end in an ellipsis. Titles omit it. Command-comma and the existing action remain unchanged. The settings panel updates the host on language changes. Restoring a backup also refreshes both commands. The offline reader uses its own language selection.
+
+The optimized preview suite produced 67 PASS records, including English to Portuguese and back with window, header and callback assertions. Six manuals passed the offline reader checks. Sparkle installed build 39 on a disposable copy of 38. The staged executable and manuals matched after installation.
+
+Build 39 completed the T3 PAL and forced NTSC race checks with zero reported errors and drops, matching the prior PCM digests.

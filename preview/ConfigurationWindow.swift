@@ -3,7 +3,7 @@ import SwiftUI
 import PDFKit
 import UniformTypeIdentifiers
 
-// Interface Studio — host-side chrome only. No Metal or guest timing changes.
+// Settings — host-side chrome only. No Metal or guest timing changes.
 // AppKit adapter for the reusable, Foundation-only Interface Engine palette.
 private struct StudioChrome {
     let theme: InterfaceTheme
@@ -82,6 +82,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private var featureButtons:[ObjectIdentifier:(LotusStudioAction,InterfaceActionTicket)]=[:]
     private let checkUpdates: (() -> Void)?
     private let showAbout: (() -> Void)?
+    var onLanguageChange: (() -> Void)?
+    private let hostTitle: String
+    private var settingsName: String {
+        InterfaceDesignStudio.settingsTitle(LotusInterfacePreferences.language(themeDefaults).rawValue)
+    }
+    private var settingsContext: String { settingsName+"  ·  "+InterfaceEngine.name+" "+InterfaceEngine.version }
     private let themeDefaults: UserDefaults
     private var studioTheme: InterfaceTheme
     private let interfaceProfile: InterfaceProfile
@@ -109,7 +115,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private var adaptive: Bool { themeDefaults.object(forKey:Self.studioKey) as? Bool ?? true }
     private var chrome: StudioChrome { StudioChrome(theme:studioTheme,adaptive:adaptive) }
     private lazy var strip = InterfaceStudioBanner(title:interfaceProfile.gameTitle,
-        context:"Interface Studio  ·  "+InterfaceEngine.name+" "+InterfaceEngine.version,
+        context:settingsContext,
         symbol:"car.fill",build:"Design Studio  ·  DS01")
     private let pageTitle=NSTextField(labelWithString:"")
     private let pageDetail=NSTextField(wrappingLabelWithString:"")
@@ -142,7 +148,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         controllerNavigation=studioSampler != nil && themeDefaults.bool(forKey:"InterfaceEngine.ControllerNavigation.v1")
         let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:960,height:680),
                           styleMask:[.titled,.closable,.resizable,.utilityWindow],backing:.buffered,defer:false)
-        panel.title=title+" — Interface Studio";panel.isReleasedWhenClosed=false
+        hostTitle=title
+        panel.title=title+" — "+InterfaceDesignStudio.settingsTitle(LotusInterfacePreferences.language(themeDefaults).rawValue);panel.isReleasedWhenClosed=false
         panel.contentMinSize=NSSize(width:850,height:580)
         panel.collectionBehavior.insert(.fullScreenAuxiliary)
         super.init(window:panel);panel.delegate=self;AmigaDemosceneTheme.apply(panel)
@@ -358,13 +365,16 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func confirmReset(){
         guard let w=window else{return}
         let a=NSAlert();a.messageText="Restore game settings?"
-        a.informativeText="This restores the existing game configuration defaults. Your Interface Studio theme, separate controller profiles and SAGA research profiles are not changed."
+        a.informativeText="This restores the existing game configuration defaults. Your interface theme, separate controller profiles and SAGA research profiles are not changed."
         a.addButton(withTitle:"Restore Defaults");a.addButton(withTitle:"Cancel")
         a.beginSheetModal(for:w){[weak self] response in if response == .alertFirstButtonReturn{self?.resetDefaults()}}
     }
     @objc private func languageChanged(_ sender:NSPopUpButton){
         guard InterfaceLanguage.allCases.indices.contains(sender.indexOfSelectedItem) else{return}
         LotusInterfacePreferences.setLanguage(InterfaceLanguage.allCases[sender.indexOfSelectedItem],defaults:themeDefaults)
+        window?.title=hostTitle+" — "+settingsName
+        strip.updateContext(settingsContext)
+        onLanguageChange?()
         render()
     }
     @MainActor @objc private func openAdaptiveMenu(){
@@ -454,7 +464,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     }
     @MainActor @objc private func openSagaGraphics(){
         guard #available(macOS 12.0, *),NSApp.modalWindow==nil,window?.attachedSheet==nil else{return}
-        // Interface Studio is already paused by PreviewApp. Do not change the
+        // Settings is already paused by PreviewApp. Do not change the
         // pause state, scheduler, CRT pipeline, game settings or live backend.
         SagaPreferencesDialog.run(defaults:themeDefaults,capabilities:.currentLotus)
         render()
@@ -590,7 +600,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let erase=NSButton(title:"Clear capture",target:self,action:#selector(clearCapture));erase.isEnabled=eraseCapture != nil && !captureFrames.isEmpty
         let actions=NSStackView(views:[capture,erase]);actions.orientation = .horizontal;actions.spacing=6
         row("Real game demo",actions)
-        note(captureFrames.isEmpty ? "No capture yet. Select Capture gameplay to resume the game and play normally for up to 12 seconds. Reopen Interface Studio to replay the actual guest images." : "Captured \(captureFrames.count) actual guest frames. Replay samples at up to 8 per second, silent, memory-only. This is a preview, not a savestate or original game FPS measurement.")
+        note(captureFrames.isEmpty ? "No capture yet. Select Capture gameplay to resume the game and play normally for up to 12 seconds. Reopen \(settingsName) to replay the actual guest images." : "Captured \(captureFrames.count) actual guest frames. Replay samples at up to 8 per second, silent, memory-only. This is a preview, not a savestate or original game FPS measurement.")
         row("External gameplay",NSButton(title:"Open Amiga longplay…",target:self,action:#selector(openLongplay)))
     }
     private func pressGallery(){
@@ -620,7 +630,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         note("LOTUS TURBO CHALLENGE II  /  COMMODORE AMIGA  /  1991")
         note("Gremlin Graphics • Magnetic Fields. Original manual: English, Deutsch, Français, Italiano. Read locally with page navigation, zoom and a remembered page. Sources open only when requested.")
         row("Manual (PDF)",archiveControls(.manual))
-        note(gameArchive.local(.manual) == nil ? "Manual not imported — use Original source, then Import." : "Private PDF available • read in Interface Studio")
+        note(gameArchive.local(.manual) == nil ? "Manual not imported — use Original source, then Import." : "Private PDF available • read in \(settingsName)")
         let gallery=NSStackView();gallery.orientation = .horizontal;gallery.distribution = .fillEqually;gallery.alignment = .top;gallery.spacing=14
         for item in [LotusArchiveItem.front,.back]{
             let label=NSTextField(labelWithString:item.title);label.font=NSFont.systemFont(ofSize:13,weight:.semibold);label.textColor=chrome.ink
@@ -806,7 +816,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                 }
             }
         }
-        note("Ultimate Lotus 2 • Interface Studio\nRetrobyte / Ultimate MiSTer\nIndependent research port. Original game assets are not included in the source distribution.")
+        note("Ultimate Lotus 2 • \(settingsName)\nRetrobyte / Ultimate MiSTer\nIndependent research port. Original game assets are not included in the source distribution.")
         let b=NSButton(title:"Credits and About…",target:self,action:#selector(openAbout));b.isEnabled=showAbout != nil
         row("About",b)
     }
@@ -964,7 +974,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             let feedbackLabels=LotusInterfacePreferences.language(themeDefaults) == .portuguese ? AmigaFeedbackSettingsPanel.Labels.portuguese:.english
             row(feedbackLabels.title,NSButton(title:feedbackLabels.review+"…",target:self,action:#selector(openFeedbackSettings)))
             note("GamerPro Advanced / Bliss-Box: choose Classic USB HID and open Controller Mapping. Adapter status, pressure snapshot and finite rumble test are explicit paused diagnostics; support depends on firmware and controller. A USB acknowledgement is not proof of motor response.")
-            note("Move: arrows / WASD or D-pad / stick\nFire: Space / Return or gamepad A\nPause: Esc • Interface Studio: Command-,")
+            note("Move: arrows / WASD or D-pad / stick\nFire: Space / Return or gamepad A\nPause: Esc • \(settingsName): Command-,")
         case 5:
             section("Interface & setup","gearshape")
             note("ULTIMATE LOTUS 2  /  "+buildVersion)
@@ -990,7 +1000,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             row("Showcase",NSButton(title:"Demoscene & Game Archive",target:self,action:#selector(openShowcase)))
             row("Play",NSButton(title:"Return to Game",target:self,action:#selector(done)))
             row("Window",NSButton(title:"Toggle Full Screen",target:self,action:#selector(toggleFullscreen)))
-            note("Open Interface Studio with Command-comma in a window or full screen. F1 / Control-Command-O opens Quick Settings over the game in either display mode. Control-Command-F exits or enters game-only fullscreen. If the race was already paused, returning preserves that pause.")
+            note("Open \(settingsName) with Command-comma in a window or full screen. F1 / Control-Command-O opens Quick Settings over the game in either display mode. Control-Command-F exits or enters game-only fullscreen. If the race was already paused, returning preserves that pause.")
         case 6:
             section("Image processing","wand.and.stars")
             row("Soft Picture",toggle(config.softEnabled,#selector(softChanged(_:))))
@@ -1013,7 +1023,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         case 8:
             engineDashboard()
         default:
-            assertionFailure("Unknown Interface Studio page")
+            assertionFailure("Unknown Settings page")
         }
         groupBody = nil
         refreshChrome();refreshStudioFocus();window?.recalculateKeyViewLoop()
@@ -1341,7 +1351,21 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.strip.bounds.height == 74 && panel.strip.bounds.width == panel.rootView.bounds.width)
         precondition(panel.adaptive && panel.window?.appearance == nil)
         print("PASS Lotus 2 Design Studio strip and automatic appearance")
-        precondition(panel.window?.title.contains("Interface Studio") == true)
+        precondition(panel.window?.title.hasSuffix(" — Settings") == true)
+        let languageTest = NSPopUpButton()
+        languageTest.addItems(withTitles:InterfaceLanguage.allCases.map(\.nativeName))
+        var changes = 0
+        panel.onLanguageChange = { changes += 1 }
+        for language in [InterfaceLanguage.portuguese,.english] {
+            languageTest.selectItem(at:InterfaceLanguage.allCases.firstIndex(of:language)!)
+            panel.languageChanged(languageTest)
+            let expected = language == .portuguese ? "Preferências" : "Settings"
+            precondition(panel.window?.title.hasSuffix(" — "+expected) == true)
+            precondition(panel.settingsContext.hasPrefix(expected+"  ·"))
+        }
+        precondition(changes == 2)
+        panel.onLanguageChange = nil
+        print("PASS Settings title, header and language change callback")
         for item in panel.interfaceProfile.pages{tab(item.id);precondition(panel.navButtons.filter{$0.state == .on}.count==1)}
         #if PAULA_HD_RC2
         tab(3)
@@ -1603,7 +1627,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(panel.footerStatus.stringValue.contains("LIVE SETTINGS"))
         panel.window?.close()
         precondition(closes==1)
-        print("PASS: Interface Studio ten pages, three persisted themes, original control bindings, CRT masks, deferred timing, defaults and close")
+        print("PASS: Settings ten pages, three persisted themes, original control bindings, CRT masks, deferred timing, defaults and close")
         // Native adapter smoke test (requires macOS AppKit). Pure routing is tested separately.
         var routed=AmigaGameConfiguration(),routedCloses=0
         let inputPanel=AmigaConfigurationWindow(title:"Input test",configuration:routed,activeEngine:.hybrid,

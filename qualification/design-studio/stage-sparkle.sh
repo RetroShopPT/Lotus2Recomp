@@ -2,23 +2,23 @@
 # Generate a signed update in a fresh local test directory. Never replace a live feed.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-app="$PWD/build/Release038/Ultimate Lotus 2.app"
+app="$PWD/build/Release039/Ultimate Lotus 2.app"
 plist="$app/Contents/Info.plist"
-folder="$PWD/build/Updates-038"
+folder="$PWD/build/Updates-039"
 tools="$SPARKLE_DIR/bin"
 account="ultimatelotus2-progressive"
 pb=/usr/libexec/PlistBuddy
 test ! -e "$folder"
 test "$("$pb" -c 'Print CFBundleIdentifier' "$plist")" = com.retroshoppt.ultimatelotus2.progressive
-test "$("$pb" -c 'Print CFBundleVersion' "$plist")" = 38
-test "$("$pb" -c 'Print CFBundleShortVersionString' "$plist")" = 0.38
+test "$("$pb" -c 'Print CFBundleVersion' "$plist")" = 39
+test "$("$pb" -c 'Print CFBundleShortVersionString' "$plist")" = 0.39
 test "$("$pb" -c 'Print SURequireSignedFeed' "$plist")" = true
 test "$("$pb" -c 'Print SUVerifyUpdateBeforeExtraction' "$plist")" = true
 test "$("$pb" -c 'Print SUPublicEDKey' "$plist")" = "$("$tools/generate_keys" --account "$account" -p)"
 codesign --verify --deep --strict "$app"
 test -z "$(find "$app" -type f \( -iname '*.adf' -o -iname '*.rom' -o -iname '*.dms' -o -iname '*.ipf' -o -iname '*.hdf' \) -print -quit)"
 mkdir "$folder"
-zip="$folder/Ultimate-Lotus2-0.38-38.zip"
+zip="$folder/Ultimate-Lotus2-0.39-39.zip"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
 sig=$("$tools/sign_update" --account "$account" -p "$zip")
 "$tools/sign_update" --account "$account" --verify "$zip" "$sig"
@@ -33,7 +33,7 @@ root=ET.Element("rss",{"version":"2.0"})
 channel=ET.SubElement(root,"channel")
 ET.SubElement(channel,"title").text="Ultimate Lotus 2"
 it=ET.SubElement(channel,"item")
-ET.SubElement(it,"title").text="0.38"
+ET.SubElement(it,"title").text="0.39"
 ET.SubElement(it,"pubDate").text=email.utils.formatdate(usegmt=True)
 ET.SubElement(it,sp("version")).text=info["CFBundleVersion"]
 ET.SubElement(it,sp("shortVersionString")).text=info["CFBundleShortVersionString"]
@@ -47,5 +47,5 @@ ET.ElementTree(root).write(archive.with_name("appcast.xml"),encoding="utf-8",xml
 PY
 "$tools/sign_update" --account "$account" "$folder/appcast.xml"
 "$tools/sign_update" --account "$account" --verify "$folder/appcast.xml"
-(cd "$folder" && shasum -a 256 Ultimate-Lotus2-0.38-38.zip appcast.xml >SHA256SUMS && shasum -a 256 -c SHA256SUMS)
-echo "PASS signed local 0.38 archive and feed"
+(cd "$folder" && shasum -a 256 Ultimate-Lotus2-0.39-39.zip appcast.xml >SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+echo "PASS signed local 0.39 archive and feed"

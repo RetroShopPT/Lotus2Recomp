@@ -343,3 +343,7 @@ The owner selected the single-title app for the Studio design shared by MiSTer S
 ## 15 December 2026 · Ultimate Lotus 2 · Progressive 0.38
 
 The Controller Studio Performance Lab reference informs the center of the preferences window. Preserve the adaptive workspace, grouped cards, icon headings, separators and explicit restart cues. Keep the existing CPU, display, input and update handlers. Continue from experimental/lotus2-design-studio. See [the build record](../qualification/design-studio/README.md) for staging and isolated upgrade checks. Keep release 37 available for recovery.
+
+## 15 December 2026 · Progressive 0.39 · Settings
+
+Use Settings in the English host and the localized equivalent in the other interface languages. Keep Design Studio and Interface Engine as technical names. The shared label provider comes from AmigaRecompKit 918a71f. The original IE17 source manifest remains pinned independently. See the [build record](../qualification/design-studio/README.md). Preserve build 38 for rollback.

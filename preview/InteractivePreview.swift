@@ -58,10 +58,10 @@ private enum PreviewBuild {
     static let updatesAllowed=true
     static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.38 Hybrid — Qualification"
+    static let version="0.39 Hybrid — Qualification"
     static let hybridAvailable=true
     #else
-    static let version="0.38 DS01 — Monica HD Engine"
+    static let version="0.39 DS01 — Monica HD Engine"
     static let hybridAvailable=false
     #endif
 }
@@ -171,6 +171,15 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     private let worker=DispatchQueue(label:"lotus.preview.engine",qos:.userInitiated)
     private let presenter:Presenter,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,initialPath:String?
+    private weak var settingsGear: NSButton?
+    private weak var settingsMenuItem: NSMenuItem?
+    private var settingsCommand: String {
+        InterfaceDesignStudio.settingsTitle(LotusInterfacePreferences.language(defaults).rawValue, command:true)
+    }
+    private func refreshSettingsCommand() {
+        settingsGear?.title = settingsCommand
+        settingsMenuItem?.title = settingsCommand
+    }
     private let activeEngine:AmigaCPUEngine,defaults:UserDefaults
     private let startFullscreen:Bool,fullscreenSmoke:Bool,displaySmoke:Bool
     private let activeVideo:AmigaVideoStandard
@@ -321,8 +330,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.isPaused=true;game.enableSetNeedsDisplay=true;game.delegate=self
         game.pauseAction={[weak self] in self?.pauseButton()}
         game.quickSettingsAction={[weak self] in self?.toggleQuickSettings()}
-        let settingsButton=NSButton(title:"Interface Studio…",target:self,action:#selector(showConfiguration))
-        settingsButton.image=NSImage(systemSymbolName:"gearshape",accessibilityDescription:"Configuration")
+        let settingsButton=NSButton(title:settingsCommand,target:self,action:#selector(showConfiguration))
+        settingsGear=settingsButton
+        settingsButton.image=NSImage(systemSymbolName:"gearshape",accessibilityDescription:nil)
         settingsButton.imagePosition = .imageLeading
         let fullScreen=NSButton(title:"Full Screen",target:self,action:#selector(toggleFullScreen))
         let pause=NSButton(title:"Pause / Resume",target:self,action:#selector(pauseButton))
@@ -415,7 +425,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             #endif
         }
         menu.addItem(.separator())
-        let item=NSMenuItem(title:"Interface Studio…",action:#selector(showConfiguration),keyEquivalent:",")
+        let item=NSMenuItem(title:settingsCommand,action:#selector(showConfiguration),keyEquivalent:",")
+        settingsMenuItem=item
         item.target=self;menu.addItem(item)
         menu.addItem(.separator());menu.addItem(withTitle:"Quit Ultimate Lotus 2",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let backupItem=NSMenuItem();main.addItem(backupItem);let backup=NSMenu(title:"Save & Backup");backupItem.submenu=backup
@@ -732,6 +743,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     do{
                         _=try self.writeSettingsBackup()
                         try incoming.restore(to:self.defaults)
+                        self.refreshSettingsCommand()
                         self.stickSession.clear();self.smartRouting.set(nil);self.controllerProfiles=incoming.controllers;self.resetControllerRuntime();self.studioReturnGate.begin()
                         let changed=LotusLaunchChoice(incoming.configuration).needsPrompt(from:LotusLaunchChoice(self.configuration),active:self.activeChoice)
                         self.applyConfiguration(incoming.configuration,persist:false)
@@ -1085,6 +1097,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 if !self.closing {self.window.makeKeyAndOrderFront(nil);self.window.makeFirstResponder(self.game)}
             })
         panel.requestRestart={[weak self] in self?.offerRestart()}
+        panel.onLanguageChange = { [weak self] in self?.refreshSettingsCommand() }
         configurationPanel=panel;panel.window?.center();panel.showWindow(nil);panel.window?.makeKeyAndOrderFront(nil)
     }
     @objc private func toggleQuickSettings(){

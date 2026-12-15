@@ -1,3 +1,3 @@
-## Ultimate Lotus 2 · Studio preferences
+## Ultimate Lotus 2 · Settings
 
-Press Command-comma and choose Display. Six cards separate timing, scaling, Metal performance, SDR, HDR and display actions. Icons, separators and highlighted percentages make settings easier to scan. Next Launch marks deferred effects. CRT, audio, input and setup also use grouped controls. All three previous themes remain available.
+The gear button and app menu now use the shared interface language. Press Command-comma to open Settings. Changing the language also updates the window title and header immediately. Engine names, shortcuts and saved preferences are unchanged.
