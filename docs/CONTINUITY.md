@@ -123,3 +123,9 @@ Next: trace recent PCs and reads/writes around 0x20df18, identify actual conditi
 This collection checkpoint is independent of the historical single-title preview above. The experimental branch `experimental/trilogy-ie16` brings together the 0.1.6 host at `3e1ef8e` and Copper pause at `22c3fc2`. It uses IE16 for profile names, conflict recovery and mask previews, retains Live Stereo and reduces routine progress label updates during live playback. No updater or stable build changed.
 
 Use the [integration notes](../trilogy/collection/INTERFACE-IE16.md) for kit revisions, [manual](../trilogy/MANUAL.md) for controls and [test record](../trilogy/VALIDATION.md) for measured results. Next, check a physical controller, Escape and focus transitions, listen on speakers and headphones, switch output devices, and measure sustained presentation timing under controlled load. Keep the two kit pins separate until a combined revision passes both UI and audio tests.
+
+## 2026-12-15 — Ultimate Lotus Trilogy 0.1.8 Live (8)
+
+Branch `experimental/trilogy-018-live` combines IE16 (`74d1733`), MG-03D gameplay controls (`6041d79`) and interactive Copper pause (`79a457d`). The independent Live build retains both keyboard search and profile recovery. It uses a single monotonic timer and includes a comparison available only to the native test. The title selector and reference worker retain their previous scope.
+
+See the [build](../trilogy/manual-reader/README.md), [controls](../trilogy/MANUAL.md), [timing procedure](../trilogy/collection/LIVE-018.md) and [measured results](../trilogy/VALIDATION.md). Both short comparisons showed fewer long gaps. A 3,000-field run averaged 47.27 fields/s. Next, isolate the worker and queue costs during sustained runs on an idle Mac, measure actual display presentation, then test physical controllers and output changes. Keep this branch distinct from parallel development builds and keep localized resources in private recovery storage.

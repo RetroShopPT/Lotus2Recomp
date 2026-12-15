@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-VERSION = "0.1.7"
+VERSION = "0.1.8"
 LOCALES = ("en", "pt-PT", "es", "fr", "de", "it", "ja")
 ROOT = Path(__file__).resolve().parents[2]
 MANUAL = ROOT / "trilogy" / "MANUAL.md"
@@ -18,7 +18,7 @@ SOURCES = ROOT / "trilogy" / "manual-reader"
 COLLECTION = ROOT / "trilogy" / "collection"
 INTERFACE = ROOT / "trilogy" / "interface"
 MUSASHI_PIN = "313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd"
-ARK_SESSION_PIN = "114ca5b42d7f786a7df0377936c57d7fa2617c16"
+ARK_SESSION_PIN = "46b007d3f18397602141c44b578e6dfb76913715"
 INTERFACE_PIN = "be90e01c1a950780127900b6df06620b5024fd06"
 
 
@@ -43,6 +43,12 @@ def check_document(path, locale):
         raise ValueError(f"{locale}: missing playback or recovery instructions")
     if "IE16" not in chapters[3] or "macOS" not in chapters[3] or "ESC" not in chapters[2]:
         raise ValueError(f"{locale}: missing keyboard and controller instructions")
+    if any(field not in chapters[2] for field in ("Gamepads + Keys", "Gamepads swapped", "Copper", "Metal")):
+        raise ValueError(f"{locale}: missing gamepad or interactive pause instructions")
+    if any(field not in chapters[7] for field in ("Release controls", "Gaps")):
+        raise ValueError(f"{locale}: missing input or output recovery instructions")
+    if ARK_SESSION_PIN not in text or INTERFACE_PIN not in text:
+        raise ValueError(f"{locale}: missing kit revisions")
     return data, blocks
 
 
@@ -73,6 +79,7 @@ def main():
                ("InterfaceVisualProfileEditor.swift", "InterfaceVisualProfileEditorPanel.swift")]
     if subprocess.run(["git", "-C", str(ark), "diff", "--quiet", ARK_SESSION_PIN, "--",
                        "runtime/ark_session.c", "runtime/ark_session.h", "interface-engine/InterfacePauseOverlay.swift",
+                       "macos/ControllerMapping.swift", "macos/ControllerEngine/ControllerEngineRouting.swift",
                        "runtime/ark_stereo_queue.c", "runtime/ark_stereo_queue.h", "runtime/apple/ARKNative.h",
                        "runtime/apple/ARKRealtimeStereo.swift",
                        "audio/paula_hd/apple/PaulaAdaptiveBuffer.swift",
@@ -122,12 +129,12 @@ def main():
         (resources / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         metadata = {
             "CFBundleName": "Ultimate Lotus Trilogy",
-            "CFBundleDisplayName": "Ultimate Lotus Trilogy - Development",
-            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.ie16.qualification",
+            "CFBundleDisplayName": "Ultimate Lotus Trilogy - Live 0.1.8",
+            "CFBundleIdentifier": "com.retroshoppt.ultimatelotustrilogy.live018.qualification",
             "CFBundleExecutable": "UltimateLotusTrilogy",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": "7",
+            "CFBundleVersion": "8",
             "CFBundleDevelopmentRegion": "en",
             "NSHighResolutionCapable": True,
         }
@@ -146,6 +153,8 @@ def main():
             "-import-objc-header", ark / "runtime/apple/ARKNative.h",
             ark / "runtime/apple/ARKRealtimeStereo.swift", ark / "audio/paula_hd/apple/PaulaAdaptiveBuffer.swift",
             ark / "audio/paula_hd/apple/PaulaAudioRoutes.swift",
+            ark / "macos/ControllerMapping.swift", ark / "macos/ControllerEngine/ControllerEngineRouting.swift",
+            COLLECTION / "LiveGamepads.swift", COLLECTION / "LiveGamepadTests.swift",
             COLLECTION / "LiveStereo.swift", COLLECTION / "LiveStereoTests.swift", stereo,
             SOURCES / "ManualReader.swift", COLLECTION / "CollectionRuntime.swift",
             COLLECTION / "CollectionWindow.swift", COLLECTION / "CollectionDisplayView.swift",

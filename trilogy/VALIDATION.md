@@ -136,3 +136,27 @@ These short samples measure deliveries to the host on a shared development Mac. 
 - Eight AppKit captures covered search, failed apply, saved profile and duplicate entry at 640 × 500 and 1040 × 720 points. A visual check of the smaller profile and conflict screens found the action controls accessible.
 - The synthetic audio clock tests at 47,995, 48,000 and 48,005 frames/s reported zero missing frames with adaptive correction. The package rejected swapped kit inputs. The local ad hoc signature and self-tests passed after ZIP extraction. Each of the seven manuals matched its SHA-256 digest.
 - The linker reduced common-section alignment from 32,768 to 16,384 bytes. The SDK warned about deprecated AVFoundation connection and audio unit APIs. These warnings remain open. No physical gamepad, speaker, headphone or output-switch test was performed. No stable release, updater entry or installation was made.
+
+## Trilogy 0.1.8 Live (8) — delivery timing and three-way integration
+
+15 December 2026 on an Apple M1 Pro running macOS 27.3. [Source revisions, controls and reproducible comparison](collection/LIVE-018.md). The development identifier ends in `live018.qualification`. The app and its manuals are independent of other 0.1.8 builds.
+
+The two short comparisons used the same optimized qualification executable. In Standard, the number of delivery gaps longer than 30 ms fell from 28 to 7. In Big Picture it fell from 17 to 3. Combined, 45 of 998 gaps exceeded 30 ms with polling and 10 of 998 did so with Dispatch. The longer Dispatch run averaged **47.27 fields/s**, below the nominal 50 fields/s. It had 110 long gaps out of 2,999. This remains an experimental build.
+
+| Layout | Timer | Fields | Fields/s | Delivery p95, ms | Gaps >30 ms | Callbacks | Request p95, ms | Service p95, ms | Handoff p95, ms | Stereo frames matched |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard | dispatch | 500 | 49.99 | 22.52 | 7 | 501 | 20.68 | 7.83 | 0.13 | 517568 |
+| Standard | polling | 500 | 49.51 | 30.45 | 28 | 836 | 29.53 | 7.47 | 0.12 | 517568 |
+| Big Picture | polling | 500 | 49.90 | 29.44 | 17 | 886 | 29.54 | 6.78 | 0.08 | 517568 |
+| Big Picture | dispatch | 500 | 50.11 | 22.57 | 3 | 501 | 20.28 | 9.08 | 0.16 | 517568 |
+| Standard | dispatch | 3000 | 47.27 | 27.17 | 110 | 3001 | 23.41 | 16.77 | 0.24 | 2913713 |
+
+The Mac was running other builds during parts of the sequence. A timing sample measures host delivery, which differs from display scanout. The test pauses as soon as the next request is outstanding after the target count. The stereo column includes two subsequent resume segments. The PCM verifier runs offline and drains samples on demand. No hardware route switch, listening test, physical controller or full race was qualified. Longer runs under controlled load are needed.
+
+### Selection and regression checks
+
+- A recheck of 0.1.7 IE16 in Standard reached 50.52 fields/s across 100 fields with a 29.63 ms p95. This was a shorter run under a different load than the earlier results. An intermediate one-shot AppKit timer delivered only 25.24 and 25.75 fields/s in the two layouts. That design was discarded. The final package uses the monotonic timer. The 5 ms comparison mode is restricted to the test executable.
+- The five final runs each started four 1,280-field reference sessions. Alternating PAL and NTSC results matched within each mode. Two synthetic gamepads exercised the input selector, held controls, disconnection, replacement and the neutral return to play. Both pause actions, the attached studio sheet and the worker restart checks passed. The previous renderer and audio tickets could not affect the new session.
+- The paused Metal test verified mask, preset, filter, duplicate correction and profile recall. Eight synthetic AppKit captures covered four editor states at two sizes. Stereo comparisons covered both channels across three graphs per run. Synthetic output clocks of 47,995, 48,000 and 48,005 frames/s reported no missing frames with clock correction enabled.
+- Both mixed kit inputs and an obsolete manual edition were rejected. After ZIP extraction the ad hoc signature and the app self-test passed. The seven offline manuals matched their input SHA-256 values. The test-only polling selector was absent from the packaged executable.
+- The linker reduced common-section alignment from 32,768 to 16,384 bytes. The SDK still warns about the shared audio connection and audio unit APIs. This checkpoint does not change the default branch, installed app or updater.
