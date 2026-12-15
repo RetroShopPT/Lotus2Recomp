@@ -1,6 +1,6 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
-**Ultimate Lotus Trilogy 0.1.9 • [Live Preview](trilogy/collection/LIVE-019.md)** adds a live delivery meter and reads image and audio packets directly into their destination buffers. The Mac test now tracks individual fields through Metal presentation. Start with the [English user manual](trilogy/MANUAL.md), [build instructions](trilogy/manual-reader/README.md) and [validation record](trilogy/VALIDATION.md). This experimental collection has its own build and leaves the single-title preview below unchanged.
+**Ultimate Lotus Trilogy 0.1.9 • [Live Preview](trilogy/collection/LIVE-019.md)** adds a live delivery meter and reads image and audio packets directly into their destination buffers. The [Mac verification procedure](trilogy/collection/LIVE-019.md#verify-the-measurement-window) checks all 3,000 images in each layout and reports Metal presentations separately. Start with the [English user manual](trilogy/MANUAL.md), [build instructions](trilogy/manual-reader/README.md) and [validation record](trilogy/VALIDATION.md). This experimental collection has its own build and leaves the single-title preview below unchanged.
 
 [Copper pause panel](trilogy/collection/PAUSE-OVERLAY.md) — Press Escape in Live Preview. Once the controls appear, use V for Visual Studio or Escape to resume. [Gamepad assignments](trilogy/collection/LIVE-GAMEPADS.md) can be changed while paused.
 

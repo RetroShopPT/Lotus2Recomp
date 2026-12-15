@@ -74,8 +74,16 @@ for layout in 0 1
 do
   TRILOGY_BIG_PICTURE="$layout" TRILOGY_TIMING_FIELDS=3000 \
     "$OUT/collection-qualification" "$MANUALS" "$OUT/protocol-fixture" \
-    "$OUT/lotus2-worker" "$REFERENCE"
+    "$OUT/lotus2-worker" "$REFERENCE" > "$PREVIEWS/layout$layout.log"
 done
+python3 trilogy/collection/check-coverage.py --require-visible \
+  "$PREVIEWS/layout0.log" "$PREVIEWS/layout1.log"
 ```
 
 Each invocation checks deterministic PAL and NTSC runs before the live sample. Layout 0 uses Standard and 1 uses Big Picture. The sample size defaults to 100 and accepts 100 through 3,000 fields. The test uses simulated controllers and compares both audio channels offline. Listen to the speakers and headphones separately during hardware validation.
+
+### Verify the measurement window
+
+The command-line qualification host completes AppKit startup and services up to 16 AppKit-defined events on each pass through the nested run loop. A timer-only loop left window visibility notifications queued even for an ordered window. The diagnostic only dispatches framework events. The regular application already uses the normal AppKit event loop.
+
+The checker requires an uninterrupted run of at least 3,000 fields per layout, complete source and upload counts, coherent Metal counters and a clean restart. The optional visibility check also requires the window visibility flag at every delivery and at least one valid presentation timestamp per layout. Leave the test window unobstructed. If a separate desktop or another window hides it, repeat the test. Omit the option for a raster-only check. A visible window can still have skipped submissions. Always inspect the reported numerator and denominator before interpreting display performance.

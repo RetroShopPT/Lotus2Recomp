@@ -178,3 +178,34 @@ The standalone audit attributed the 23,624 missing rows to zero active planes. T
 The C unit suite passed including COLOR00, palette changes, buffer bounds and DMA continuity. The arm64 app and worker passed strict ad hoc signature verification and the restored app passed 25 self-test checks. The seven manual files matched their inputs and hashes across 56 chapters. The checker rejected seven malformed variants per language. The ZIP SHA-256 is `a5cdb3766ed3268a06e96a1485bfd10409f96216023a3bf36f0df134c184c08b`.
 
 The owner paused the final Standard window run after the renderer change. Final display timing, Big Picture, clock drift, silent output, audible listening and physical controllers remain open. No extended gamepads were detected. An isolated attempt to verify a patch against Integrated did not find the new object target in its extracted tree. Keep that patch out of the verified build. The linker alignment and audio SDK deprecation warnings remain. See [instructions](collection/LIVE-019.md).
+
+## 0.1.9 Live · Resumed verification on 15 December 2026
+
+The original 8f08f70 application and helper are unchanged. Standard and Big Picture first returned all 3,000 images each. The command-line host reported the window visibility flag absent for every field. The initial runs confirmed 809 and 2,439 presentations, respectively. A separate AppKit window probe reproduced a stale visibility flag. Servicing queued AppKit events updated the flag. The revised qualification host completes AppKit startup and dispatches framework events during its nested waits. No keyboard or mouse events are synthesized by this change.
+
+### Repeat with the revised test host
+
+| Layout | Host fields/s | Delivery p95, ms | Intervals over 30 ms | Visibility flag absent | Submitted | Presented | Zero timestamps | Matched stereo frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard | 49.09 | 25.06 | 74 | 307 | 3000 | 2687 | 313 | 2913713 |
+| Big Picture | 47.38 | 26.14 | 99 | 159 | 3000 | 2836 | 164 | 2913713 |
+
+The first revised Standard run had 313 zero timestamps, of which 307 corresponded to images delivered without the visibility flag. Big Picture had 164 zero timestamps, including 159 such images. The checker correctly rejected these samples for the strict visibility test. A further attempt stalled in the wait loop and was stopped without a score. A fully visible pair is still pending.
+
+Each run supplied 3,000 complete images and passed pause, simulated two-port input, profile restoration, stale generation rejection and restart. Four 1,280-field PAL and NTSC runs preceded each sample. Host delivery, Metal timestamps and physical display latency are separate measurements. Load varied, including concurrent offline comparisons during Standard. Use [the coverage checker](collection/LIVE-019.md#verify-the-measurement-window) for the two logs. It rejected a prior 2,159-image log and the original visibility samples in strict mode.
+
+### Renderer and compatibility
+
+The final audit scripts reproduced 2,159 complete, 753 partial and 88 empty fields before the change. With the background path, all 600,000 rows rendered, including 23,624 COLOR00 rows. The paired signed workers preserved all 2,159 earlier images, recovered 841 and matched 2,875,375 live stereo frames. Timing metadata and PCM matched over 4,280 fields. The isolated patch applied to a detached checkout of Integrated a207957. The C unit suite passed and its collection object matched the Live object byte for byte. This check covers the shared renderer only. Integrated and main were left untouched.
+
+### Audio continuity remains open
+
+The ten-minute timing models at 47,995, 48,000 and 48,005 frames/s reported zero missing frames with clock correction. The separate default-device test used zero-valued stereo at 48 kHz. Each trial accounted for all 383,382 submitted frames across two graphs.
+
+| Trial | Longest submission interval, ms | Padding, stereo frames | Total silence added, ms | Exit |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 68.97 | 3,508 | 73.08 | 3 |
+| 2 | 64.92 | 5,150 | 107.29 | 3 |
+| 3 | 30.31 | 0 | 0 | 0 |
+
+Both continuity failures occurred during the first 300-field segment. The later 100-field segments had zero padding. These are aggregate durations, which may span multiple gaps. No physical gamepads were detected. An audible listening test and physical controller checks remain pending. Keep stereo opt-in. Repeat with timestamped queue depth and output callbacks before changing the buffering policy.

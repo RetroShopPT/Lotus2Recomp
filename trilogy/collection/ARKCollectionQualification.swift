@@ -7,6 +7,7 @@ import CryptoKit
         guard args.count == 5 else { throw CollectionError.invalidResource }
         _ = NSApplication.shared
         NSApplication.shared.setActivationPolicy(.accessory)
+        NSApplication.shared.finishLaunching()
         let library = ManualLibrary(root: URL(fileURLWithPath: args[1]))
         let fixture = URL(fileURLWithPath: args[2])
         let worker = URL(fileURLWithPath: args[3])

@@ -872,10 +872,20 @@ final class CollectionWindow: NSWindowController {
     // Qualification uses the real UI owner and timer, not system-wide input.
     func testLiveReference(_ source: URL, audit: StereoAudit) throws {
         guard stereo.isOffline else { throw CollectionError.protocolError("Offline audio required") }
+        // A nested RunLoop services timers but leaves AppKit visibility
+        // changes queued. Dispatch only framework events in this test.
+        func pumpWindowEvents() {
+            for _ in 0..<16 {
+                guard let event = NSApp.nextEvent(matching: .appKitDefined, until: .distantPast,
+                                                   inMode: .default, dequeue: true) else { break }
+                NSApp.sendEvent(event)
+            }
+        }
         func wait(_ message: String, seconds: Double, _ condition: () -> Bool) throws {
             let end = ProcessInfo.processInfo.systemUptime + seconds
             while !condition() && ProcessInfo.processInfo.systemUptime < end {
                 _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+                pumpWindowEvents()
             }
             guard condition() else { throw CollectionError.protocolError(message) }
         }
@@ -1020,6 +1030,7 @@ final class CollectionWindow: NSWindowController {
         let end = ProcessInfo.processInfo.systemUptime + 0.2
         while ProcessInfo.processInfo.systemUptime < end {
             _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+            pumpWindowEvents()
         }
         #if TRILOGY_QUALIFICATION
         screen.probe = nil
