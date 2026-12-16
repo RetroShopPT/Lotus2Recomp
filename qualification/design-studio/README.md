@@ -160,3 +160,19 @@ transfer, hidden/disabled route skipping, boundaries, search isolation
 and unchanged configuration/selection. Physical keyboard/controller,
 spoken VoiceOver, visual focus inspection and Big Picture remain
 unqualified. No installation, stable update or engine promotion.
+
+## DS02 — Independent keyboard focus cue (16 December 2026)
+
+The Auto-theme sidebar inherits the shared top-edge focus segments from
+AmigaRecompKit branch `interface/design-studio-ds02-focus-cue`, exact
+commit `cca8cfe15fe131a595f524905af1448b4f8e5326`. The selection
+underline remains separate; legacy themes and native focus rings are
+unchanged. The configuration fixture checks first-responder cue eligibility
+across arrow navigation, selected route preservation and transfer to search,
+with the cue gated by the window's actual key status.
+Full Apple Silicon preview-check in a fresh build directory (C14, NC13,
+ARK/Paula IE17, Musashi and Sparkle 2.10.1 inputs retained) finished with
+exit 0 and 71 PASS records. Shared tests pass 48 synthetic focus renders
+and 16 eligibility combinations. No physical input, spoken VoiceOver,
+actual key-window activation transition, live OS contrast toggle or human
+visual review was performed. Big Picture remains pending.

@@ -1467,11 +1467,16 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let first = panel.navButtons[0], second = panel.navButtons[1], third = panel.navButtons[2]
         precondition([first.tag,second.tag,third.tag] == [5,1,2])
         if let w = panel.window, w.makeFirstResponder(first), w.firstResponder === first {
+            precondition((first as? InterfaceDesignNavigationButton)?.showsAdaptiveFocusCue == w.isKeyWindow)
+            precondition((second as? InterfaceDesignNavigationButton)?.showsAdaptiveFocusCue == false)
             let down = NSEvent.keyEvent(with:.keyDown, location:.zero, modifierFlags:[.function,.numericPad],
                 timestamp:0, windowNumber:w.windowNumber, context:nil, characters:"\u{F701}",
                 charactersIgnoringModifiers:"\u{F701}", isARepeat:false, keyCode:125)!
             first.keyDown(with:down)
             precondition(w.firstResponder === second)
+            precondition((first as? InterfaceDesignNavigationButton)?.showsAdaptiveFocusCue == false)
+            precondition((second as? InterfaceDesignNavigationButton)?.showsAdaptiveFocusCue == w.isKeyWindow)
+            precondition(panel.navButtons.filter{$0.state == .on}.map(\.tag)==[5])
             precondition(panel.moveNavigationFocus(from:second,step:-1))
             precondition(w.firstResponder === first)
             precondition(!panel.moveNavigationFocus(from:first,step:-1))
@@ -1487,6 +1492,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             second.isHidden=false
             _ = w.makeFirstResponder(panel.searchField)
             precondition(!panel.moveNavigationFocus(from:first,step:1))
+            precondition(panel.navButtons.allSatisfy{ ($0 as? InterfaceDesignNavigationButton)?.showsAdaptiveFocusCue == false })
+            print("PASS DS02 focus cue follows first responder independently of selected route (key-window gated)")
             print("PASS DS02 native keyboard event, focus transfer, disabled/hidden route skip and boundaries")
         } else {
             print("SKIP DS02 native focus transfer: host does not grant sidebar first responder")

@@ -401,3 +401,11 @@ Apple Silicon preview-check: 70 PASS records, exit zero after correcting
 the fixture's display-order assumption. See qualification/design-studio
 for test scope and limitations. Installed 0.39, Sparkle and engines
 remain unchanged.
+
+### DS02 focus cue candidate (2026-12-16)
+
+Shared source pin: AmigaRecompKit cca8cfe15fe131a595f524905af1448b4f8e5326.
+Auto-theme cards distinguish focus (two top segments) from selection
+(bottom underline). Apple Silicon preview-check: exit 0, 71 PASS records.
+See qualification/design-studio/README.md for scope and limitations.
+Installed 0.39, Sparkle and all production engines remain unchanged.
