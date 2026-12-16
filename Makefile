@@ -176,3 +176,36 @@ $(BUILD)/cpu_lab_moira: $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_lab_preview.o nat
 .PHONY: cpu-lab-analyze-check
 cpu-lab-analyze-check:
 	$(PYTHON) -m unittest discover -s native -p 'test_cpu_lab_compare.py' -v
+
+# C05: source-controlled synthetic CPU differential without proprietary data.
+.PHONY: cpu-lab-synthetic
+cpu-lab-synthetic: $(BUILD)/cpu_lab_synthetic_musashi $(BUILD)/cpu_lab_synthetic_moira
+$(BUILD)/cpu_lab_synthetic_musashi: native/cpu_lab_synthetic.c $(OBJECTS) | $(BUILD)
+	$(CC) $(CFLAGS) -Werror -I "$(MUSASHI)" $< $(OBJECTS) -o $@
+$(BUILD)/cpu_lab_synthetic_moira: native/cpu_lab_synthetic.c native/moira_lotus.cpp | $(BUILD)
+	test -f "$(MOIRA_DIR)/Moira.h" && test -f "$(MOIRA_LIB)"
+	$(CC) $(CFLAGS) -Werror -I "$(MUSASHI)" -c native/cpu_lab_synthetic.c -o $(BUILD)/cpu_lab_synthetic.o
+	clang++ -std=c++20 -O3 -I "$(MOIRA_DIR)" -I "$(MUSASHI)" -c native/moira_lotus.cpp -o $(BUILD)/cpu_lab_synthetic_moira_adapter.o
+	clang++ $(BUILD)/cpu_lab_synthetic.o $(BUILD)/cpu_lab_synthetic_moira_adapter.o "$(MOIRA_LIB)" -o $@
+
+# Moira precise-timing mode must be built as a *separate* library with
+# -DMOIRA_PRECISE_TIMING=true; the default Moira lib is fast mode.
+# We do not override the user's original libraries or stable Lotus binaries.
+MOIRA_PRECISE_LIB ?=
+.PHONY: cpu-lab-synthetic-precise
+cpu-lab-synthetic-precise: $(BUILD)/cpu_lab_synthetic_musashi $(BUILD)/cpu_lab_synthetic_moira_precise
+$(BUILD)/cpu_lab_synthetic_moira_precise: native/cpu_lab_synthetic.c native/moira_lotus.cpp | $(BUILD)
+	test -f "$(MOIRA_DIR)/Moira.h" && test -f "$(MOIRA_PRECISE_LIB)"
+	$(CC) $(CFLAGS) -Werror -I "$(MUSASHI)" -c native/cpu_lab_synthetic.c -o $(BUILD)/cpu_lab_synthetic.o
+	clang++ -std=c++20 -O3 -DMOIRA_PRECISE_TIMING=true -I "$(MOIRA_DIR)" -I "$(MUSASHI)" -c native/moira_lotus.cpp -o $(BUILD)/cpu_lab_synthetic_moira_precise_adapter.o
+	clang++ $(BUILD)/cpu_lab_synthetic.o $(BUILD)/cpu_lab_synthetic_moira_precise_adapter.o "$(MOIRA_PRECISE_LIB)" -o $@
+
+# A separate precise-timing build of the Lotus adapter, never replacing the
+# fast-mode library, baseline Musashi preview or installed application.
+$(BUILD)/cpu_lab_moira_precise: $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_lab_preview.o native/moira_lotus.cpp
+	test -f "$(MOIRA_DIR)/Moira.h" && test -f "$(MOIRA_PRECISE_LIB)"
+	clang++ -std=c++20 -O3 -DMOIRA_PRECISE_TIMING=true -I "$(MOIRA_DIR)" -I "$(MUSASHI)" -c native/moira_lotus.cpp -o $(BUILD)/cpu_lab_moira_precise_adapter.o
+	clang++ $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_lab_preview.o $(BUILD)/cpu_lab_moira_precise_adapter.o "$(MOIRA_PRECISE_LIB)" -o $@
+.PHONY: cpu-lab-synthetic-check
+cpu-lab-synthetic-check: cpu-lab-synthetic-precise
+	$(PYTHON) native/cpu_lab_synthetic_compare.py $(BUILD)/cpu_lab_synthetic_musashi $(BUILD)/cpu_lab_synthetic_moira_precise

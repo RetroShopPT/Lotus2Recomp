@@ -765,3 +765,10 @@ instruction-boundary PC/SR/IRQ and custom-register transactions. See
 [CPU Lab 04](docs/CPU-LAB-04.md) for reproduction, tested limitations and
 confirmed frame-413 divergence. No game assets or private traces are stored.
 The stable application and production CPU engines remain unchanged.
+
+## CPU Lab 05 — synthetic IRQ and precise-timing research
+
+A fully synthetic 68000 program compares Musashi with an independent, opt-in
+precise-timing Moira build. The headless Lotus tests remain separate from the
+installed app. See [CPU Lab 05](docs/CPU-LAB-05.md) for the diagnostic evidence,
+reproducible tests, Moira compile flags, and remaining IRQ scheduling caveats.
