@@ -290,7 +290,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let symbols = ["play.fill","display","tv","waveform","gamecontroller.fill",
                        "cpu","slider.horizontal.3","arrow.triangle.2.circlepath","books.vertical","square.grid.2x2.fill"]
         for (index,item) in interfaceProfile.pages.enumerated(){
-            let b=NSButton(title:"  "+item.title,target:self,action:#selector(navigate(_:)))
+            let b=InterfaceDesignNavigationButton(frame:.zero)
+            b.title="  "+item.title;b.target=self;b.action=#selector(navigate(_:))
             b.tag=item.id;b.setButtonType(.pushOnPushOff);b.isBordered=false;b.alignment = .left
             b.font=NSFont.systemFont(ofSize:13,weight:.semibold)
             if symbols.indices.contains(index) {
@@ -368,8 +369,10 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         pageTitle.stringValue=item.title;pageDetail.stringValue=item.detail
         for b in navButtons{
             let active=b.tag==page;b.state=active ? .on:.off
-            b.contentTintColor=active ? t.accent:t.ink
-            b.layer?.backgroundColor=(active ? t.selected:NSColor.clear).cgColor
+            (b as? InterfaceDesignNavigationButton)?.adaptiveCard=adaptive
+            b.contentTintColor=adaptive ? t.ink : (active ? t.accent:t.ink)
+            b.layer?.backgroundColor=adaptive ? NSColor.clear.cgColor : (active ? t.selected:NSColor.clear).cgColor
+            b.needsDisplay=true
         }
         refreshSearchResults()
         themeControl?.selectItem(at:adaptive ? InterfaceTheme.allCases.count : (InterfaceTheme.allCases.firstIndex(of:studioTheme) ?? 0))
@@ -1428,6 +1431,14 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             precondition(!panel.contents.arrangedSubviews.isEmpty)
         }
         precondition(panel.page==5 && panel.navButtons.count==10)
+        precondition(panel.navButtons.allSatisfy{ ($0 as? InterfaceDesignNavigationButton)?.adaptiveCard == true })
+        precondition(panel.navButtons.filter{$0.state == .on}.map(\.tag)==[5])
+        precondition(panel.navButtons.allSatisfy{ !($0.accessibilityLabel() ?? "").isEmpty })
+        panel.openHostPage(2)
+        precondition(panel.navButtons.filter{$0.state == .on}.map(\.tag)==[2])
+        panel.openHostPage(5)
+        print("PASS DS02 navigation cards: adaptive opt-in, exclusive selected state and accessible labels")
+
         let searchOriginal=state, searchUpdateCount=updates
         panel.searchField.stringValue="ÁUDIO"
         panel.searchSettingsChanged(panel.searchField)

@@ -374,3 +374,12 @@ Full native preview-check passed; see qualification/design-studio/README.md.
 Aqua/Dark Aqua captures are synthetic. Human accessibility review, physical
 controller and Big Picture remain pending. The installed 0.39 and Sparkle
 feed are unchanged.
+
+### 2026-12-16 — DS02 adaptive navigation candidate
+
+The isolated navigation branch consumes AmigaRecompKit
+fa1a1ccc1523689d0bc40d45e422781117e982ed. Full Apple Silicon preview-check
+passed with the prior C14, NC13, IE17/Paula and Sparkle pins. The installed
+0.39 release and explicit legacy themes are unchanged. Next: qualify
+real card rendering, non-color selection/focus cues in high contrast,
+live accessibility refresh, and Big Picture without changing guest state.

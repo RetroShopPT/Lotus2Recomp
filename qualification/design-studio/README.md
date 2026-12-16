@@ -106,3 +106,19 @@ system contrast toggle, physical controller or spoken VoiceOver test was
 performed. The existing source-only search changes were carried from an
 uncommitted isolated DS02 worktree, leaving that original untouched.
 No app installation, update feed or engine promotion occurred.
+
+## DS02 — Adaptive navigation cards (16 December 2026)
+
+The ten sidebar route buttons now opt in to shared native DS02 drawing
+only in Design Studio Auto. Native button actions, keyboard equivalents,
+accessibility labels and search routing are preserved. Selected, pressed
+and disabled appearances use the shared palette; selection remains a
+native button state. The explicit legacy themes retain their prior chrome.
+The shared source pin is AmigaRecompKit
+`interface/design-studio-ds02-navigation`,
+`fa1a1ccc1523689d0bc40d45e422781117e982ed`.
+The existing Apple Silicon preview-check passed, including a new assertion
+for exclusive selection, opt-in and accessible labels. Synthetic navigation
+renders are not a physical controller, spoken VoiceOver, live system
+contrast or human visual review. A stronger shape cue in high contrast
+and Big Picture remain future work. No Sparkle publication or installation.
