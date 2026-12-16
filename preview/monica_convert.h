@@ -26,7 +26,9 @@ int monica_rgba_to_bgra_rect(uint8_t *dst,const uint8_t *src,
  * than exact in-place (matching pointers and strides), including intersecting
  * row padding; no output data are modified on a validation failure.
  * This API still requires the caller to truthfully describe its allocations.
- * Use this for external/untrusted surface descriptions. */
+ * Use this for external/untrusted surface descriptions. The optional
+ * actual-backend output remains untouched when validation fails. It must not
+ * alias either pixel buffer; lengths must truthfully describe allocations. */
 int monica_rgba_to_bgra_checked(uint8_t *dst,size_t dst_length,
                                const uint8_t *src,size_t src_length,
                                size_t width,size_t height,

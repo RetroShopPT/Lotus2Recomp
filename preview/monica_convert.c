@@ -54,10 +54,14 @@ int monica_rgba_to_bgra_checked(uint8_t *dst,size_t dst_length,
                                size_t dst_stride,size_t src_stride,
                                enum monica_convert_backend requested,
                                enum monica_convert_backend *actual) {
-    if (actual) *actual=MONICA_CONVERT_NEON;
+    /* Preserve backend output on invalid requests. Caller-owned status
+     * storage is only touched after a successful conversion. */
     if (requested!=MONICA_CONVERT_NEON && requested!=MONICA_CONVERT_VIMAGE &&
         requested!=MONICA_CONVERT_AUTO) return 0;
-    if (!width || !height) return 1;
+    if (!width || !height) {
+        if (actual) *actual=MONICA_CONVERT_NEON;
+        return 1;
+    }
     if (!src || !dst || width>SIZE_MAX/4) return 0;
     const size_t row=width*4;
     if (dst_stride<row || src_stride<row) return 0;

@@ -117,8 +117,10 @@ static void checked_cases(void){
                src[i+2]==copy[i] && src[i+3]==copy[i+3]);
     }
     memcpy(src,copy,sizeof src);
+    actual=MONICA_CONVERT_AUTO;
     assert(!monica_rgba_to_bgra_checked(dst,160,src,160,3,2,28,20,
                                        (enum monica_convert_backend)99,&actual));
+    assert(actual==MONICA_CONVERT_AUTO);
     assert(!monica_rgba_to_bgra_checked(dst,160,src,160,3,2,11,20,
                                        MONICA_CONVERT_AUTO,&actual));
     assert(!monica_rgba_to_bgra_checked(dst,160,src,160,3,2,28,11,

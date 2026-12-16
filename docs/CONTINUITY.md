@@ -363,3 +363,7 @@ The D21 research branch adds `monica_rgba_to_bgra_checked` to the optional D20 C
 ## 16 December 2026 — Monica HD D22 deterministic CPU converter qualification
 
 This experimental checkpoint adds 8,000 reproducible synthetic stress fixtures for the optional checked D21 RGBA/BGRA CPU converter, plus an opt-in macOS ASan/UBSan gate on both compiled NEON and forced scalar backends. Code and regression tests remain separate from the installed Lotus app and Sparkle. See [D22](DISPLAY-ENGINE-D22.md).
+
+## 16 December 2026 — Monica HD D23 protected-page safety
+
+D23 follows the separate experimental D22 CPU converter, adds protected source/destination allocation boundary testing and preserves the actual-backend output on invalid calls. See [D23](DISPLAY-ENGINE-D23.md). This is not a game-renderer integration or Sparkle release; D16–D22 remain intact.

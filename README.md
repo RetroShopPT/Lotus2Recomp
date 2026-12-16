@@ -836,3 +836,7 @@ See [D21](docs/DISPLAY-ENGINE-D21.md). A checked surface conversion interface re
 ## Monica HD D22 CPU safety qualification
 
 See [D22](docs/DISPLAY-ENGINE-D22.md). The optional sanitizer and deterministic fuzz corpus exercise the shared checked converter without changing the app.
+
+## Monica HD D23 CPU buffer safety
+
+See [D23](docs/DISPLAY-ENGINE-D23.md) for protected-page tests of the checked RGBA/BGRA converter, without changing the installed Lotus app or its renderer.
