@@ -18,6 +18,8 @@
 	<string>0.40</string>
 	<key>CFBundleVersion</key>
 	<string>40</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.games</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>27.3</string>
 	<key>NSAppTransportSecurity</key>
