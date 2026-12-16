@@ -176,3 +176,29 @@ exit 0 and 71 PASS records. Shared tests pass 48 synthetic focus renders
 and 16 eligibility combinations. No physical input, spoken VoiceOver,
 actual key-window activation transition, live OS contrast toggle or human
 visual review was performed. Big Picture remains pending.
+
+## DS02 — Large navigation candidate (16 December 2026)
+
+Play > Interface & setup now offers Large navigation (TV) in the Auto
+appearance. The host-only preference defaults to off; explicitly chosen
+legacy themes remain compact. At content sizes of at least 850 x 680,
+sidebar cards grow to 36 points (15-point labels); at 850 x 760 they
+reach 44 points (16-point labels). Smaller windows return to 28/13.
+Resizing changes constraints and fonts in place, without rebuilding the
+sidebar, choosing a route, or changing the guest configuration. Search
+aliases include Big Picture, TV-oriented wording and Portuguese televisão;
+filtering does not shrink the targets. This is not a full Big Picture mode.
+
+Shared source pin: AmigaRecompKit branch
+`interface/design-studio-ds02-large-navigation`, commit
+`426db7fbfed54b1afc6f04910a8d1a769bf01b68`.
+`InterfaceDesignCardAppKit.swift` SHA-256:
+`6cded4c859c2a1ab674fda9b1f2d970dd4e277dfbcbe7328813d96c3a895f4de`.
+Full native ARM64 preview-check completed in a separate build directory
+with C14, NC13, IE17/Paula, Musashi and Sparkle 2.10.1: exit 0, 72 PASS
+records, including resize/search/route/configuration isolation. The
+shared AppKit geometry test passed 112 combinations and two invalid
+sizes plus preceding appearance and focus tests. Manual release content
+and private translations remain unchanged. Actual TV viewing, full-screen
+Big Picture controls, physical controller use, spoken VoiceOver, and
+human visual review remain unqualified. No installation or feed change.

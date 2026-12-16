@@ -117,6 +117,23 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let rootView=StudioBackground(), sidebarView=StudioBackground()
     private let contents=NSStackView(), scroll=NSScrollView()
     private static let studioKey = "Lotus2.DesignStudio.v1"
+    private static let largeNavigationKey = "Lotus2.DesignStudio.LargeNavigation.v1"
+    private var largeNavigation: Bool { themeDefaults.bool(forKey:Self.largeNavigationKey) }
+    private var navigationHeights=[NSLayoutConstraint]()
+    private var currentNavigationMetrics: InterfaceDesignCardAppKit.NavigationMetrics?
+    private func refreshNavigationMetrics() {
+        let metrics=InterfaceDesignCardAppKit.navigationMetrics(adaptive:adaptive,
+            largeRequested:largeNavigation,contentSize:rootView.bounds.size)
+        guard metrics != currentNavigationMetrics else { return }
+        currentNavigationMetrics=metrics
+        for height in navigationHeights { height.constant=metrics.height }
+        for button in navButtons { button.font=NSFont.systemFont(ofSize:metrics.fontSize,weight:.semibold) }
+    }
+    @objc private func largeNavigationChanged(_ sender:NSButton) {
+        guard adaptive else { return }
+        themeDefaults.set(sender.state == .on,forKey:Self.largeNavigationKey)
+        refreshNavigationMetrics()
+    }
     private var adaptive: Bool { themeDefaults.object(forKey:Self.studioKey) as? Bool ?? true }
     private var chrome: StudioChrome { StudioChrome(theme:studioTheme,adaptive:adaptive) }
     private lazy var strip = InterfaceStudioBanner(title:interfaceProfile.gameTitle,
@@ -126,7 +143,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private let searchInfo=NSTextField(labelWithString:"")
     private lazy var searchIndex:InterfaceDesignSearchIndex = {
         let aliases:[Int:[String]] = [
-            5:["jogar","jogo","setup","assistente","wizard","max performance","desempenho"],
+            5:["jogar","jogo","setup","assistente","wizard","max performance","desempenho","large navigation","big picture","television","televisão"],
             1:["imagem","ecrã","ecran","monitor","metalfx","video","vídeo","fps","promocao","promotion","refresh","hdr"],
             2:["máscara","mascaras","máscaras","shadow","shadow mask","scanlines","fosforo","fósforo","crt"],
             3:["som","áudio","audio","volume","paula","equalizador","eq","headphones","buffer","gravação"],
@@ -310,7 +327,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             b.setAccessibilityLabel(item.title)
             nav.addArrangedSubview(b)
             b.widthAnchor.constraint(equalTo:nav.widthAnchor).isActive=true
-            b.heightAnchor.constraint(equalToConstant:28).isActive=true
+            let height=b.heightAnchor.constraint(equalToConstant:28)
+            height.isActive=true;navigationHeights.append(height)
             navButtons.append(b)
         }
         let themeLabel=NSTextField(labelWithString:"INTERFACE THEME")
@@ -378,6 +396,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             b.layer?.backgroundColor=adaptive ? NSColor.clear.cgColor : (active ? t.selected:NSColor.clear).cgColor
             b.needsDisplay=true
         }
+        refreshNavigationMetrics()
         refreshSearchResults()
         themeControl?.selectItem(at:adaptive ? InterfaceTheme.allCases.count : (InterfaceTheme.allCases.firstIndex(of:studioTheme) ?? 0))
         updateReadouts()
@@ -1080,6 +1099,10 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             note("ULTIMATE LOTUS 2  /  "+buildVersion)
             let language=LotusInterfacePreferences.language(themeDefaults)
             row("Shared UI language",pop(InterfaceLanguage.allCases.map(\.nativeName),InterfaceLanguage.allCases.firstIndex(of:language) ?? 0,#selector(languageChanged(_:))))
+            let large=toggle(largeNavigation,#selector(largeNavigationChanged(_:)))
+            large.isEnabled=adaptive
+            row("Large navigation (TV)",large)
+            note("In Design Studio · Auto, larger sidebar cards appear when the window has room. Enlarge the Settings window for 44-point targets. This does not change game video, timing or controller settings.")
             if readVisual != nil {
                 if #available(macOS 12.0, *) {
                     row(InterfaceText.menu.text(language),NSButton(title:InterfaceText.open.text(language)+" "+InterfaceText.menu.text(language),target:self,action:#selector(openAdaptiveMenu)))
@@ -1499,6 +1522,35 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             print("SKIP DS02 native focus transfer: host does not grant sidebar first responder")
         }
         precondition(panel.page == 5 && state == keyboardOriginal && updates == keyboardUpdates)
+        let largeOriginal=state, largeUpdates=updates
+        let largeToggle=controls(panel.contents).compactMap{$0 as? NSButton}.first{$0.action == #selector(largeNavigationChanged(_:))}!
+        precondition(largeToggle.isEnabled && largeToggle.state == .off)
+        let originalSize=panel.window!.contentView!.bounds.size
+        for height in [CGFloat(580),680,760,580] {
+            panel.window!.setContentSize(NSSize(width:960,height:height))
+            panel.window!.contentView!.layoutSubtreeIfNeeded()
+            largeToggle.state = .on
+            panel.largeNavigationChanged(largeToggle)
+            let expected=InterfaceDesignCardAppKit.navigationMetrics(adaptive:true,largeRequested:true,
+                contentSize:panel.rootView.bounds.size)
+            precondition(panel.navigationHeights.allSatisfy{$0.constant == expected.height})
+            precondition(panel.navButtons.allSatisfy{$0.font?.pointSize == expected.fontSize})
+            precondition(panel.navButtons.filter{$0.state == .on}.map(\.tag)==[5])
+            panel.searchField.stringValue="big picture"
+            panel.searchSettingsChanged(panel.searchField)
+            precondition(panel.navButtons.filter{!$0.isHidden}.map(\.tag)==[5])
+            precondition(panel.navigationHeights.allSatisfy{$0.constant == expected.height})
+            panel.searchField.stringValue=""
+            panel.searchSettingsChanged(panel.searchField)
+        }
+        largeToggle.state = .off
+        panel.largeNavigationChanged(largeToggle)
+        panel.window!.setContentSize(originalSize)
+        panel.refreshNavigationMetrics()
+        precondition(panel.navigationHeights.allSatisfy{$0.constant==28})
+        precondition(!testDefaults.bool(forKey:Self.largeNavigationKey))
+        precondition(panel.page==5 && state==largeOriginal && updates==largeUpdates)
+        print("PASS DS02 opt-in large navigation: resize, search, route and game configuration isolation")
         let searchOriginal=state, searchUpdateCount=updates
         panel.searchField.stringValue="ÁUDIO"
         panel.searchSettingsChanged(panel.searchField)
@@ -1862,6 +1914,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(routedCloses==1)
         print("PASS: Studio native controller focus, page routing, slider target/action and close")
     }
+    func windowDidResize(_ notification:Notification){refreshNavigationMetrics()}
     func windowDidResignKey(_ notification:Notification){studioInput.reset()}
     func windowDidBecomeKey(_ notification:Notification){studioInput.reset()}
     func windowWillClose(_ notification:Notification){closingStudio=true;audioPageActive=false;closeStick();closeInputMonitor();closeSmartAssign();featureButtons.removeAll();if let sheet=feedbackSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};feedbackSheet=nil;invalidateMenu?();invalidateMenu=nil;menuCommand=nil;if let sheet=menuSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};menuSheet=nil;invalidateVisualSheet?();invalidateVisualSheet=nil;if let sheet=visualSheet,window?.attachedSheet===sheet{window?.endSheet(sheet,returnCode:.cancel)};visualSheet=nil;inputTimer?.invalidate();inputTimer=nil;studioInput.reset();clearStudioHighlight();showcase?.pause();showcase=nil;archiveReader?.close();archiveReader=nil;closed()}

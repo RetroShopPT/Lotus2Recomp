@@ -409,3 +409,15 @@ Auto-theme cards distinguish focus (two top segments) from selection
 (bottom underline). Apple Silicon preview-check: exit 0, 71 PASS records.
 See qualification/design-studio/README.md for scope and limitations.
 Installed 0.39, Sparkle and all production engines remain unchanged.
+
+## 16 December 2026 — DS02 large navigation
+
+Source-only candidate from the focus-cue checkpoint, pinned to shared
+AmigaRecompKit 426db7fbfed54b1afc6f04910a8d1a769bf01b68. Auto appearance
+has an opt-in host preference for 28/36/44-point sidebar navigation based
+on available content size. Legacy themes, native actions and the selected
+route are preserved; search filtering does not affect target size. Full
+ARM64 preview-check: exit 0, 72 PASS records. See qualification/design-studio/README.md.
+No installed app, Sparkle, guest CPU or other engine change. Next: review
+actual layout and prototype larger content controls and controller focus
+without changing game state; qualify on a TV before promoting Big Picture.
