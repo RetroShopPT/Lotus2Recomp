@@ -293,6 +293,10 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             let b=InterfaceDesignNavigationButton(frame:.zero)
             b.title="  "+item.title;b.target=self;b.action=#selector(navigate(_:))
             b.tag=item.id;b.setButtonType(.pushOnPushOff);b.isBordered=false;b.alignment = .left
+            b.onKeyboardStep = { [weak self, weak b] step in
+                guard let self = self, let b = b else { return false }
+                return self.moveNavigationFocus(from: b, step: step)
+            }
             b.font=NSFont.systemFont(ofSize:13,weight:.semibold)
             if symbols.indices.contains(index) {
                 b.image = NSImage(systemSymbolName:symbols[index],accessibilityDescription:nil)
@@ -424,6 +428,16 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         controlIndex=nil
         clearStudioHighlight()
         refreshStudioFocus()
+    }
+    /// Keyboard arrows move focus only; native Space/action selects the page.
+    /// Search results constrain the eligible route list; never mutate settings.
+    private func moveNavigationFocus(from button: NSButton, step: Int) -> Bool {
+        guard adaptive, let w = window, w.firstResponder === button else { return false }
+        let eligible = navButtons.filter { !$0.isHiddenOrHasHiddenAncestor && $0.isEnabled }
+        guard let id = InterfaceDesignCardAppKit.adjacentRoute(from: button.tag, step: step,
+                    eligible: eligible.map({$0.tag})),
+              let destination = eligible.first(where: {$0.tag == id}) else { return false }
+        return w.makeFirstResponder(destination) && w.firstResponder === destination
     }
     @objc private func navigate(_ b:NSButton){openHostPage(b.tag)}
     func openHostPage(_ pageID:Int){
@@ -1447,6 +1461,37 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         }
         print("PASS DS02 navigation cards: adaptive opt-in, exclusive selected state, shape cue eligibility and accessible labels")
 
+        // A native first responder may depend on the host keyboard-access
+        // preference. Verify the actual focus transfer where it is allowed.
+        let keyboardOriginal = state, keyboardUpdates = updates
+        let first = panel.navButtons[0], second = panel.navButtons[1], third = panel.navButtons[2]
+        precondition([first.tag,second.tag,third.tag] == [5,1,2])
+        if let w = panel.window, w.makeFirstResponder(first), w.firstResponder === first {
+            let down = NSEvent.keyEvent(with:.keyDown, location:.zero, modifierFlags:[.function,.numericPad],
+                timestamp:0, windowNumber:w.windowNumber, context:nil, characters:"\u{F701}",
+                charactersIgnoringModifiers:"\u{F701}", isARepeat:false, keyCode:125)!
+            first.keyDown(with:down)
+            precondition(w.firstResponder === second)
+            precondition(panel.moveNavigationFocus(from:second,step:-1))
+            precondition(w.firstResponder === first)
+            precondition(!panel.moveNavigationFocus(from:first,step:-1))
+            second.isEnabled=false
+            precondition(panel.moveNavigationFocus(from:first,step:1))
+            precondition(w.firstResponder === third)
+            precondition(panel.moveNavigationFocus(from:third,step:-1))
+            precondition(w.firstResponder === first)
+            second.isEnabled=true
+            second.isHidden=true
+            precondition(panel.moveNavigationFocus(from:first,step:1))
+            precondition(w.firstResponder === third)
+            second.isHidden=false
+            _ = w.makeFirstResponder(panel.searchField)
+            precondition(!panel.moveNavigationFocus(from:first,step:1))
+            print("PASS DS02 native keyboard event, focus transfer, disabled/hidden route skip and boundaries")
+        } else {
+            print("SKIP DS02 native focus transfer: host does not grant sidebar first responder")
+        }
+        precondition(panel.page == 5 && state == keyboardOriginal && updates == keyboardUpdates)
         let searchOriginal=state, searchUpdateCount=updates
         panel.searchField.stringValue="ÁUDIO"
         panel.searchSettingsChanged(panel.searchField)

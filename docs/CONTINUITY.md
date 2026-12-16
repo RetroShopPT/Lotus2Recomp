@@ -392,3 +392,12 @@ underline independent of colour. Existing page routing and legacy themes
 are retained. Apple Silicon preview-check: exit 0, 69 PASS records.
 See qualification/design-studio/README.md for scope and limitations.
 Installed 0.39, Sparkle and all production engines remain unchanged.
+
+### DS02 keyboard focus candidate (2026-12-16)
+
+Shared source pin: AmigaRecompKit c02c8f232f7829902d6b194af705ce398dc6cf4d.
+Opt-in native sidebar arrow focus navigation, separate from selection.
+Apple Silicon preview-check: 70 PASS records, exit zero after correcting
+the fixture's display-order assumption. See qualification/design-studio
+for test scope and limitations. Installed 0.39, Sparkle and engines
+remain unchanged.

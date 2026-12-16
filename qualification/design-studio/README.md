@@ -138,3 +138,25 @@ ARK/Paula IE17, Musashi and Sparkle 2.10.1 inputs retained) passed with
 No live system contrast toggle, spoken VoiceOver, keyboard-focus
 qualification, physical controller or human visual review was performed.
 Big Picture is pending; no installation or update publication.
+
+## DS02 — Keyboard focus navigation (16 December 2026)
+
+The Auto-theme sidebar accepts unmodified Up/Down only while an adaptive
+navigation button is first responder. Focus moves in displayed route
+order, skipping hidden and disabled buttons; page selection and native
+Space/action remain separate. Modified shortcuts and other controls
+retain native handling. At a boundary or failed focus transfer, native
+AppKit handling resumes. No guest or persisted settings are modified.
+
+Shared source pin: AmigaRecompKit branch
+`interface/design-studio-ds02-keyboard`,
+`c02c8f232f7829902d6b194af705ce398dc6cf4d`.
+The Apple Silicon preview-check passed with 70 PASS records, exit zero,
+using the existing C14, NC13, IE17/Paula, Musashi and Sparkle 2.10.1
+inputs. The initial fixture incorrectly assumed numeric page IDs were
+in display order; the corrected test uses the actual sidebar order
+(5, 1, 2). It verifies a synthetic native key event, first responder
+transfer, hidden/disabled route skipping, boundaries, search isolation
+and unchanged configuration/selection. Physical keyboard/controller,
+spoken VoiceOver, visual focus inspection and Big Picture remain
+unqualified. No installation, stable update or engine promotion.
