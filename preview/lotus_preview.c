@@ -222,9 +222,21 @@ extern void lotus_moira_reset(void),lotus_moira_jump(uint32_t),lotus_moira_irq(u
 extern uint32_t lotus_moira_pc(void),lotus_moira_d(unsigned),lotus_moira_a(unsigned);
 extern void lotus_moira_set_d(unsigned,uint32_t),lotus_moira_set_a(unsigned,uint32_t),lotus_moira_set_sr(uint16_t);
 extern int64_t lotus_moira_step(void);
+extern uint16_t lotus_moira_sr(void);
+extern uint32_t lotus_moira_usp(void),lotus_moira_isp(void);
+extern uint64_t lotus_moira_clock(void);
 static int moira_selected;
 int lotus_preview_select_moira(void){if(opened)return 0;moira_selected=1;return 1;}
-static unsigned guest_get(m68k_register_t r){if(!moira_selected)return m68k_get_reg(NULL,r);if(r==M68K_REG_PC)return lotus_moira_pc();if(r>=M68K_REG_D0&&r<=M68K_REG_D7)return lotus_moira_d(r-M68K_REG_D0);if(r>=M68K_REG_A0&&r<=M68K_REG_A7)return lotus_moira_a(r-M68K_REG_A0);abort();}
+static unsigned guest_get(m68k_register_t r){
+ if(!moira_selected)return m68k_get_reg(NULL,r);
+ if(r==M68K_REG_PC)return lotus_moira_pc();
+ if(r>=M68K_REG_D0&&r<=M68K_REG_D7)return lotus_moira_d(r-M68K_REG_D0);
+ if(r>=M68K_REG_A0&&r<=M68K_REG_A7)return lotus_moira_a(r-M68K_REG_A0);
+ if(r==M68K_REG_SR)return lotus_moira_sr();
+ if(r==M68K_REG_USP)return lotus_moira_usp();
+ if(r==M68K_REG_ISP)return lotus_moira_isp();
+ abort();
+}
 static void guest_set(m68k_register_t r,unsigned v){if(!moira_selected){m68k_set_reg(r,v);return;}if(r==M68K_REG_PC)lotus_moira_jump(v);else if(r>=M68K_REG_D0&&r<=M68K_REG_D7)lotus_moira_set_d(r-M68K_REG_D0,v);else if(r>=M68K_REG_A0&&r<=M68K_REG_A7)lotus_moira_set_a(r-M68K_REG_A0,v);else abort();}
 #else
 int lotus_preview_select_moira(void){return 0;}

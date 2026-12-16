@@ -21,6 +21,10 @@ extern "C" void lotus_moira_jump(uint32_t pc){cpu.jump(pc);}
 extern "C" uint32_t lotus_moira_pc(){return cpu.getPC0();}
 extern "C" void lotus_moira_irq(unsigned level){cpu.setIPL(level&7);}
 extern "C" int64_t lotus_moira_step(){return cpu.execute();}
+extern "C" uint16_t lotus_moira_sr(){return cpu.getSR();}
+extern "C" uint32_t lotus_moira_usp(){return cpu.getUSP();}
+extern "C" uint32_t lotus_moira_isp(){return cpu.getISP();}
+extern "C" uint64_t lotus_moira_clock(){return static_cast<uint64_t>(cpu.getClock());}
 extern "C" uint32_t lotus_moira_d(unsigned n){return cpu.getD(n&7);}
 extern "C" uint32_t lotus_moira_a(unsigned n){return cpu.getA(n&7);}
 extern "C" void lotus_moira_set_d(unsigned n,uint32_t v){cpu.setD(n&7,v);}
