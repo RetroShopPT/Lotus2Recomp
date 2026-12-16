@@ -847,6 +847,16 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             }else{
                 note(hybridAvailable ? "Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet." : "Musashi is the available compatibility engine in this build. CPU selection applies at the next launch.")
             }
+            section("CPU Benchmark","chart.bar.xaxis")
+            note("68000 only • Last gameplay snapshot, not a controlled benchmark. Enable FPS diagnostics and play before opening Settings.")
+            row("Active processor",NSTextField(labelWithString:activeEngine.title))
+            for (module,labels) in [("cpu",["Guest cycle count"]),("chipset",["Guest fields","Blitter operations"]),("display",["Guest fields/s","Render draws/s","Render errors"]),("audio",["Queued PCM frames","Host renderer"])] {
+                for label in labels {
+                    let value=dashboardSnapshot[module]?.first(where:{$0.label==label})?.value ?? "—"
+                    row(label,NSTextField(labelWithString:value))
+                }
+            }
+            note("Instruction accuracy, DMA timing and host CPU utilisation require a controlled comparison. Moira and XTREME are not linked in this build. No accuracy or performance score is inferred from these counters.")
         case 1:
             section("Timing & refresh","timer")
             displayStudioRow()
