@@ -217,6 +217,20 @@ unsigned lotus_preview_neo68k_available(void){
  return 0;
 #endif
 }
+#ifdef LOTUS_MOIRA
+extern void lotus_moira_reset(void),lotus_moira_jump(uint32_t),lotus_moira_irq(unsigned);
+extern uint32_t lotus_moira_pc(void),lotus_moira_d(unsigned),lotus_moira_a(unsigned);
+extern void lotus_moira_set_d(unsigned,uint32_t),lotus_moira_set_a(unsigned,uint32_t),lotus_moira_set_sr(uint16_t);
+extern int64_t lotus_moira_step(void);
+static int moira_selected;
+int lotus_preview_select_moira(void){if(opened)return 0;moira_selected=1;return 1;}
+static unsigned guest_get(m68k_register_t r){if(!moira_selected)return m68k_get_reg(NULL,r);if(r==M68K_REG_PC)return lotus_moira_pc();if(r>=M68K_REG_D0&&r<=M68K_REG_D7)return lotus_moira_d(r-M68K_REG_D0);if(r>=M68K_REG_A0&&r<=M68K_REG_A7)return lotus_moira_a(r-M68K_REG_A0);abort();}
+static void guest_set(m68k_register_t r,unsigned v){if(!moira_selected){m68k_set_reg(r,v);return;}if(r==M68K_REG_PC)lotus_moira_jump(v);else if(r>=M68K_REG_D0&&r<=M68K_REG_D7)lotus_moira_set_d(r-M68K_REG_D0,v);else if(r>=M68K_REG_A0&&r<=M68K_REG_A7)lotus_moira_set_a(r-M68K_REG_A0,v);else abort();}
+#else
+int lotus_preview_select_moira(void){return 0;}
+#define guest_get(r) m68k_get_reg(NULL,r)
+#define guest_set(r,v) m68k_set_reg(r,v)
+#endif
 static unsigned musashi_type=M68K_CPU_TYPE_68000;
 int lotus_preview_select_musashi_model(unsigned model){
 #if defined(LOTUS_NEO68K) && !defined(LOTUS_NATIVE_RESEARCH)
@@ -298,6 +312,10 @@ int lotus_preview_open(const char *adf){
  if(neo_profile){if(!neo_open())return 3;}
  else {
 #endif
+#ifdef LOTUS_MOIRA
+ if(moira_selected){lotus_moira_reset();lotus_moira_set_sr(0x2000);lotus_moira_set_a(7,0x40000);lotus_moira_jump(0x60008);}else
+#endif
+ {
  m68k_init();m68k_set_cpu_type(musashi_type);m68k_pulse_reset();
  if(m68k_get_reg(NULL,M68K_REG_CPU_TYPE)!=musashi_type)return 4;
 #ifdef LOTUS_NATIVE_RESEARCH
@@ -305,6 +323,7 @@ int lotus_preview_open(const char *adf){
 #endif
  m68k_set_reg(M68K_REG_SR,0x2000); /* same experimental boot assumption as previous probes */
  m68k_set_reg(M68K_REG_A7,0x40000);m68k_set_reg(M68K_REG_PC,0x60008);
+ }
 #ifdef LOTUS_NEO68K
  }
 #endif
@@ -361,36 +380,43 @@ int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames){
  uint64_t target=copper.frame+frames;
  const unsigned budget=250000;
  for(unsigned i=0;i<budget&&copper.frame<target;i++){
-  unsigned pc=m68k_get_reg(NULL,M68K_REG_PC);status.pc=pc;status.steps++;
+  unsigned pc=guest_get(M68K_REG_PC);status.pc=pc;status.steps++;
   if(blit_failed)return fail("unsupported Blitter operation");
   if(pc==0)return fail("null CPU program counter");
   /* These are read-only diagnostic observations, not control patches. */
   if(pc==0x20df54&&status.first_prompt==UINT64_MAX)status.first_prompt=copper.frame;
   if(pc==0x20dfcc&&status.menu_prompt==UINT64_MAX)status.menu_prompt=copper.frame;
   if(pc==0x20e302&&status.game_prompt==UINT64_MAX){
-   unsigned a3=m68k_get_reg(NULL,M68K_REG_A3);
+   unsigned a3=guest_get(M68K_REG_A3);
    if(m68k_read_disassembler_16(a3+0x2daa)==7)status.game_prompt=copper.frame;
   }
+#ifdef LOTUS_MOIRA
+  if(moira_selected)lotus_moira_irq(copper_irq(&copper));else
+#endif
   m68k_set_irq(copper_irq(&copper));
   if(pc==0xbb6){
-   unsigned logical=m68k_get_reg(NULL,M68K_REG_D0),length=m68k_get_reg(NULL,M68K_REG_D1);
-   unsigned dest=m68k_get_reg(NULL,M68K_REG_A0),base=m68k_read_memory_32(0x100),offset=logical-base;
-   unsigned sp=m68k_get_reg(NULL,M68K_REG_A7);
+   unsigned logical=guest_get(M68K_REG_D0),length=guest_get(M68K_REG_D1);
+   unsigned dest=guest_get(M68K_REG_A0),base=m68k_read_memory_32(0x100),offset=logical-base;
+   unsigned sp=guest_get(M68K_REG_A7);
    if(logical<base||length>sizeof disk||offset>sizeof disk-length||dest>sizeof mem-length)
     return fail("invalid disk read");
    memcpy(mem+dest,disk+offset,length);
-   m68k_set_reg(M68K_REG_A0,dest+length);m68k_set_reg(M68K_REG_D7,length);m68k_set_reg(M68K_REG_D0,0);
-   m68k_set_reg(M68K_REG_PC,m68k_read_memory_32(sp));m68k_set_reg(M68K_REG_A7,sp+4);
+   guest_set(M68K_REG_A0,dest+length);guest_set(M68K_REG_D7,length);guest_set(M68K_REG_D0,0);
+   guest_set(M68K_REG_PC,m68k_read_memory_32(sp));guest_set(M68K_REG_A7,sp+4);
    status.disk_reads++;continue;
   }
   if(pc==0xafe||pc==0xad6||pc==0xb2e){
-   unsigned sp=m68k_get_reg(NULL,M68K_REG_A7);
-   m68k_set_reg(M68K_REG_PC,m68k_read_memory_32(sp));m68k_set_reg(M68K_REG_A7,sp+4);continue;
+   unsigned sp=guest_get(M68K_REG_A7);
+   guest_set(M68K_REG_PC,m68k_read_memory_32(sp));guest_set(M68K_REG_A7,sp+4);continue;
   }
 #ifdef LOTUS_NATIVE_RESEARCH
   n68_before(mem,pc,copper_irq(&copper));
 #endif
-  int cycles=m68k_execute(1);
+  int cycles;
+#ifdef LOTUS_MOIRA
+  if(moira_selected)cycles=(int)lotus_moira_step();else
+#endif
+  cycles=m68k_execute(1);
 #ifdef LOTUS_NATIVE_RESEARCH
   n68_after(cycles);
 #endif
@@ -414,7 +440,7 @@ void lotus_preview_status(LotusPreviewStatus *out){
  if(neo_profile)status.pc=cpu.runtime.cpu.pc;
  else
 #endif
- status.pc=m68k_get_reg(NULL,M68K_REG_PC);
+ status.pc=guest_get(M68K_REG_PC);
  *out=status;
 }
 int lotus_preview_copy_rgba(uint8_t *out,size_t bytes){
