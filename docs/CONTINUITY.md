@@ -379,3 +379,5 @@ The D25 experimental branch extends the protected-page fixture to asymmetric str
 D26: regression-only AUTO backend threshold fixture; see [DISPLAY-ENGINE-D26.md](DISPLAY-ENGINE-D26.md). Source-only and isolated from stable renderer.
 
 D27: standalone synthetic checked conversion and Metal GPU blit/readback qualification; [D27](DISPLAY-ENGINE-D27.md). No production renderer or release changes.
+
+D28: synthetic offscreen Metal compute shader with exact RGBA8 reference and optional stage timing; [D28](DISPLAY-ENGINE-D28.md). No production renderer or release changes.

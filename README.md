@@ -852,3 +852,5 @@ See [D25](docs/DISPLAY-ENGINE-D25.md) for asymmetric guarded surface qualificati
 D26 experimental AUTO backend threshold qualification (synthetic, no production converter changes): see [`docs/DISPLAY-ENGINE-D26.md`](docs/DISPLAY-ENGINE-D26.md).
 
 D27 experimental checked conversion and offscreen Metal blit/readback: [D27](docs/DISPLAY-ENGINE-D27.md).
+
+D28 experimental offscreen compute shader and diagnostic stage timing: [D28](docs/DISPLAY-ENGINE-D28.md).
