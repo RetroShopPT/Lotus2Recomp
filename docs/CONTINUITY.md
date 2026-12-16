@@ -355,3 +355,7 @@ See [D19.md](DISPLAY-ENGINE-D19.md). The shared conversion utility and test fixt
 ## 16 December 2026 — Monica HD D20 optional CPU backend
 
 The D20 research branch adds a separate rectangular RGBA8-to-BGRA8 CPU dispatcher. It selects NEON/scalar for small buffers and conservatively selects vImage for distinct 4M+ pixel buffers on macOS. See [D20](DISPLAY-ENGINE-D20.md) for the exact contract, fallbacks and benchmark limitations. It is not linked into the installed Lotus app; the D18 game render path and update feed remain unchanged.
+
+## 16 December 2026 — Monica HD D21 checked CPU buffer API
+
+The D21 research branch adds `monica_rgba_to_bgra_checked` to the optional D20 CPU converter. Its boundary validation and overlap rejection precede processing, with a specific vImage fallback for truncated final-row padding. D20 remains intact. This is not integrated into the Lotus game renderer or update feed. See [D21](DISPLAY-ENGINE-D21.md).

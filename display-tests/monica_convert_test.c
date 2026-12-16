@@ -50,7 +50,94 @@ static void bench(size_t w,size_t h){
  }
  free(a);free(b);
 }
+/* D21 tests lengths as measured from each supplied pointer, including the
+ * last active row, and rejects aliasing before touching the destination. */
+static void checked_cases(void){
+    unsigned long cases=0;
+    enum monica_convert_backend actual=MONICA_CONVERT_AUTO;
+    assert(monica_rgba_to_bgra_checked(NULL,0,NULL,0,0,9,0,0,MONICA_CONVERT_AUTO,&actual));
+    assert(monica_rgba_to_bgra_checked(NULL,0,NULL,0,4,0,0,0,MONICA_CONVERT_AUTO,&actual));
+    assert(!monica_rgba_to_bgra_checked(NULL,0,NULL,0,1,1,4,4,MONICA_CONVERT_AUTO,&actual));
+    uint8_t src[160],dst[160],ref[160],copy[160];
+    for(int i=0;i<160;i++)src[i]=(uint8_t)(i*17+3);
+    for(int requested=0;requested<3;requested++){
+        memset(dst,0xAC,sizeof dst);memset(ref,0xAC,sizeof ref);
+        assert(display_rgba_to_bgra_scalar(ref,src,3));
+        assert(display_rgba_to_bgra_scalar(ref+28,src+20,3));
+        assert(monica_rgba_to_bgra_checked(dst,40,src,32,3,2,28,20,
+                                          (enum monica_convert_backend)requested,&actual));
+        assert(memcmp(dst,ref,sizeof dst)==0);
+        /* Last-row padding is not promised in this checked allocation;
+         * vImage must not be used even if explicitly requested. */
+        assert(actual==MONICA_CONVERT_NEON);cases++;
+        memset(dst,0xAC,sizeof dst);memcpy(copy,dst,sizeof dst);
+        for(size_t dl=0;dl<40;dl++){
+            assert(!monica_rgba_to_bgra_checked(dst,dl,src,32,3,2,28,20,
+                        (enum monica_convert_backend)requested,&actual));
+            assert(memcmp(dst,copy,sizeof dst)==0);cases++;
+        }
+        for(size_t sl=0;sl<32;sl++){
+            assert(!monica_rgba_to_bgra_checked(dst,40,src,sl,3,2,28,20,
+                        (enum monica_convert_backend)requested,&actual));
+            assert(memcmp(dst,copy,sizeof dst)==0);cases++;
+        }
+        memcpy(copy,src,sizeof src);
+        /* Adjacent spans do not overlap; overlapping by one byte does. */
+        assert(!monica_rgba_to_bgra_checked(src+31,40,src,32,3,2,28,20,
+                      (enum monica_convert_backend)requested,&actual));
+        assert(memcmp(src,copy,sizeof src)==0);cases++;
+        /* Overlap inside padding before last active row is rejected too. */
+        assert(!monica_rgba_to_bgra_checked(src+15,40,src,32,3,2,28,20,
+                      (enum monica_convert_backend)requested,&actual));
+        assert(memcmp(src,copy,sizeof src)==0);cases++;
+        assert(!monica_rgba_to_bgra_checked(src,40,src,40,3,2,28,20,
+                      (enum monica_convert_backend)requested,&actual));
+        assert(memcmp(src,copy,sizeof src)==0);cases++;
+    }
+    /* Full stride capacity permits vImage on nonoverlapping allocations. */
+    memset(dst,0xAC,sizeof dst);
+    assert(monica_rgba_to_bgra_checked(dst,56,src,40,3,2,28,20,
+                                      MONICA_CONVERT_VIMAGE,&actual));
+#ifdef __APPLE__
+    assert(actual==MONICA_CONVERT_VIMAGE);
+#endif
+    for(int y=0;y<2;y++){
+        uint8_t expected[12];assert(display_rgba_to_bgra_scalar(expected,src+20*y,3));
+        assert(memcmp(dst+28*y,expected,12)==0);
+    }
+    cases++;
+    /* Exact in-place is allowed; vImage request correctly reports fallback. */
+    memcpy(copy,src,sizeof src);
+    assert(monica_rgba_to_bgra_checked(src,32,src,32,3,2,20,20,
+                                      MONICA_CONVERT_VIMAGE,&actual));
+    assert(actual==MONICA_CONVERT_NEON);cases++;
+    for(int y=0;y<2;y++)for(int x=0;x<3;x++){
+        int i=y*20+x*4;
+        assert(src[i]==copy[i+2] && src[i+1]==copy[i+1] &&
+               src[i+2]==copy[i] && src[i+3]==copy[i+3]);
+    }
+    memcpy(src,copy,sizeof src);
+    assert(!monica_rgba_to_bgra_checked(dst,160,src,160,3,2,28,20,
+                                       (enum monica_convert_backend)99,&actual));
+    assert(!monica_rgba_to_bgra_checked(dst,160,src,160,3,2,11,20,
+                                       MONICA_CONVERT_AUTO,&actual));
+    assert(!monica_rgba_to_bgra_checked(dst,160,src,160,3,2,28,11,
+                                       MONICA_CONVERT_AUTO,&actual));
+    assert(!monica_rgba_to_bgra_checked(dst,160,src,160,SIZE_MAX,2,28,20,
+                                       MONICA_CONVERT_AUTO,&actual));
+    assert(!monica_rgba_to_bgra_checked(dst,160,src,160,3,SIZE_MAX,28,20,
+                                       MONICA_CONVERT_AUTO,&actual));
+    assert(!monica_rgba_to_bgra_checked(dst,160,src,160,1,2,SIZE_MAX,SIZE_MAX,
+                                       MONICA_CONVERT_AUTO,&actual));
+    assert(!monica_rgba_to_bgra_checked((uint8_t*)(UINTPTR_MAX-2),64,src,32,3,2,28,20,
+                                       MONICA_CONVERT_AUTO,&actual));
+    assert(!monica_rgba_to_bgra_checked(dst,40,(const uint8_t*)(UINTPTR_MAX-2),32,3,2,28,20,
+                                       MONICA_CONVERT_AUTO,&actual));
+    printf("PASS D21 %lu checked lengths, overlap, in-place and address-overflow checks\n",cases);
+}
+
 int main(void){
+ checked_cases();
  enum monica_convert_backend actual=MONICA_CONVERT_AUTO;
  assert(monica_rgba_to_bgra_rect(NULL,NULL,0,9,0,0,MONICA_CONVERT_AUTO,&actual));
  assert(!monica_rgba_to_bgra_rect(NULL,(uint8_t*)"x",1,1,4,4,MONICA_CONVERT_AUTO,&actual));

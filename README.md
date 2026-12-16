@@ -828,3 +828,7 @@ limits on hardware accuracy.
 ## Monica HD D20 CPU research
 
 See [D20 CPU conversion](docs/DISPLAY-ENGINE-D20.md). The optional NEON/vImage dispatcher and portable rectangular tests do not alter the Lotus renderer or installed app.
+
+## Monica HD D21 CPU safety
+
+See [D21](docs/DISPLAY-ENGINE-D21.md). A checked surface conversion interface rejects invalid buffers and aliasing without changing the game rendering path.

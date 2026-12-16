@@ -20,6 +20,19 @@ int monica_rgba_to_bgra_rect(uint8_t *dst,const uint8_t *src,
                             size_t width,size_t height,size_t dst_stride,size_t src_stride,
                             enum monica_convert_backend requested,
                             enum monica_convert_backend *actual);
+
+/* D21 checked entry point. src_length and dst_length are accessible byte
+ * lengths measured from the respective pointers. Rejects any overlap other
+ * than exact in-place (matching pointers and strides), including intersecting
+ * row padding; no output data are modified on a validation failure.
+ * This API still requires the caller to truthfully describe its allocations.
+ * Use this for external/untrusted surface descriptions. */
+int monica_rgba_to_bgra_checked(uint8_t *dst,size_t dst_length,
+                               const uint8_t *src,size_t src_length,
+                               size_t width,size_t height,
+                               size_t dst_stride,size_t src_stride,
+                               enum monica_convert_backend requested,
+                               enum monica_convert_backend *actual);
 #ifdef __cplusplus
 }
 #endif
