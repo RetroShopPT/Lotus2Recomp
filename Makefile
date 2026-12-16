@@ -53,6 +53,13 @@ MOIRA ?= 0
 MOIRA_SOURCE ?= $(HOME)/Library/CodexBuilds/AmigaRecompKit/moira-upstream-faithful
 MOIRA_OBJECTS ?= $(if $(filter 1,$(MOIRA)),$(BUILD)/moira-bus-adapter.o $(BUILD)/moira-lib/libmoira.a,)
 MOIRA_SWIFT_FLAGS = $(if $(strip $(MOIRA_OBJECTS)),-D LOTUS_MOIRA_UI)
+# The Moira UI and backend exist only in the ARK frontend. Refuse an
+# unsupported build instead of silently linking the classic guest core.
+ifneq ($(strip $(MOIRA_OBJECTS)),)
+ifeq ($(strip $(ARK_SOURCE)),)
+$(error MOIRA requires ARK_SOURCE for a correctly linked CPU backend)
+endif
+endif
 .PHONY: moira-pin-check moira-check
 moira-pin-check:
 	test "$$(git -C "$(MOIRA_SOURCE)" rev-parse HEAD)" = 990e3d574a12bfed5d8c8a7868ca9afb371a2824
@@ -119,8 +126,10 @@ PREVIEW_ARK_SWIFT_FLAGS =
 PREVIEW_ARK_SWIFT_SOURCES =
 ifneq ($(strip $(ARK_SOURCE)),)
 ARK_BUILD = $(abspath $(BUILD))/ark-consumer
-PREVIEW_CORE_OBJECT = $(BUILD)/lotus_preview_ark.o
-PREVIEW_EXECUTABLE = $(BUILD)/InteractivePreviewARK
+# Never reuse a C object or a Swift executable across incompatible CPU
+# compile modes. These are local build artifacts, not distribution channels.
+PREVIEW_CORE_OBJECT = $(BUILD)/lotus_preview_ark$(if $(strip $(MOIRA_OBJECTS)),.moira,).o
+PREVIEW_EXECUTABLE = $(BUILD)/InteractivePreviewARK$(if $(strip $(MOIRA_OBJECTS)),Moira,)
 PREVIEW_HYBRID_EXECUTABLE = $(BUILD)/InteractivePreviewHybridARK
 ARK_RUNTIME = $(ARK_BUILD)/ark-runtime
 PREVIEW_ARK_LIBS = $(MOIRA_OBJECTS) "$(ARK_RUNTIME)/libark_paula_bridge.a" "$(ARK_RUNTIME)/paula/libpaula_host.a" "$(ARK_RUNTIME)/paula/libpaula_spatial.a" "$(ARK_RUNTIME)/paula/libpaula_acoustic.a" "$(ARK_RUNTIME)/paula/libpaula_dsp.a" "$(ARK_RUNTIME)/paula/libpaula_capture.a" "$(ARK_RUNTIME)/paula/libpaula_meter.a" "$(ARK_RUNTIME)/paula/libpaula_studio.a" -lc++
@@ -130,8 +139,8 @@ PREVIEW_ARK_SWIFT_SOURCES = $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaL
 ark-preview-prepare: | $(BUILD)
 	cmake -S qualification/ark-consumer -B "$(ARK_BUILD)" -DCMAKE_BUILD_TYPE=Release -DARK_SOURCE="$(abspath $(ARK_SOURCE))" -DMUSASHI="$(abspath $(MUSASHI))" -DNC13_SOURCE="$(NC13_SOURCE)"
 	cmake --build "$(ARK_BUILD)" --target ark_paula_bridge paula_meter paula_studio --parallel 2
-$(BUILD)/lotus_preview_ark.o: preview/lotus_preview.c preview/lotus_preview.h preview/lotus_neo68k.inc preview/lotus_nc13_copper.h $(NEO68K_LIB) $(HEADERS) $(OBJECTS) ark-preview-prepare $(if $(NEO68K_LIB),neo68k-pin-check) | $(BUILD)
-	$(CC) $(CFLAGS) -Werror $(NEO68K_FLAGS) $(NC13_FLAGS) -DLOTUS_ARK_PAULA $(if $(MOIRA_OBJECTS),-DLOTUS_MOIRA) -I "$(ARK_BUILD)/shared-headers" -I "$(ARK_SOURCE)/runtime" -I "$(ARK_SOURCE)/audio/paula_hd/include" -I "$(MUSASHI)" -I preview -c $< -o $@
+$(BUILD)/lotus_preview_ark.o $(BUILD)/lotus_preview_ark.moira.o: preview/lotus_preview.c preview/lotus_preview.h preview/lotus_neo68k.inc preview/lotus_nc13_copper.h $(NEO68K_LIB) $(HEADERS) $(OBJECTS) ark-preview-prepare $(if $(NEO68K_LIB),neo68k-pin-check) | $(BUILD)
+	$(CC) $(CFLAGS) -Werror $(NEO68K_FLAGS) $(NC13_FLAGS) -DLOTUS_ARK_PAULA $(if $(filter $(BUILD)/lotus_preview_ark.moira.o,$@),-DLOTUS_MOIRA) -I "$(ARK_BUILD)/shared-headers" -I "$(ARK_SOURCE)/runtime" -I "$(ARK_SOURCE)/audio/paula_hd/include" -I "$(MUSASHI)" -I preview -c $< -o $@
 endif
 
 # Experimental interactive macOS frontend (Apple Silicon).
