@@ -844,3 +844,7 @@ See [D23](docs/DISPLAY-ENGINE-D23.md) for protected-page tests of the checked RG
 ## Monica HD D24 CPU conversion
 
 See [D24](docs/DISPLAY-ENGINE-D24.md) for the full-stride alias guard in the experimental CPU converter.
+
+## Monica HD D25
+
+See [D25](docs/DISPLAY-ENGINE-D25.md) for asymmetric guarded surface qualification. The live renderer is unchanged.

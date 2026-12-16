@@ -371,3 +371,7 @@ D23 follows the separate experimental D22 CPU converter, adds protected source/d
 ## 16 December 2026 — Monica HD D24 full-stride alias guard
 
 D24 follows D23 and prevents vImage dispatch for intersecting full-stride extents even if active spans do not overlap. The bounded row path remains available, and adjacent non-overlapping full strides remain eligible. See [D24](DISPLAY-ENGINE-D24.md). No change to the live renderer or installed app.
+
+## 16 December 2026 — Monica HD D25
+
+The D25 experimental branch extends the protected-page fixture to asymmetric strides; see [D25](DISPLAY-ENGINE-D25.md). D24 remains preserved. No production renderer or release changes.

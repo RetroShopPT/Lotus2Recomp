@@ -68,6 +68,55 @@ static void check(size_t w,size_t h,size_t pad,int fullStride){
     assert(memcmp(s.bytes,original,length)==0);
     free(original);free(ref);release(s);release(d);release(inplace);
 }
+/* D25: independently vary source/destination strides and final-row extents.
+ * Both allocations terminate at a protected page, even when only one
+ * exposes its final padding. No game data or live renderer is involved. */
+static unsigned long asymmetric_checks;
+static void check_asymmetric(size_t w,size_t h,size_t sp,size_t dp,int sf,int df){
+    const size_t row=w*4,ss=row+sp,ds=row+dp;
+    const size_t sn=(h-1)*ss+row,dn=(h-1)*ds+row;
+    const size_t sl=sf?h*ss:sn,dl=df?h*ds:dn;
+    Protected src=guarded(sl),dst=guarded(dl);
+    uint8_t *original=malloc(sl),*ref=malloc(dl);
+    assert(original&&ref);
+    memset(src.bytes,0xC3,sl);
+    memset(ref,0x59,dl);
+    for(size_t y=0;y<h;y++)for(size_t x=0;x<w;x++){
+        size_t a=y*ss+x*4,b=y*ds+x*4;
+        for(size_t c=0;c<4;c++)
+            src.bytes[a+c]=(uint8_t)(x*17+y*43+c*61+w*3);
+        ref[b]=src.bytes[a+2];ref[b+1]=src.bytes[a+1];
+        ref[b+2]=src.bytes[a];ref[b+3]=src.bytes[a+3];
+    }
+    memcpy(original,src.bytes,sl);
+    assert(mprotect(src.base,src.pages,PROT_READ)==0);
+    for(int m=0;m<3;m++){
+        enum monica_convert_backend actual=MONICA_CONVERT_AUTO;
+        memset(dst.bytes,0x59,dl);
+        assert(monica_rgba_to_bgra_checked(dst.bytes,dl,src.bytes,sl,w,h,ds,ss,
+                                          (enum monica_convert_backend)m,&actual));
+        assert(memcmp(dst.bytes,ref,dl)==0);
+        assert(memcmp(src.bytes,original,sl)==0);
+        if(m==MONICA_CONVERT_NEON || sl<h*ss || dl<h*ds)
+            assert(actual==MONICA_CONVERT_NEON);
+        else assert(actual==MONICA_CONVERT_NEON || actual==MONICA_CONVERT_VIMAGE);
+        ++asymmetric_checks;
+        /* One byte less than the active span must reject without writes
+         * to either the destination allocation or the backend status. */
+        for(int shortsrc=0;shortsrc<2;shortsrc++){
+            memset(dst.bytes,0x59,dl);
+            actual=MONICA_CONVERT_AUTO;
+            assert(!monica_rgba_to_bgra_checked(dst.bytes,shortsrc?dl:dn-1,
+                       src.bytes,shortsrc?sn-1:sl,w,h,ds,ss,
+                       (enum monica_convert_backend)m,&actual));
+            assert(actual==MONICA_CONVERT_AUTO);
+            for(size_t i=0;i<dl;i++)assert(dst.bytes[i]==0x59);
+            assert(memcmp(src.bytes,original,sl)==0);
+            ++asymmetric_checks;
+        }
+    }
+    free(original);free(ref);release(src);release(dst);
+}
 int main(void){
     const size_t widths[]={1,3,7,15,16,17,31,32,33,64,127,320};
     const size_t heights[]={1,2,3};
@@ -76,6 +125,14 @@ int main(void){
       for(size_t j=0;j<sizeof heights/sizeof heights[0];j++)
         for(size_t k=0;k<sizeof pads/sizeof pads[0];k++)
           for(int full=0;full<2;full++)check(widths[i],heights[j],pads[k],full);
+    for(size_t i=0;i<sizeof widths/sizeof widths[0];i++)
+      for(size_t j=0;j<sizeof heights/sizeof heights[0];j++)
+        for(size_t a=0;a<sizeof pads/sizeof pads[0];a++)
+          for(size_t b=0;b<sizeof pads/sizeof pads[0];b++)if(a!=b)
+            for(int sf=0;sf<2;sf++)for(int df=0;df<2;df++)
+              check_asymmetric(widths[i],heights[j],pads[a],pads[b],sf,df);
+    assert(asymmetric_checks==7776);
+    printf("PASS D25 864 asymmetric guarded layouts, %lu calls (source/destination short, parity, backend status)\n",asymmetric_checks);
     check(3840,2160,0,1); /* Auto selects vImage for a genuine 4K frame. */
     printf("PASS D23 %lu protected-page checks including 4K, normal/forced backends, source read-only and no-invalid-write (mode calls %lu/%lu/%lu)\n",
            cases,byMode[0],byMode[1],byMode[2]);
