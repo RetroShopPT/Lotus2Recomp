@@ -235,3 +235,11 @@ $(BUILD)/cpu_lab_moira_precise_musashi: $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_l
 	test -f "$(MOIRA_DIR)/Moira.h" && test -f "$(MOIRA_PRECISE_MUSASHI_LIB)"
 	clang++ -std=c++20 -O3 -DMOIRA_PRECISE_TIMING=true -DMOIRA_COMPATIBILITY=MUSASHI -I "$(MOIRA_DIR)" -I "$(MUSASHI)" -c native/moira_lotus.cpp -o $(BUILD)/cpu_lab_moira_precise_musashi_adapter.o
 	clang++ $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_lab_preview.o $(BUILD)/cpu_lab_moira_precise_musashi_adapter.o "$(MOIRA_PRECISE_MUSASHI_LIB)" -o $@
+
+# C08: standalone precise Moira clock callback probe.
+.PHONY: cpu-lab-irq-poll-check
+cpu-lab-irq-poll-check: $(BUILD)/moira_irq_poll
+	$(BUILD)/moira_irq_poll
+$(BUILD)/moira_irq_poll: native/moira_irq_poll.cpp $(MOIRA_PRECISE_LIB) | $(BUILD)
+	test -f "$(MOIRA_DIR)/Moira.h" && test -f "$(MOIRA_PRECISE_LIB)"
+	clang++ -std=c++20 -O3 -DMOIRA_PRECISE_TIMING=true -I "$(MOIRA_DIR)" $< "$(MOIRA_PRECISE_LIB)" -o $@
