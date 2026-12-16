@@ -55,13 +55,13 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
-    static let updatesAllowed=true
-    static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
+    static let updatesAllowed=false
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.research041.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.40 Hybrid — Qualification"
+    static let version="0.41 Moira Research"
     static let hybridAvailable=true
     #else
-    static let version="0.40 Optimized DS01 — Monica HD Engine"
+    static let version="0.41 Moira Research — Monica HD Engine"
     static let hybridAvailable=false
     #endif
 }
@@ -1217,6 +1217,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if legacyAudio{precondition(lotus_preview_audio_select_legacy() != 0)}
             if engine == .rc1{precondition(lotus_preview_select_rc1() != 0)}
             if engine == .t3{precondition(lotus_preview_select_t3() != 0)}
+            if engine == .moira{precondition(lotus_preview_select_moira() != 0)}
 
             if let model=engine.musashiModel{precondition(lotus_preview_select_musashi_model(model) != 0)}
             let code=path.withCString{lotus_preview_open($0)}
@@ -2074,7 +2075,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let modes=["--spatial-audio-smoke-test","--studio-audio-smoke-test","--paula-studio-private"]
             let chosen=modes.filter{args.contains($0)}
             let bufferFlags=PaulaBufferProfile.allCases.map{"--buffer="+$0.rawValue}
-            var allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--cpu-rc1","--cpu-t3","--cpu-68010","--cpu-68020","--windowed"]+bufferFlags)
+            var allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--cpu-rc1","--cpu-t3","--cpu-moira","--cpu-68010","--cpu-68020","--windowed"]+bufferFlags)
             if chosen.count==1 && chosen[0] != "--paula-studio-private" {
                 allowed.insert("--realtime-race-test")
             }

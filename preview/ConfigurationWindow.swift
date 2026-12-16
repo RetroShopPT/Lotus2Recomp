@@ -837,7 +837,18 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             section("Processor","cpu")
             if let options=cpuOptions() {
                 let language=LotusInterfacePreferences.language(themeDefaults)
-                row(InterfaceStudioText.cpu.text(language),options.picker(language:language,target:self,action:#selector(engineChanged(_:))))
+                let picker=options.picker(language:language,target:self,action:#selector(engineChanged(_:)))
+                #if LOTUS_MOIRA_UI
+                // Host-specific extension: preserve the pinned IE17 library and
+                // display the actual selection instead of impersonating Timing T3.
+                picker.addItem(withTitle:"Moira 68000 (Experimental)")
+                if let moiraItem=picker.lastItem {
+                    moiraItem.representedObject=AmigaCPUEngine.moira.rawValue
+                    moiraItem.isEnabled=true
+                    if config.engine == .moira {picker.select(moiraItem)}
+                }
+                #endif
+                row(InterfaceStudioText.cpu.text(language),picker)
             }
             let info=text(engineMessage());engineInfo=info;appendSetting(info)
             row("Diagnostics",toggle(config.showDiagnostics,#selector(diagnosticsChanged(_:))))
@@ -862,7 +873,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                     row(label,NSTextField(labelWithString:value))
                 }
             }
-            note("Instruction accuracy, DMA timing and host CPU utilisation require a controlled comparison. Moira and XTREME are not linked in this build. No accuracy or performance score is inferred from these counters.")
+            note("Instruction accuracy, DMA timing and host CPU utilisation require a controlled comparison. Moira is experimental; XTREME is not linked in this build. No accuracy or performance score is inferred from these counters.")
         case 1:
             section("Timing & refresh","timer")
             displayStudioRow()
@@ -1063,13 +1074,19 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     @objc private func closeBenchmarkReport(){if let parent=window,let sheet=parent.attachedSheet,sheet.title=="CPU Benchmark Report"{parent.endSheet(sheet)}}
     private func cpuOptions() -> InterfaceCPUOptions? {
         let linked=AmigaCPUEngine.allCases.filter { $0.available(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked) }
-        let next=config.engine.effective(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked)
-        guard let active=InterfaceCPUChoice(rawValue:activeEngine.rawValue),
+        let next=config.engine == .moira ? AmigaCPUEngine.t3 : config.engine.effective(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked)
+        let effectiveActive=activeEngine == .moira ? AmigaCPUEngine.t3 : activeEngine
+        guard let active=InterfaceCPUChoice(rawValue:effectiveActive.rawValue),
               let selected=InterfaceCPUChoice(rawValue:next.rawValue) else{return nil}
         return InterfaceCPUOptions(supported:Set(linked.compactMap{InterfaceCPUChoice(rawValue:$0.rawValue)}),
                                    active:active,nextLaunch:selected)
     }
     @objc private func engineChanged(_ s:NSPopUpButton){
+        #if LOTUS_MOIRA_UI
+        if s.selectedItem?.representedObject as? String == AmigaCPUEngine.moira.rawValue {
+            config.engine = .moira;update();return
+        }
+        #endif
         guard let choice=cpuOptions()?.selection(from:s)?.nextLaunch,
               let engine=AmigaCPUEngine(rawValue:choice.rawValue),
               engine.available(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked) else{return}
@@ -1541,6 +1558,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         }
         precondition(panel.restartButton.isHidden)
         precondition(updates == cpuEdits)
+        #if LOTUS_MOIRA_UI
+        choose(#selector(engineChanged(_:)),6)
+        precondition(state.engine == .moira && panel.engineMessage().contains("Next launch: Moira"))
+        let actualPicker=controls(panel.contents).compactMap{$0 as? NSPopUpButton}.first{$0.action==#selector(engineChanged(_:))}!
+        precondition(actualPicker.selectedItem?.representedObject as? String == AmigaCPUEngine.moira.rawValue)
+        #endif
         choose(#selector(engineChanged(_:)),1);toggle(#selector(diagnosticsChanged(_:)),false)
         precondition(state.engine == .musashi && !state.showDiagnostics)
         precondition(panel.engineMessage().contains("Next launch: Musashi"))
@@ -1655,7 +1678,12 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(state.displayOptions.d12DirectEDR)
         // Twenty-seven edits plus the explicit reset callback.
         panel.resetDisplayEngine();precondition(state==prior && updates==updatesBeforeDisplay+28)
-        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==53+cpuEdits)
+        #if LOTUS_MOIRA_UI
+        let moiraEdits = 1
+        #else
+        let moiraEdits = 0
+        #endif
+        panel.resetDefaults();precondition(state==AmigaGameConfiguration() && updates==53+cpuEdits+moiraEdits)
         precondition(InterfaceTheme.load(testDefaults) == .classic)
         precondition(panel.footerStatus.stringValue.contains("LIVE SETTINGS"))
         panel.window?.close()

@@ -3,7 +3,7 @@ import Foundation
 // Original, game-independent preference model. Adapters apply runtime-safe
 // settings immediately and choose the CPU engine before opening the game.
 enum AmigaCPUEngine: String, Codable, CaseIterable {
-    case hybrid, musashi, rc1, t3
+    case hybrid, musashi, rc1, t3, moira
     case m68010 = "68010", m68020 = "68020"
     var musashiModel:UInt32? {
         switch self{case .m68010:return 68010;case .m68020:return 68020;default:return nil}
@@ -16,6 +16,7 @@ enum AmigaCPUEngine: String, Codable, CaseIterable {
         case .m68020: return "Musashi 68020 (Experimental)"
         case .rc1: return "NEO68K Classic 1.0 RC1"
         case .t3: return "NEO68K 68000 Timing T3 (Experimental)"
+        case .moira: return "Moira 68000 (Experimental)"
         }
     }
     static var neoLinked:Bool {
@@ -26,7 +27,14 @@ enum AmigaCPUEngine: String, Codable, CaseIterable {
         #endif
     }
     func available(hybrid:Bool,neo:Bool)->Bool {
-        switch self{case .hybrid:return hybrid;case .musashi:return true;case .rc1,.t3,.m68010,.m68020:return neo}
+        switch self{case .hybrid:return hybrid;case .musashi:return true;case .rc1,.t3,.m68010,.m68020:return neo
+        case .moira:
+            #if LOTUS_MOIRA_UI
+            return true
+            #else
+            return false
+            #endif
+        }
     }
     func effective(hybrid:Bool,neo:Bool)->Self{available(hybrid:hybrid,neo:neo) ? self:.musashi}
     static func resolve(_ arguments: [String], preferred: Self, hybridAvailable: Bool, automated: Bool,neoAvailable:Bool=false) throws -> Self {
@@ -251,6 +259,10 @@ struct AmigaGameConfiguration: Codable, Equatable {
         precondition(!AmigaCPUEngine.t3.available(hybrid:true,neo:false))
         let defaultTiming=try AmigaCPUEngine.resolve([],preferred:.musashi,hybridAvailable:false,automated:true,neoAvailable:true)
         precondition(defaultTiming == .t3)
+        #if LOTUS_MOIRA_UI
+        let moira=try AmigaCPUEngine.resolve(["--cpu-moira"],preferred:.t3,hybridAvailable:false,automated:true,neoAvailable:true)
+        precondition(moira == .moira && moira.available(hybrid:false,neo:false))
+        #endif
         for choice in [AmigaCPUEngine.m68010,.m68020]{
             let flag="--cpu-"+choice.rawValue
             let chosen=try AmigaCPUEngine.resolve([flag],preferred:.t3,hybridAvailable:false,automated:true,neoAvailable:true)

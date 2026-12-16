@@ -140,6 +140,12 @@ Musashi 68010 and Musashi 68020 are experimental guest CPU options. They use the
 
 In Settings > CPU Engine, check the active CPU and the selection for the next launch. Choose Classic 1.0 RC1 for the previous profile or Musashi for compatibility. The app stops on a CPU fault without replaying the instruction. To recover, launch with `--cpu-musashi` and save your preferred CPU in the menu. `--cpu-rc1` and `--cpu-t3` are also available. Hybrid/AOT remains separate and unavailable in this build. The ADF stays on your Mac.
 
+### Moira 68000 research (0.41, not released)
+
+The 0.41 experimental build additionally offers Moira 68000 in Settings > CPU Engine, or `--cpu-moira` for local tests. It reuses the same 24-bit memory bus, Amiga chipset and PAL/NTSC selection, but instruction-level timing and physical hardware equivalence are not yet established. Changing engine requires a restart. If a race fails, restart with `--cpu-musashi` or Timing T3. The 0.41 research build keeps preferences separate from the released 0.40 and never publishes to the Sparkle update feed during qualification.
+
+macOS Game Mode is controlled by the operating system. The application is classified under Games and uses native full screen; check the macOS Game Mode indicator to confirm activation. The built-in CPU Benchmark Report displays offline comparative graphics and cannot infer Game Mode state, audio quality or cycle accuracy from accelerated runs.
+
 ## 6. Audio
 
 In IE17.1, Engine Dashboard opens Paula HD, CPU Engine, Setup Wizard and Max Performance directly. The RC7 A/V readout compares the generated audio with the emulated clock. It shows the maximum offset in samples and the number of faults, including any packet or field mismatch. A fault invalidates an active recording. The values do not measure headphone latency. Use Original with the fixed buffer as a starting point.
