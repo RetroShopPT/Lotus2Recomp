@@ -22,3 +22,7 @@ configuration have not been independently normalized.
 The subsequent diagnostic driver hashes every available frame, so its
 performance is not directly comparable to the initial sampled run.
 No production integration or NEO68000 speedup is claimed.
+
+Follow-up: [CPU Lab 02](CPU-LAB-02.md) compares PCM samples by absolute
+index; [CPU Lab 03](CPU-LAB-03.md) adds opt-in custom-register diagnostics
+without changing the normal Lotus preview.

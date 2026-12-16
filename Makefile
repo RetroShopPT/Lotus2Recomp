@@ -158,13 +158,16 @@ preview-timing-check: $(BUILD)/preview_timing_test $(BUILD)/preview_timing_hybri
 # Opt-in headless CPU lab. External dependencies are supplied locally.
 MOIRA_DIR ?=
 MOIRA_LIB ?=
+CPU_LAB_CFLAGS = $(CFLAGS) -Werror -DLOTUS_CPU_LAB -I "$(SRC)" -I "$(MUSASHI)" -I preview
 .PHONY: cpu-lab
 cpu-lab: $(BUILD)/cpu_lab_musashi $(BUILD)/cpu_lab_moira
+$(BUILD)/cpu_lab_preview.o: preview/lotus_preview.c preview/lotus_preview.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPU_LAB_CFLAGS) -c $< -o $@
 $(BUILD)/cpu_lab_driver.o: native/cpu_lab_driver.c preview/lotus_preview.h | $(BUILD)
 	$(CC) $(CFLAGS) -Werror -c $< -o $@
-$(BUILD)/cpu_lab_musashi: $(BUILD)/cpu_lab_driver.o $(BUILD)/lotus_preview.o $(OBJECTS)
+$(BUILD)/cpu_lab_musashi: $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_lab_preview.o $(OBJECTS)
 	$(CC) $^ -o $@
-$(BUILD)/cpu_lab_moira: $(BUILD)/cpu_lab_driver.o $(BUILD)/lotus_preview.o native/moira_lotus.cpp
+$(BUILD)/cpu_lab_moira: $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_lab_preview.o native/moira_lotus.cpp
 	test -f "$(MOIRA_DIR)/Moira.h" && test -f "$(MOIRA_LIB)"
 	clang++ -std=c++20 -O3 -I "$(MOIRA_DIR)" -I "$(MUSASHI)" -c native/moira_lotus.cpp -o $(BUILD)/cpu_lab_moira.o
-	clang++ $(BUILD)/cpu_lab_driver.o $(BUILD)/lotus_preview.o $(BUILD)/cpu_lab_moira.o "$(MOIRA_LIB)" -o $@
+	clang++ $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_lab_preview.o $(BUILD)/cpu_lab_moira.o "$(MOIRA_LIB)" -o $@

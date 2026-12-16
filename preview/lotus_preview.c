@@ -56,6 +56,14 @@ static void bus_event(unsigned a,unsigned width,unsigned write,unsigned v){
 #define byte_bus_event(a,write,v) ((void)0)
 #endif
 
+#ifdef LOTUS_CPU_LAB
+static void lab_mmio(unsigned a,unsigned wr,unsigned v){
+ if(!in_custom(a)||copper.frame<410||copper.frame>425)return;
+ fprintf(stderr,"MMIO %llu %llu %03x %u %04x\n",(unsigned long long)copper.frame,(unsigned long long)beam.cpu_cycles,a-0xdff000,wr,v&65535u);
+}
+#else
+#define lab_mmio(a,wr,v) ((void)0)
+#endif
 static unsigned int read_memory_8_impl(unsigned int a){
  a &= 0xffffff;
  if(cia_input_enabled && a==0xbfe001){
@@ -90,7 +98,7 @@ unsigned int m68k_read_memory_8(unsigned int a){
 unsigned int m68k_read_memory_16(unsigned int a){
  if(copper_enabled && (a==0xdff088||a==0xdff08a))copper_jump(&copper,(a-0xdff088)/2);
  unsigned hi=m68k_read_memory_8(a),lo=m68k_read_memory_8(a+1);
- unsigned v=(hi<<8)|lo;bus_event(a,2,0,v);return v;}
+ unsigned v=(hi<<8)|lo;bus_event(a,2,0,v);lab_mmio(a,0,v);return v;}
 unsigned int m68k_read_memory_32(unsigned int a){return(m68k_read_memory_16(a)<<16)|m68k_read_memory_16(a+2);}
 void m68k_write_memory_8(unsigned int a,unsigned int v){
  a &= 0xffffff;
@@ -99,7 +107,7 @@ void m68k_write_memory_8(unsigned int a,unsigned int v){
  mem[a]=v;
 }
 void m68k_write_memory_16(unsigned int a,unsigned int v){
- bus_event(a,2,1,v&0xffffu);
+ bus_event(a,2,1,v&0xffffu);lab_mmio(a,1,v);
  m68k_write_memory_8(a,v>>8);m68k_write_memory_8(a+1,v);
  if(copper_enabled && in_custom(a) && !(a&1)){
   if(blitter_enabled&&a==0xdff072)blit_area_bwrite(&blit_area,copper.regs,copper.regs[0x72/2],(uint16_t)v);
