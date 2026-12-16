@@ -90,11 +90,19 @@ static void setup(void)
 }
 int main(int argc, char **argv)
 {
-    if (argc != 2 || (strcmp(argv[1], "plain") && strcmp(argv[1], "irq"))) {
-        fprintf(stderr, "usage: cpu_lab_synthetic_{musashi,moira} plain|irq\n");
+    if (argc != 2) {
+        fprintf(stderr, "usage: cpu_lab_synthetic_{musashi,moira} plain|irq|irqcycle:<0..65535>\n");
         return 2;
     }
     const int irq = !strcmp(argv[1], "irq");
+    const int irq_cycle = !strncmp(argv[1], "irqcycle:", 9);
+    unsigned target = 0;
+    if (irq_cycle) {
+        char *end = NULL;
+        unsigned long parsed = strtoul(argv[1] + 9, &end, 10);
+        if (end == argv[1] + 9 || *end != '\0' || parsed > 65535ul) return 2;
+        target = (unsigned)parsed;
+    } else if (!irq && strcmp(argv[1], "plain")) return 2;
     setup();
     m68k_init();
     m68k_set_cpu_type(M68K_CPU_TYPE_68000);
@@ -111,9 +119,18 @@ int main(int argc, char **argv)
             return 1;
         }
     }
+    uint64_t host_cycles = 0;
+    int asserted = 0, accepted = 0;
+    unsigned entry_pc = 0;
     for (unsigned i = 0; i < 80; i++) {
         if (irq && i == 8) m68k_set_irq(3);
         if (irq && i == 11) m68k_set_irq(0);
+        if (irq_cycle && !asserted && host_cycles >= target) {
+            m68k_set_irq(3);
+            asserted = 1;
+            printf("IRQ_ASSERT step=%u cycle=%llu pc=%06x\n", i,
+                   (unsigned long long)host_cycles, m68k_get_reg(NULL,M68K_REG_PC));
+        }
         const unsigned before = writes;
         const int cycles = m68k_execute(1);
         if (cycles <= 0) {
@@ -122,7 +139,17 @@ int main(int argc, char **argv)
                     m68k_get_reg(NULL,M68K_REG_A7),m68k_get_reg(NULL,M68K_REG_D1),writes);
             return 1;
         }
+        host_cycles += (unsigned)cycles;
         unsigned sp = m68k_get_reg(NULL, M68K_REG_A7);
+        if (irq_cycle && asserted && !accepted && sp == 0x7ffau) {
+            accepted = 1;
+            entry_pc = (m68k_read_memory_16(0x7ffc) << 16) |
+                       m68k_read_memory_16(0x7ffe);
+            printf("IRQ_ENTRY step=%u cycle=%llu savedpc=%06x pc=%06x\n", i,
+                   (unsigned long long)host_cycles, entry_pc,
+                   m68k_get_reg(NULL,M68K_REG_PC));
+            m68k_set_irq(0);
+        }
         unsigned saved_pc = sp == 0x7ffau ?
             (unsigned)((m68k_read_memory_16(0x7ffc) << 16) | m68k_read_memory_16(0x7ffe)) : 0;
         printf("STEP %u pc=%06x sr=%04x d0=%08x d1=%08x sp=%06x cycles=%d newwrites=%u last=%04x savedpc=%06x\n",
@@ -136,6 +163,10 @@ int main(int argc, char **argv)
     printf("RESULT writes=%u hash=%016llx d0=%08x d1=%08x\n",
         writes, (unsigned long long)writes_hash,
         m68k_get_reg(NULL, M68K_REG_D0), m68k_get_reg(NULL, M68K_REG_D1));
+    if (irq_cycle && (!asserted || !accepted)) {
+        fprintf(stderr, "IRQ cycle scenario not accepted target=%u asserted=%d accepted=%d\n", target, asserted, accepted);
+        return 1;
+    }
     assert(writes > 0);
     return 0;
 }

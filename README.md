@@ -772,3 +772,11 @@ A fully synthetic 68000 program compares Musashi with an independent, opt-in
 precise-timing Moira build. The headless Lotus tests remain separate from the
 installed app. See [CPU Lab 05](docs/CPU-LAB-05.md) for the diagnostic evidence,
 reproducible tests, Moira compile flags, and remaining IRQ scheduling caveats.
+
+## CPU Lab 06 — absolute guest-cycle IRQ sweep
+
+The opt-in, original synthetic 68000 fixture now compares 23 guest-cycle
+IRQ3 request thresholds under Musashi and precise Moira. All requests and
+final synthetic MMIO digests match, while saved interrupt PCs diverge.
+No emulator is yet established as hardware-correct. See
+[CPU Lab 06](docs/CPU-LAB-06.md) for results, reproducible tests, and limits.

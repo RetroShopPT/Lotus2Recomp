@@ -209,3 +209,9 @@ $(BUILD)/cpu_lab_moira_precise: $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_lab_previ
 .PHONY: cpu-lab-synthetic-check
 cpu-lab-synthetic-check: cpu-lab-synthetic-precise
 	$(PYTHON) native/cpu_lab_synthetic_compare.py $(BUILD)/cpu_lab_synthetic_musashi $(BUILD)/cpu_lab_synthetic_moira_precise
+
+# C06: original instruction stream, guest-cycle IRQ assertion sweep. Does not
+# require Lotus game assets, and does not change any production application.
+.PHONY: cpu-lab-cycle-check
+cpu-lab-cycle-check: cpu-lab-synthetic-check
+	$(PYTHON) native/cpu_lab_irq_cycle_sweep.py $(BUILD)/cpu_lab_synthetic_musashi $(BUILD)/cpu_lab_synthetic_moira_precise
