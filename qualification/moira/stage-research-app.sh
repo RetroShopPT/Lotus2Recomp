@@ -2,12 +2,19 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 # Isolated local qualification output. Never install over the signed 0.40.
-SOURCE="${LOTUS_BIN:-build/InteractivePreviewARK}"
+# Build variants are distinct: a research package must never silently use the
+# normal non-Moira binary cached by another build.
+SOURCE="${LOTUS_BIN:-build/InteractivePreviewARKMoira}"
 REPORT="${LOTUS_BENCHMARK_REPORT:-build/benchmark-results-041/report.html}"
 DEST="${LOTUS_RESEARCH_DEST:-build/Research041}"
 APP="$DEST/Ultimate Lotus 2.app"
 SPARKLE_DIR="${SPARKLE_DIR:-$HOME/Library/CodexBuilds/Dependencies/Sparkle-2.10.1}"
 test -x "$SOURCE"
+# Check the actual linked implementation, not just the command-line label.
+if ! nm -g "$SOURCE" | grep -F ' _lotus_moira_step' >/dev/null; then
+    echo "Research package refused: Moira CPU is not linked in $SOURCE" >&2
+    exit 3
+fi
 test -f "$REPORT"
 test "$(grep -o '<svg' "$REPORT" | wc -l | tr -d '[:space:]')" -ge 4
 mkdir -p "$DEST"

@@ -31,3 +31,16 @@ The Moira adapter now exposes read-only SR, USP, ISP and internal CPU clock for 
 ## Validation after differential instrumentation
 
 The regular 0.41 frontend with new read-only Moira SR, stack and clock access was recompiled successfully on the Mac; the complete configuration self-test passed and the Moira PAL accelerated race again completed with 3,128 emulated fields, zero render errors and zero PCM drop counters, with the same prior audio hash. No accuracy or numerical speed improvement is inferred from this diagnostic-only instrumentation. The macOS build exposed non-blocking API deprecation warnings; no unrelated code was changed.
+
+## CPU mode build isolation
+
+The default ARK build produces `build/lotus_preview_ark.o` and `build/InteractivePreviewARK`. Opting into `MOIRA=1` produces separate `build/lotus_preview_ark.moira.o` and `build/InteractivePreviewARKMoira`. Switching from Moira to the ordinary backend cannot accidentally reuse the other backend's C object, Swift options or executable. The research package staging script defaults to `InteractivePreviewARKMoira` and refuses to package an executable without the linked Moira step symbol. The filenames are **local build cache variants**, not extra product versions or updater channels; Sparkle 0.40 remains unchanged. Verify with `python3 qualification/moira/check-build-modes.py`, which tests Make's resolved outputs without compiling a game or requiring private assets.
+
+### Isolated-build regression results (16 December 2026)
+
+- Both backends compiled as independent Mach-O arm64 C objects with AppleClang. The normal object has no unresolved Moira-step symbol; the experimental object has the expected Moira reference.
+- `python3 qualification/moira/check-build-modes.py` PASS: separate C object and Swift executable paths, correct Swift `LOTUS_MOIRA_UI` flag, and rejection of `MOIRA=1` without `ARK_SOURCE`.
+- `make -j2 check`: ten existing research unit tests passed.
+- `make -j2 moira-check`: pinned Moira library compiled from source and the synthetic CPU adapter test passed.
+- Research-only app staging with a previously compiled Moira-enabled executable passed local signature verification, version 0.41, Game Mode category and Sparkle-off checks. The same staging command rejected an actual non-Moira 0.40 binary with exit 3, before creating a package. No private ADF was included in this staging test.
+- This check concerns **build isolation only**, not improved emulation accuracy or gameplay. The separate guest-engine trace worktree is intentionally not modified, merged or recompiled by these checks; the published 0.40 Sparkle feed remains unchanged.
