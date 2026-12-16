@@ -57,11 +57,32 @@ static void bus_event(unsigned a,unsigned width,unsigned write,unsigned v){
 #endif
 
 #ifdef LOTUS_CPU_LAB
+/* Diagnostic values are sampled at the *instruction boundary*. They do not
+ * represent a per-bus-cycle PC, SR, IRQ acknowledgement or DMA grant. */
+static unsigned lab_pc,lab_sr,lab_irq,lab_last_irq=~0u;
+static uint64_t lab_step;
+static void lab_before(unsigned pc,unsigned irq,uint64_t step){
+ if(copper.frame<410||copper.frame>425)return;
+ lab_pc=pc;
+ lab_sr=m68k_get_reg(NULL,M68K_REG_SR);
+ lab_irq=irq;
+ lab_step=step;
+ if(irq!=lab_last_irq){
+  fprintf(stderr,"IRQ %llu %llu %u pc=%06x sr=%04x step=%llu\n",
+   (unsigned long long)copper.frame,(unsigned long long)beam.cpu_cycles,irq,
+   pc,lab_sr,(unsigned long long)lab_step);
+  lab_last_irq=irq;
+ }
+}
 static void lab_mmio(unsigned a,unsigned wr,unsigned v){
  if(!in_custom(a)||copper.frame<410||copper.frame>425)return;
- fprintf(stderr,"MMIO %llu %llu %03x %u %04x\n",(unsigned long long)copper.frame,(unsigned long long)beam.cpu_cycles,a-0xdff000,wr,v&65535u);
+ fprintf(stderr,"MMIO %llu %llu %03x %u %04x pc=%06x sr=%04x irq=%u step=%llu\n",
+  (unsigned long long)copper.frame,(unsigned long long)beam.cpu_cycles,
+  a-0xdff000,wr,v&65535u,lab_pc,lab_sr,lab_irq,
+  (unsigned long long)lab_step);
 }
 #else
+#define lab_before(pc,irq,step) ((void)0)
 #define lab_mmio(a,wr,v) ((void)0)
 #endif
 static unsigned int read_memory_8_impl(unsigned int a){
@@ -265,6 +286,9 @@ int lotus_preview_step(uint32_t port1,uint32_t port2,uint32_t frames){
    unsigned a3=m68k_get_reg(NULL,M68K_REG_A3);
    if(m68k_read_disassembler_16(a3+0x2daa)==7)status.game_prompt=copper.frame;
   }
+#ifdef LOTUS_CPU_LAB
+  lab_before(pc,copper_irq(&copper),status.steps);
+#endif
   m68k_set_irq(copper_irq(&copper));
   if(pc==0xbb6){
    unsigned logical=m68k_get_reg(NULL,M68K_REG_D0),length=m68k_get_reg(NULL,M68K_REG_D1);

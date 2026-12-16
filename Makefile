@@ -171,3 +171,8 @@ $(BUILD)/cpu_lab_moira: $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_lab_preview.o nat
 	test -f "$(MOIRA_DIR)/Moira.h" && test -f "$(MOIRA_LIB)"
 	clang++ -std=c++20 -O3 -I "$(MOIRA_DIR)" -I "$(MUSASHI)" -c native/moira_lotus.cpp -o $(BUILD)/cpu_lab_moira.o
 	clang++ $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_lab_preview.o $(BUILD)/cpu_lab_moira.o "$(MOIRA_LIB)" -o $@
+
+# Synthetic-only analyzer checks, no proprietary ADF required.
+.PHONY: cpu-lab-analyze-check
+cpu-lab-analyze-check:
+	$(PYTHON) -m unittest discover -s native -p 'test_cpu_lab_compare.py' -v

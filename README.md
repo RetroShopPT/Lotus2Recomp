@@ -757,3 +757,11 @@ game prompt, measuring 59.70 render FPS and 50.35 emulated fields/s,
 errors, PCM drops or rejected buffers. Audio output was muted in
 the automated test. Actual perceived CRT appearance, brightness
 and motion quality remain subject to user evaluation.
+
+## CPU Lab 04 — experimental engine comparison
+
+The optional headless Musashi/Moira CPU Lab now captures local-only
+instruction-boundary PC/SR/IRQ and custom-register transactions. See
+[CPU Lab 04](docs/CPU-LAB-04.md) for reproduction, tested limitations and
+confirmed frame-413 divergence. No game assets or private traces are stored.
+The stable application and production CPU engines remain unchanged.
