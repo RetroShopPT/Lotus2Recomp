@@ -42,3 +42,15 @@ Use the shared language for the toolbar gear and the app menu. Commands end in a
 The optimized preview suite produced 67 PASS records, including English to Portuguese and back with window, header and callback assertions. Six manuals passed the offline reader checks. Sparkle installed build 39 on a disposable copy of 38. The staged executable and manuals matched after installation.
 
 Build 39 completed the T3 PAL and forced NTSC race checks with zero reported errors and drops, matching the prior PCM digests.
+
+## Accessibility refinement after 0.39
+
+This isolated source checkpoint keeps build 39 as the last installed Progressive update. The gear's VoiceOver label and tooltip, app menu and in-window shortcut hint now use the same localized Settings title. An explicit seven-language shared AppKit test covers these labels and leaves the Command-comma shortcut unchanged. This branch is not a new feed release; staging and Sparkle remain at 0.39.
+
+### Verified shared source revision
+
+- AmigaRecompKit branch `interface/design-studio-a11y`, commit `231d58b2c8a5fd1387c11828e34f3b8389695e20`.
+- `InterfaceDesignStudio.swift` SHA-256: `1be0be88cac6a005018b8b88beb3a195165542e052967fa0ee049d9050cc1357`.
+- Build with `DESIGN_STUDIO_SOURCE` set to that exact shared file. Do not silently substitute the 0.39 release's earlier dependency. The a11y candidate is source-only and has no new Sparkle feed entry.
+- The full `preview-check` passed with a separate BUILD directory, including native Settings window, input, display, PCM and backup qualifications. An AppKit test checked all seven Settings names, tooltips, VoiceOver labels and the unchanged Command-comma shortcut. Six complete manual sources were validated in a separate private qualification folder.
+- Physical controller interaction, actual spoken VoiceOver output and a human interface review were not qualified. The installed 0.39 app remains unchanged.

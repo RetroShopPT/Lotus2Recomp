@@ -173,12 +173,19 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private let presenter:Presenter,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,initialPath:String?
     private weak var settingsGear: NSButton?
     private weak var settingsMenuItem: NSMenuItem?
+    private weak var settingsHintLabel: NSTextField?
     private var settingsCommand: String {
         InterfaceDesignStudio.settingsTitle(LotusInterfacePreferences.language(defaults).rawValue, command:true)
     }
-    private func refreshSettingsCommand() {
-        settingsGear?.title = settingsCommand
-        settingsMenuItem?.title = settingsCommand
+    private var settingsShortcutHint: String {
+        "Setas / WASD • Espaço / Enter = Fire • Esc = Pausa • F1 = Quick Settings • ⌘, = " +
+            InterfaceDesignStudio.settingsTitle(LotusInterfacePreferences.language(defaults).rawValue)
+    }
+    @MainActor private func refreshSettingsCommand() {
+        InterfaceDesignStudio.updateSettingsCommand(
+            language:LotusInterfacePreferences.language(defaults).rawValue,
+            button:settingsGear,menuItem:settingsMenuItem)
+        settingsHintLabel?.stringValue = settingsShortcutHint
     }
     private let activeEngine:AmigaCPUEngine,defaults:UserDefaults
     private let startFullscreen:Bool,fullscreenSmoke:Bool,displaySmoke:Bool
@@ -310,7 +317,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         statusLabel.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.textColor=AmigaDemosceneTheme.cyan
-        let help=NSTextField(labelWithString:"Setas / WASD • Espaço / Enter = Fire • Esc = Pausa • F1 = Quick Settings • ⌘, = Studio")
+        let help=NSTextField(labelWithString:settingsShortcutHint)
+        settingsHintLabel=help
         help.font=NSFont.systemFont(ofSize:12);help.textColor = .secondaryLabelColor
         game=GameView(frame:.zero,device:presenter.device)
         let d7env=ProcessInfo.processInfo.environment, d7=configuration.displayOptions
@@ -332,6 +340,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         game.quickSettingsAction={[weak self] in self?.toggleQuickSettings()}
         let settingsButton=NSButton(title:settingsCommand,target:self,action:#selector(showConfiguration))
         settingsGear=settingsButton
+        MainActor.assumeIsolated { refreshSettingsCommand() }
         settingsButton.image=NSImage(systemSymbolName:"gearshape",accessibilityDescription:nil)
         settingsButton.imagePosition = .imageLeading
         let fullScreen=NSButton(title:"Full Screen",target:self,action:#selector(toggleFullScreen))
@@ -427,6 +436,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         menu.addItem(.separator())
         let item=NSMenuItem(title:settingsCommand,action:#selector(showConfiguration),keyEquivalent:",")
         settingsMenuItem=item
+        MainActor.assumeIsolated { refreshSettingsCommand() }
         item.target=self;menu.addItem(item)
         menu.addItem(.separator());menu.addItem(withTitle:"Quit Ultimate Lotus 2",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let backupItem=NSMenuItem();main.addItem(backupItem);let backup=NSMenu(title:"Save & Backup");backupItem.submenu=backup
@@ -743,7 +753,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     do{
                         _=try self.writeSettingsBackup()
                         try incoming.restore(to:self.defaults)
-                        self.refreshSettingsCommand()
+                        MainActor.assumeIsolated { self.refreshSettingsCommand() }
                         self.stickSession.clear();self.smartRouting.set(nil);self.controllerProfiles=incoming.controllers;self.resetControllerRuntime();self.studioReturnGate.begin()
                         let changed=LotusLaunchChoice(incoming.configuration).needsPrompt(from:LotusLaunchChoice(self.configuration),active:self.activeChoice)
                         self.applyConfiguration(incoming.configuration,persist:false)
@@ -1097,7 +1107,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 if !self.closing {self.window.makeKeyAndOrderFront(nil);self.window.makeFirstResponder(self.game)}
             })
         panel.requestRestart={[weak self] in self?.offerRestart()}
-        panel.onLanguageChange = { [weak self] in self?.refreshSettingsCommand() }
+        panel.onLanguageChange = { [weak self] in MainActor.assumeIsolated { self?.refreshSettingsCommand() } }
         configurationPanel=panel;panel.window?.center();panel.showWindow(nil);panel.window?.makeKeyAndOrderFront(nil)
     }
     @objc private func toggleQuickSettings(){

@@ -2,7 +2,7 @@
 
 The Display page groups controls in cards for timing, scaling, Metal, SDR, HDR and display actions. Next Launch marks deferred effects.
 
-Press Command-comma to open Settings. Design Studio · Auto follows the light or dark appearance of your Mac. Use Interface Theme to select any of the three earlier themes. Shift-Command-D opens Monica HD Engine.
+The Settings gear, app menu and keyboard shortcut hint use the selected interface language and VoiceOver label; Command-comma never changes. Press Command-comma to open Settings. Design Studio · Auto follows the light or dark appearance of your Mac. Use Interface Theme to select any of the three earlier themes. Shift-Command-D opens Monica HD Engine.
 
 **Manual edition:** 0.39 | 15 December 2026
 

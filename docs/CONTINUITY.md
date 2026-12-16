@@ -347,3 +347,7 @@ The Controller Studio Performance Lab reference informs the center of the prefer
 ## 15 December 2026 · Progressive 0.39 · Settings
 
 Use Settings in the English host and the localized equivalent in the other interface languages. Keep Design Studio and Interface Engine as technical names. The shared label provider comes from AmigaRecompKit 918a71f. The original IE17 source manifest remains pinned independently. See the [build record](../qualification/design-studio/README.md). Preserve build 38 for rollback.
+
+## 16 December 2026 — Settings accessibility source checkpoint
+
+Preserve Progressive 0.39 as the installed baseline. The independent experimental/lotus2-design-studio-a11y branch integrates AmigaRecompKit Design Studio source 231d58b2c8a5fd1387c11828e34f3b8389695e20 to synchronize the Settings toolbar command, app menu, tooltip, VoiceOver label and in-window keyboard reminder across all seven available UI languages. The shortcut remains Command-comma. Settings and saved pause ownership are unchanged. The source-only checkpoint passed the full native preview-check and private six-language manual generation. No new app installer, Sparkle publication or physical controller validation is claimed. Continue from this branch only after reconciling newer parallel changes.
