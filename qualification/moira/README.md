@@ -15,3 +15,9 @@ The checkout at `MOIRA_SOURCE` must be at the exact pinned revision and clean. R
 5. Before any release, run differential CPU state/RAM/raster/audio tests against Musashi, interactive tests, deterministic restart, real-time pacing and Game Mode ON/OFF comparison. No supported host API is used to infer Game Mode state. Observe it in the macOS user interface.
 
 `MOIRA=1` is experimental and opt-in. Passing race smoke tests does not establish exact CPU, DMA, game-audio or original-hardware fidelity.
+
+## Isolated local 0.41 app staging
+
+`qualification/moira/stage-research-app.sh` packages the **already compiled** candidate into ignored `build/Research041/Ultimate Lotus 2.app`, embeds the generated four-chart offline HTML report and signs the app ad hoc. The script sets the research bundle metadata to `0.41`, advertises the macOS Games category, and explicitly disables Sparkle automatic checks and installation. It never writes to the released app or signed feed. Optional `PRIVATE_ADF` adds the user's local reference disk inside the **ignored local research bundle only**. Never upload that bundle to GitHub. Without a private translation directory, the research bundle intentionally contains only the English source manual; complete EN/PT-PT/ES/FR/IT/DE manuals are a required future release gate.
+
+The local 0.41 package passed its `--configuration-test` and `--update-test`, and `codesign --verify --deep --strict`. Game Mode activation is controlled by macOS and **has not been observed** yet. The local research app is neither an additional distribution channel nor a 0.41 Sparkle release.
