@@ -342,3 +342,7 @@ display-d12-presentation-probe: | $(BUILD)
 pause-overlay-check: | $(BUILD)
 	$(SWIFTC) -swift-version 5 -O -framework Cocoa interface/InterfaceEngine.swift interface/InterfaceInteraction.swift interface/InterfaceQuickMenu.swift interface/InterfaceHostSession.swift interface/InterfaceLanguage.swift interface/InterfacePauseOverlay.swift interface/PauseOverlayTest.swift -o $(BUILD)/PauseOverlayTest
 	$(BUILD)/PauseOverlayTest
+
+.PHONY: audio-realtime-startup-check
+audio-realtime-startup-check:
+	sh display-tests/check-audio-startup.sh

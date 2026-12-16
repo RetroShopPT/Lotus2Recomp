@@ -854,3 +854,7 @@ D26 experimental AUTO backend threshold qualification (synthetic, no production 
 D27 experimental checked conversion and offscreen Metal blit/readback: [D27](docs/DISPLAY-ENGINE-D27.md).
 
 D28 experimental offscreen compute shader and diagnostic stage timing: [D28](docs/DISPLAY-ENGINE-D28.md).
+
+## Monica HD D29 — real-time audio startup diagnostic
+
+[Isolated, muted AVAudioEngine lifecycle qualification](docs/MONICA-HD-D29-AUDIO-STARTUP.md) adds an explicit `make audio-realtime-startup-check` target. It does **not** modify audio production code or the installed app.

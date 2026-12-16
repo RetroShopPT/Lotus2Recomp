@@ -381,3 +381,7 @@ D26: regression-only AUTO backend threshold fixture; see [DISPLAY-ENGINE-D26.md]
 D27: standalone synthetic checked conversion and Metal GPU blit/readback qualification; [D27](DISPLAY-ENGINE-D27.md). No production renderer or release changes.
 
 D28: synthetic offscreen Metal compute shader with exact RGBA8 reference and optional stage timing; [D28](DISPLAY-ENGINE-D28.md). No production renderer or release changes.
+
+## 16 December 2026 — Monica HD D29 host audio startup qualification
+
+D29 is host-only, based on the verified D28 host checkpoint, with an opt-in standalone synthetic real-time AVAudioEngine startup / pause / resume / shutdown test (`make audio-realtime-startup-check`). Eight muted PAL/NTSC starts passed twice; the prior D17 interactive IO-cycle exception was not reproduced, and no production behavior was changed. The true interactive root cause and actual gameplay/audio latency remain unverified. Read [D29](MONICA-HD-D29-AUDIO-STARTUP.md) before considering any audio lifecycle refactor.
