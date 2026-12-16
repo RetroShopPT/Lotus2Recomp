@@ -850,3 +850,5 @@ See [D24](docs/DISPLAY-ENGINE-D24.md) for the full-stride alias guard in the exp
 See [D25](docs/DISPLAY-ENGINE-D25.md) for asymmetric guarded surface qualification. The live renderer is unchanged.
 
 D26 experimental AUTO backend threshold qualification (synthetic, no production converter changes): see [`docs/DISPLAY-ENGINE-D26.md`](docs/DISPLAY-ENGINE-D26.md).
+
+D27 experimental checked conversion and offscreen Metal blit/readback: [D27](docs/DISPLAY-ENGINE-D27.md).

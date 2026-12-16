@@ -377,3 +377,5 @@ D24 follows D23 and prevents vImage dispatch for intersecting full-stride extent
 The D25 experimental branch extends the protected-page fixture to asymmetric strides; see [D25](DISPLAY-ENGINE-D25.md). D24 remains preserved. No production renderer or release changes.
 
 D26: regression-only AUTO backend threshold fixture; see [DISPLAY-ENGINE-D26.md](DISPLAY-ENGINE-D26.md). Source-only and isolated from stable renderer.
+
+D27: standalone synthetic checked conversion and Metal GPU blit/readback qualification; [D27](DISPLAY-ENGINE-D27.md). No production renderer or release changes.
