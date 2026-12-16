@@ -58,10 +58,10 @@ private enum PreviewBuild {
     static let updatesAllowed=true
     static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
     #if LOTUS_HYBRID_PREVIEW
-    static let version="0.39 Hybrid — Qualification"
+    static let version="0.40 Hybrid — Qualification"
     static let hybridAvailable=true
     #else
-    static let version="0.39 DS01 — Monica HD Engine"
+    static let version="0.40 Optimized DS01 — Monica HD Engine"
     static let hybridAvailable=false
     #endif
 }
@@ -2135,7 +2135,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
             let defaults=UserDefaults(suiteName:PreviewBuild.preferencesSuite)!
             let automated=smoke||audioSmoke
-            var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.loadForProgressiveLaunch(defaults,neoAvailable:lotus_preview_neo68k_available() != 0)
+            var config=automated ? AmigaGameConfiguration():AmigaGameConfiguration.loadOptimized040(defaults,neoAvailable:lotus_preview_neo68k_available() != 0)
             if automated && args.contains("--max-performance") {
                 let host=InterfaceSetupHost(metalDevice:presenter.device.name,maximumFPS:NSScreen.main?.maximumFramesPerSecond ?? 60,neon:DisplayTextureHistory.neonAvailable)
                 config=InterfaceSetupPreset.maxPerformance.applying(to:config,host:host)

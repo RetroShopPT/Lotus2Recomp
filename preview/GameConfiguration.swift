@@ -177,6 +177,19 @@ struct AmigaGameConfiguration: Codable, Equatable {
         }
         return value
     }
+    mutating func applyOptimized040(){
+        if AmigaCPUEngine.neoLinked {engine = .t3}
+        selectControllerBackend(2);selectVideo(.pal);smoothMotion=false;promotionEnhanced=false
+        var d=displayOptions;d.exactTextureReuse=true;d.texturePool=true;d.optimizedSampling=true
+        d.d7Motion=false;d.d7EDR=false;d.d12DirectEDR=false;d.d7Bloom=0;d.d10RealtimeProtection=true
+        d.queueDepth=2;d.adaptiveQueue=false;displayEngine=d
+    }
+    static func loadOptimized040(_ defaults:UserDefaults,neoAvailable:Bool)->Self {
+        var value=loadForProgressiveLaunch(defaults,neoAvailable:neoAvailable)
+        let key="Lotus.Optimized.040"
+        if !defaults.bool(forKey:key){value.applyOptimized040();value.save(defaults);defaults.set(true,forKey:key)}
+        return value
+    }
     func save(_ defaults:UserDefaults) {
         var value=self;value.normalize()
         if let data=try? JSONEncoder().encode(value) {defaults.set(data,forKey:"AmigaGameConfiguration.v1")}
