@@ -832,3 +832,7 @@ See [D20 CPU conversion](docs/DISPLAY-ENGINE-D20.md). The optional NEON/vImage d
 ## Monica HD D21 CPU safety
 
 See [D21](docs/DISPLAY-ENGINE-D21.md). A checked surface conversion interface rejects invalid buffers and aliasing without changing the game rendering path.
+
+## Monica HD D22 CPU safety qualification
+
+See [D22](docs/DISPLAY-ENGINE-D22.md). The optional sanitizer and deterministic fuzz corpus exercise the shared checked converter without changing the app.

@@ -359,3 +359,7 @@ The D20 research branch adds a separate rectangular RGBA8-to-BGRA8 CPU dispatche
 ## 16 December 2026 — Monica HD D21 checked CPU buffer API
 
 The D21 research branch adds `monica_rgba_to_bgra_checked` to the optional D20 CPU converter. Its boundary validation and overlap rejection precede processing, with a specific vImage fallback for truncated final-row padding. D20 remains intact. This is not integrated into the Lotus game renderer or update feed. See [D21](DISPLAY-ENGINE-D21.md).
+
+## 16 December 2026 — Monica HD D22 deterministic CPU converter qualification
+
+This experimental checkpoint adds 8,000 reproducible synthetic stress fixtures for the optional checked D21 RGBA/BGRA CPU converter, plus an opt-in macOS ASan/UBSan gate on both compiled NEON and forced scalar backends. Code and regression tests remain separate from the installed Lotus app and Sparkle. See [D22](DISPLAY-ENGINE-D22.md).
