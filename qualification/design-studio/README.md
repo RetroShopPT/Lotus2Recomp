@@ -122,3 +122,19 @@ for exclusive selection, opt-in and accessible labels. Synthetic navigation
 renders are not a physical controller, spoken VoiceOver, live system
 contrast or human visual review. A stronger shape cue in high contrast
 and Big Picture remain future work. No Sparkle publication or installation.
+
+## DS02 — Selection shape and contrast redraw (16 December 2026)
+
+Auto-theme sidebar cards use the shared selection underline and attached
+button contrast-notification redraw from AmigaRecompKit branch
+`interface/design-studio-ds02-selection-cue`, exact commit
+`44b5db0f045a6527b10950f11bb7edb9d2dd67f8`.
+The configuration fixture checks eligibility for the selected route only,
+while retaining all ten routes, accessible labels and search behavior.
+Full Apple Silicon preview-check in a fresh build directory (C14, NC13,
+ARK/Paula IE17, Musashi and Sparkle 2.10.1 inputs retained) passed with
+69 PASS records and exit zero. The shared tests additionally cover
+24 palette/shape renders and four native button samples.
+No live system contrast toggle, spoken VoiceOver, keyboard-focus
+qualification, physical controller or human visual review was performed.
+Big Picture is pending; no installation or update publication.

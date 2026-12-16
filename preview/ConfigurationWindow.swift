@@ -1437,7 +1437,15 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         panel.openHostPage(2)
         precondition(panel.navButtons.filter{$0.state == .on}.map(\.tag)==[2])
         panel.openHostPage(5)
-        print("PASS DS02 navigation cards: adaptive opt-in, exclusive selected state and accessible labels")
+        for b in panel.navButtons {
+            guard let card = b as? InterfaceDesignNavigationButton else { preconditionFailure("Missing DS02 card") }
+            let state = InterfaceDesignCardAppKit.navigationState(selected: card.state == .on,
+                pressed: false, enabled: card.isEnabled)
+            let palette = InterfaceDesignCardAppKit.palette(for: card.effectiveAppearance, state: state)
+            precondition(palette.showsSelection == (card.tag == 5))
+            precondition(InterfaceDesignCardAppKit.selectionCue(in: NSRect(x:0,y:0,width:180,height:28), flipped:card.isFlipped) != nil)
+        }
+        print("PASS DS02 navigation cards: adaptive opt-in, exclusive selected state, shape cue eligibility and accessible labels")
 
         let searchOriginal=state, searchUpdateCount=updates
         panel.searchField.stringValue="ÁUDIO"

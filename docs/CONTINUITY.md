@@ -383,3 +383,12 @@ passed with the prior C14, NC13, IE17/Paula and Sparkle pins. The installed
 0.39 release and explicit legacy themes are unchanged. Next: qualify
 real card rendering, non-color selection/focus cues in high contrast,
 live accessibility refresh, and Big Picture without changing guest state.
+
+### DS02 selection cue candidate (2026-12-16)
+
+Shared source pin: AmigaRecompKit 44b5db0f045a6527b10950f11bb7edb9d2dd67f8.
+The Auto-theme native navigation cards distinguish selection by a short
+underline independent of colour. Existing page routing and legacy themes
+are retained. Apple Silicon preview-check: exit 0, 69 PASS records.
+See qualification/design-studio/README.md for scope and limitations.
+Installed 0.39, Sparkle and all production engines remain unchanged.
