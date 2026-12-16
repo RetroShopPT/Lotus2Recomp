@@ -351,3 +351,7 @@ Use Settings in the English host and the localized equivalent in the other inter
 ## 16 December 2026 — Monica HD Engine D19 CPU conversion research
 
 See [D19.md](DISPLAY-ENGINE-D19.md). The shared conversion utility and test fixture are byte-for-byte identical between kit and host; D18 remains the production baseline, and there is no Sparkle or installed app change. Tests validate NEON, scalar and macOS Accelerate parity; future CPU conversions require an actual consumer and workload measurement before enabling.
+
+## 16 December 2026 — Monica HD D20 optional CPU backend
+
+The D20 research branch adds a separate rectangular RGBA8-to-BGRA8 CPU dispatcher. It selects NEON/scalar for small buffers and conservatively selects vImage for distinct 4M+ pixel buffers on macOS. See [D20](DISPLAY-ENGINE-D20.md) for the exact contract, fallbacks and benchmark limitations. It is not linked into the installed Lotus app; the D18 game render path and update feed remain unchanged.

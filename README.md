@@ -824,3 +824,7 @@ limits on hardware accuracy.
 ## Monica HD D19 CPU research
 
 [NEON/Accelerate conversion qualification](docs/DISPLAY-ENGINE-D19.md) adds an isolated C CPU helper and portable tests, without changing the Lotus renderer or installed app.
+
+## Monica HD D20 CPU research
+
+See [D20 CPU conversion](docs/DISPLAY-ENGINE-D20.md). The optional NEON/vImage dispatcher and portable rectangular tests do not alter the Lotus renderer or installed app.

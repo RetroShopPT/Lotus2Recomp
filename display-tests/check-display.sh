@@ -17,6 +17,11 @@ cc -O3 -std=c11 -Wall -Wextra -Werror -I "$ROOT/preview" "$ROOT/preview/display_
 "$TMP/d19-convert"
 cc -O3 -DDISPLAY_FORCE_SCALAR -std=c11 -Wall -Wextra -Werror -I "$ROOT/preview" "$ROOT/preview/display_compare.c" "$ROOT/display-tests/rgba_convert_test.c" $D19_ACCEL -o "$TMP/d19-convert-scalar"
 "$TMP/d19-convert-scalar"
+# D20 conservative CPU-only pixel conversion dispatcher qualification.
+cc -O3 -std=c11 -Wall -Wextra -Werror -I "$ROOT/preview" "$ROOT/preview/display_compare.c" "$ROOT/preview/monica_convert.c" "$ROOT/display-tests/monica_convert_test.c" $D19_ACCEL -o "$TMP/d20-convert"
+"$TMP/d20-convert"
+cc -O3 -DDISPLAY_FORCE_SCALAR -std=c11 -Wall -Wextra -Werror -I "$ROOT/preview" "$ROOT/preview/display_compare.c" "$ROOT/preview/monica_convert.c" "$ROOT/display-tests/monica_convert_test.c" $D19_ACCEL -o "$TMP/d20-convert-scalar"
+"$TMP/d20-convert-scalar"
 cc -O2 -std=c11 -Wall -Wextra -Werror -c "$ROOT/preview/display_compare.c" -o "$TMP/display_compare.o"
 swiftc -D DISPLAY_NATIVE_COMPARE -import-objc-header "$ROOT/preview/display_compare.h" -O "$TMP/display_compare.o" "$ROOT/preview/DisplayEngine.swift" "$ROOT/preview/GameConfiguration.swift" "$ROOT/preview/PresentationTimeline.swift" "$TMP/CRTMaskPortable.swift" "$ROOT/display-tests/DisplayEngineTest.swift" -o "$TMP/test"
 "$TMP/test"
