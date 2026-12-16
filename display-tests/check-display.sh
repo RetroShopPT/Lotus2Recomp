@@ -22,6 +22,19 @@ cc -O3 -std=c11 -Wall -Wextra -Werror -I "$ROOT/preview" "$ROOT/preview/display_
 "$TMP/d20-convert"
 cc -O3 -DDISPLAY_FORCE_SCALAR -std=c11 -Wall -Wextra -Werror -I "$ROOT/preview" "$ROOT/preview/display_compare.c" "$ROOT/preview/monica_convert.c" "$ROOT/display-tests/monica_convert_test.c" $D19_ACCEL -o "$TMP/d20-convert-scalar"
 "$TMP/d20-convert-scalar"
+# D26 AUTO dispatch boundary: normal, scalar and optional sanitizer variants.
+for extra in normal scalar; do
+  if [ "$extra" = scalar ]; then force=-DDISPLAY_FORCE_SCALAR; else force=; fi
+  cc -O2 -std=c11 -Wall -Wextra -Werror $force -I "$ROOT/preview/" "$ROOT/preview/display_compare.c" "$ROOT/preview/monica_convert.c" "$ROOT/display-tests/monica_auto_threshold_test.c" $D19_ACCEL -o "$TMP/d26-auto-$extra"
+  "$TMP/d26-auto-$extra"
+done
+if [ "${MONICA_D22_SANITIZE:-0}" = 1 ]; then
+  for extra in normal scalar; do
+    if [ "$extra" = scalar ]; then force=-DDISPLAY_FORCE_SCALAR; else force=; fi
+    cc -O1 -g -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer $force -I "$ROOT/preview/" "$ROOT/preview/display_compare.c" "$ROOT/preview/monica_convert.c" "$ROOT/display-tests/monica_auto_threshold_test.c" $D19_ACCEL -o "$TMP/d26-auto-sanitize-$extra"
+    "$TMP/d26-auto-sanitize-$extra"
+  done
+fi
 # D22 deterministic pixel/aliasing fuzz: two CPU backends.
 cc -O3 -std=c11 -Wall -Wextra -Werror -I "$ROOT/preview" "$ROOT/preview/display_compare.c" "$ROOT/preview/monica_convert.c" "$ROOT/display-tests/monica_convert_fuzz.c" $D19_ACCEL -o "$TMP/d22-fuzz"
 "$TMP/d22-fuzz"

@@ -375,3 +375,5 @@ D24 follows D23 and prevents vImage dispatch for intersecting full-stride extent
 ## 16 December 2026 — Monica HD D25
 
 The D25 experimental branch extends the protected-page fixture to asymmetric strides; see [D25](DISPLAY-ENGINE-D25.md). D24 remains preserved. No production renderer or release changes.
+
+D26: regression-only AUTO backend threshold fixture; see [DISPLAY-ENGINE-D26.md](DISPLAY-ENGINE-D26.md). Source-only and isolated from stable renderer.
