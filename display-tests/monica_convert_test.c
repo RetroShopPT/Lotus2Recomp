@@ -138,7 +138,40 @@ static void checked_cases(void){
     printf("PASS D21 %lu checked lengths, overlap, in-place and address-overflow checks\n",cases);
 }
 
+/* D24: disjoint active spans may overlap in final-row padding.
+ * Both address orders and adjacent active spans must stay on the bounded
+ * row backend; genuinely separate full strides remain vImage-eligible. */
+static void d24_stride_alias_cases(void){
+    uint8_t buf[512],ref[512],before[512];
+    const size_t row=16, stride=32, height=2, span=48, full=64;
+    unsigned cases=0;
+    for(int reverse=0;reverse<2;reverse++){
+        for(size_t gap=0;gap<=16;gap++){
+            for(int mode=0;mode<3;mode++){
+                size_t so=reverse?span+gap:0,dd=reverse?0:span+gap;
+                for(size_t i=0;i<sizeof buf;i++)buf[i]=(uint8_t)(i*19+3);
+                memcpy(before,buf,sizeof buf);
+                memcpy(ref,buf,sizeof buf);
+                for(size_t y=0;y<height;y++)
+                    assert(display_rgba_to_bgra_scalar(ref+dd+y*stride,before+so+y*stride,row/4));
+                enum monica_convert_backend actual=MONICA_CONVERT_AUTO;
+                assert(monica_rgba_to_bgra_checked(buf+dd,full,buf+so,full,row/4,height,stride,stride,
+                           (enum monica_convert_backend)mode,&actual));
+                assert(memcmp(buf,ref,sizeof buf)==0);
+                if(gap<16 || mode==MONICA_CONVERT_NEON || mode==MONICA_CONVERT_AUTO)
+                    assert(actual==MONICA_CONVERT_NEON);
+#ifdef __APPLE__
+                else assert(actual==MONICA_CONVERT_VIMAGE);
+#endif
+                cases++;
+            }
+        }
+    }
+    printf("PASS D24 %u disjoint-active/full-stride alias and adjacency cases\n",cases);
+}
+
 int main(void){
+ d24_stride_alias_cases();
  checked_cases();
  enum monica_convert_backend actual=MONICA_CONVERT_AUTO;
  assert(monica_rgba_to_bgra_rect(NULL,NULL,0,9,0,0,MONICA_CONVERT_AUTO,&actual));

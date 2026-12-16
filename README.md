@@ -840,3 +840,7 @@ See [D22](docs/DISPLAY-ENGINE-D22.md). The optional sanitizer and deterministic 
 ## Monica HD D23 CPU buffer safety
 
 See [D23](docs/DISPLAY-ENGINE-D23.md) for protected-page tests of the checked RGBA/BGRA converter, without changing the installed Lotus app or its renderer.
+
+## Monica HD D24 CPU conversion
+
+See [D24](docs/DISPLAY-ENGINE-D24.md) for the full-stride alias guard in the experimental CPU converter.

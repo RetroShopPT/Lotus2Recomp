@@ -367,3 +367,7 @@ This experimental checkpoint adds 8,000 reproducible synthetic stress fixtures f
 ## 16 December 2026 — Monica HD D23 protected-page safety
 
 D23 follows the separate experimental D22 CPU converter, adds protected source/destination allocation boundary testing and preserves the actual-backend output on invalid calls. See [D23](DISPLAY-ENGINE-D23.md). This is not a game-renderer integration or Sparkle release; D16–D22 remain intact.
+
+## 16 December 2026 — Monica HD D24 full-stride alias guard
+
+D24 follows D23 and prevents vImage dispatch for intersecting full-stride extents even if active spans do not overlap. The bounded row path remains available, and adjacent non-overlapping full strides remain eligible. See [D24](DISPLAY-ENGINE-D24.md). No change to the live renderer or installed app.

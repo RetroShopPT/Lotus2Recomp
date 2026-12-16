@@ -85,9 +85,21 @@ int monica_rgba_to_bgra_checked(uint8_t *dst,size_t dst_length,
      * NEON/scalar rows instead of presenting a truncated vImage_Buffer. */
     enum monica_convert_backend safe_requested=requested;
 #ifdef __APPLE__
-    if (src!=dst && (height>SIZE_MAX/src_stride || height>SIZE_MAX/dst_stride ||
-                     src_length<height*src_stride || dst_length<height*dst_stride))
-        safe_requested=MONICA_CONVERT_NEON;
+    if (src!=dst && requested!=MONICA_CONVERT_NEON) {
+        /* vImage sees the entire row-strided extent, including final padding.
+         * Even disjoint active spans may share that padding. In this case
+         * retain the bounded row path, which only touches active pixels. */
+        if (height>SIZE_MAX/src_stride || height>SIZE_MAX/dst_stride) {
+            safe_requested=MONICA_CONVERT_NEON;
+        } else {
+            const size_t sf=height*src_stride,df=height*dst_stride;
+            if (sf>src_length || df>dst_length ||
+                sf>PTRDIFF_MAX || df>PTRDIFF_MAX ||
+                sb>UINTPTR_MAX-sf || db>UINTPTR_MAX-df ||
+                (db<sb+sf && sb<db+df))
+                safe_requested=MONICA_CONVERT_NEON;
+        }
+    }
 #endif
     return monica_rgba_to_bgra_rect(dst,src,width,height,dst_stride,src_stride,safe_requested,actual);
 }

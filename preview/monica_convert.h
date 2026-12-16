@@ -22,13 +22,15 @@ int monica_rgba_to_bgra_rect(uint8_t *dst,const uint8_t *src,
                             enum monica_convert_backend *actual);
 
 /* D21 checked entry point. src_length and dst_length are accessible byte
- * lengths measured from the respective pointers. Rejects any overlap other
- * than exact in-place (matching pointers and strides), including intersecting
- * row padding; no output data are modified on a validation failure.
+ * lengths measured from the respective pointers. Rejects overlap of active
+ * spans (including interior row padding), except exact in-place (matching
+ * pointers and strides). No pixel data are modified on validation failure.
  * This API still requires the caller to truthfully describe its allocations.
  * Use this for external/untrusted surface descriptions. The optional
  * actual-backend output remains untouched when validation fails. It must not
- * alias either pixel buffer; lengths must truthfully describe allocations. */
+ * alias either pixel buffer; lengths must truthfully describe allocations.
+ * Disjoint active spans with intersecting final-stride padding may use
+ * bounded CPU rows, never vImage. Other partial overlap remains rejected. */
 int monica_rgba_to_bgra_checked(uint8_t *dst,size_t dst_length,
                                const uint8_t *src,size_t src_length,
                                size_t width,size_t height,
