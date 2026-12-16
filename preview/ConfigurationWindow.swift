@@ -24,15 +24,20 @@ private struct StudioChrome {
         }
     }
     var selected: NSColor { adaptive ? InterfaceDesignStudio.rose.withAlphaComponent(0.13) : Self.color(palette.selected) }
-    var ink: NSColor { adaptive ? .labelColor : Self.color(palette.ink) }
-    var muted: NSColor { adaptive ? .secondaryLabelColor : Self.color(palette.muted) }
+    var ink: NSColor { adaptive ? InterfaceDesignCardAppKit.dynamic(\.title) : Self.color(palette.ink) }
+    var muted: NSColor { adaptive ? InterfaceDesignCardAppKit.dynamic(\.subtitle) : Self.color(palette.muted) }
 }
 
 private final class StudioBackground: NSView {
     var fill: NSColor = .controlBackgroundColor { didSet { needsDisplay = true } }
+    var ds02Section = false { didSet { needsDisplay = true } }
     override func draw(_ dirtyRect: NSRect) {
-        fill.setFill()
-        bounds.fill()
+        if ds02Section {
+            InterfaceDesignCardAppKit.drawSection(in: bounds, appearance: effectiveAppearance)
+        } else {
+            fill.setFill()
+            bounds.fill()
+        }
     }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -116,7 +121,26 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private var chrome: StudioChrome { StudioChrome(theme:studioTheme,adaptive:adaptive) }
     private lazy var strip = InterfaceStudioBanner(title:interfaceProfile.gameTitle,
         context:settingsContext,
-        symbol:"car.fill",build:"Design Studio  ·  DS01")
+        symbol:"car.fill",build:"Design Studio  ·  DS02")
+    private let searchField=NSSearchField()
+    private let searchInfo=NSTextField(labelWithString:"")
+    private lazy var searchIndex:InterfaceDesignSearchIndex = {
+        let aliases:[Int:[String]] = [
+            5:["jogar","jogo","setup","assistente","wizard","max performance","desempenho"],
+            1:["imagem","ecrã","ecran","monitor","metalfx","video","vídeo","fps","promocao","promotion","refresh","hdr"],
+            2:["máscara","mascaras","máscaras","shadow","shadow mask","scanlines","fosforo","fósforo","crt"],
+            3:["som","áudio","audio","volume","paula","equalizador","eq","headphones","buffer","gravação"],
+            4:["comandos","comando","controller","gamepad","joystick","hid","rumble","blissbox","gamerpro"],
+            0:["processador","cpu","68000","68010","68020","neo68k","musashi","timing"],
+            6:["melhorias","metal","filtro","efeitos","soft picture","motion","saga"],
+            7:["atualizar","atualização","actualizacao","update","sparkle"],
+            9:["arquivo","biblioteca","manual","imprensa","press","game archive"],
+            8:["motores","engine","desempenho","performance","diagnóstico","diagnostico","dashboard"]
+        ]
+        return try! InterfaceDesignSearchIndex(entries:interfaceProfile.pages.map {
+            .init(pageID:$0.id,title:$0.title,detail:$0.detail,keywords:aliases[$0.id] ?? [])
+        })
+    }()
     private let pageTitle=NSTextField(labelWithString:"")
     private let pageDetail=NSTextField(wrappingLabelWithString:"")
     var requestRestart:(()->Void)? {didSet{updateReadouts()}}
@@ -198,8 +222,17 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         if controlIndex == nil {
             switch command{
             case .up,.down:
-                navigation.move(command == .up ? -1:1)
-                if let b=navButtons.first(where:{$0.tag==page}){navigate(b)}
+                let query=searchField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
+                if !query.isEmpty {
+                    let matched=searchIndex.results(for:query).map(\.pageID)
+                    guard !matched.isEmpty else {refreshStudioFocus();return}
+                    let current=matched.firstIndex(of:page) ?? (command == .up ? 0 : matched.count-1)
+                    let next=(current+(command == .up ? -1:1)+matched.count)%matched.count
+                    if let b=navButtons.first(where:{$0.tag==matched[next]}){navigate(b)}
+                }else {
+                    navigation.move(command == .up ? -1:1)
+                    if let b=navButtons.first(where:{$0.tag==page}){navigate(b)}
+                }
             case .right,.confirm:if !studioControls().isEmpty{controlIndex=0}
             case .back:done();return
             case .left:break
@@ -241,6 +274,15 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         pageTitle.font=InterfaceDesignStudio.rounded(24)
         pageDetail.font=NSFont.systemFont(ofSize:12,weight:.medium)
         pageDetail.maximumNumberOfLines=2
+        searchField.placeholderString="Search settings…"
+        searchField.setAccessibilityLabel("Search settings")
+        searchField.target=self
+        searchField.action=#selector(searchSettingsChanged(_:))
+        searchField.sendsSearchStringImmediately=true
+        searchField.sendsWholeSearchString=false
+        searchInfo.font = NSFont.systemFont(ofSize:11,weight:.medium)
+        searchInfo.lineBreakMode = .byTruncatingTail
+        searchInfo.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         footerStatus.font=NSFont.monospacedSystemFont(ofSize:10,weight:.medium)
         footerStatus.lineBreakMode = .byTruncatingTail
         footerStatus.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
@@ -296,14 +338,18 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         let done=NSButton(title:"Return to Game",target:self,action:#selector(done));done.keyEquivalent="\r"
         inputHint.font=NSFont.systemFont(ofSize:11);inputHint.maximumNumberOfLines=2
         let footer=NSStackView(views:[reset,footerStatus,NSView(),restartButton,done]);footer.orientation = .horizontal;footer.alignment = .centerY;footer.spacing=10
-        for v in [strip,sidebarView,pageTitle,pageDetail,inputHint,scroll,footer]{v.translatesAutoresizingMaskIntoConstraints=false;rootView.addSubview(v)}
+        for v in [strip,sidebarView,pageTitle,pageDetail,searchField,searchInfo,inputHint,scroll,footer]{v.translatesAutoresizingMaskIntoConstraints=false;rootView.addSubview(v)}
         NSLayoutConstraint.activate([
             strip.leadingAnchor.constraint(equalTo:rootView.leadingAnchor),strip.trailingAnchor.constraint(equalTo:rootView.trailingAnchor),
             strip.topAnchor.constraint(equalTo:rootView.topAnchor),strip.heightAnchor.constraint(equalToConstant:74),
             sidebarView.leadingAnchor.constraint(equalTo:rootView.leadingAnchor,constant:22),sidebarView.topAnchor.constraint(equalTo:strip.bottomAnchor,constant:12),sidebarView.widthAnchor.constraint(equalToConstant:206),sidebarView.bottomAnchor.constraint(equalTo:footer.topAnchor,constant:-14),
             pageTitle.leadingAnchor.constraint(equalTo:sidebarView.trailingAnchor,constant:22),pageTitle.topAnchor.constraint(equalTo:sidebarView.topAnchor,constant:4),pageTitle.trailingAnchor.constraint(equalTo:rootView.trailingAnchor,constant:-22),
             pageDetail.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor),pageDetail.trailingAnchor.constraint(equalTo:pageTitle.trailingAnchor),pageDetail.topAnchor.constraint(equalTo:pageTitle.bottomAnchor,constant:4),
-            inputHint.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor),inputHint.trailingAnchor.constraint(equalTo:pageTitle.trailingAnchor),inputHint.topAnchor.constraint(equalTo:pageDetail.bottomAnchor,constant:6),
+            searchField.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor),searchField.topAnchor.constraint(equalTo:pageDetail.bottomAnchor,constant:8),
+            searchField.widthAnchor.constraint(equalToConstant:250),searchField.heightAnchor.constraint(equalToConstant:27),
+            searchInfo.leadingAnchor.constraint(equalTo:searchField.trailingAnchor,constant:12),
+            searchInfo.trailingAnchor.constraint(equalTo:pageTitle.trailingAnchor),searchInfo.centerYAnchor.constraint(equalTo:searchField.centerYAnchor),
+            inputHint.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor),inputHint.trailingAnchor.constraint(equalTo:pageTitle.trailingAnchor),inputHint.topAnchor.constraint(equalTo:searchField.bottomAnchor,constant:8),
             scroll.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor),scroll.trailingAnchor.constraint(equalTo:pageTitle.trailingAnchor),scroll.topAnchor.constraint(equalTo:inputHint.bottomAnchor,constant:10),scroll.bottomAnchor.constraint(equalTo:sidebarView.bottomAnchor),
             footer.leadingAnchor.constraint(equalTo:rootView.leadingAnchor,constant:22),footer.trailingAnchor.constraint(equalTo:rootView.trailingAnchor,constant:-22),footer.bottomAnchor.constraint(equalTo:rootView.bottomAnchor,constant:-14)
         ])
@@ -314,12 +360,9 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         if adaptive {
             if panel.appearance != nil { InterfaceDesignStudio.style(panel) }
         } else if panel.appearance?.name != .darkAqua { AmigaDemosceneTheme.apply(panel) }
-        panel.backgroundColor=t.background;rootView.fill=adaptive ? NSColor(name:nil) { appearance in
-            appearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua
-                ? InterfaceDesignStudio.rgb(0x303030) : InterfaceDesignStudio.rgb(0xf1f3f7)
-        } : t.background
+        panel.backgroundColor=t.background;rootView.fill=adaptive ? InterfaceDesignCardAppKit.dynamic(\.canvas) : t.background
         sidebarView.fill=t.sidebar
-        pageTitle.textColor=t.ink;pageDetail.textColor=t.muted
+        pageTitle.textColor=t.ink;pageDetail.textColor=t.muted;searchInfo.textColor=t.muted
         footerStatus.textColor=t.muted;inputHint.textColor=t.accent
         let item=navigation.selectedPage
         pageTitle.stringValue=item.title;pageDetail.stringValue=item.detail
@@ -328,6 +371,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             b.contentTintColor=active ? t.accent:t.ink
             b.layer?.backgroundColor=(active ? t.selected:NSColor.clear).cgColor
         }
+        refreshSearchResults()
         themeControl?.selectItem(at:adaptive ? InterfaceTheme.allCases.count : (InterfaceTheme.allCases.firstIndex(of:studioTheme) ?? 0))
         updateReadouts()
     }
@@ -337,6 +381,46 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         restartButton.title=LotusRestartText(LotusInterfacePreferences.language(themeDefaults)).now+"…"
         footerStatus.stringValue=restart ? "RESTART TO APPLY CPU / TIMING" : "LIVE SETTINGS • HOST UI"
         for (slider,label) in sliderReadouts{label.stringValue=String(format:"%.0f%%",slider.doubleValue*100)}
+    }
+    private func refreshSearchResults(){
+        let query=searchField.stringValue
+        let matches=searchIndex.results(for:query)
+        let all=query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        let ids=Set(matches.map(\.pageID))
+        for button in navButtons { button.isHidden = !all && !ids.contains(button.tag) }
+        let count=matches.count
+        let language=LotusInterfacePreferences.language(themeDefaults)
+        let labels:(String,String,String,String)
+        switch language {
+        case .english: labels=("Search settings","No results","section","result")
+        case .portuguese: labels=("Pesquisar preferências","Nenhum resultado","secção","resultado")
+        case .spanish: labels=("Buscar ajustes","Sin resultados","sección","resultado")
+        case .french: labels=("Rechercher dans les réglages","Aucun résultat","section","résultat")
+        case .italian: labels=("Cerca impostazioni","Nessun risultato","sezione","risultato")
+        case .german: labels=("Einstellungen suchen","Keine Ergebnisse","Bereich","Ergebnis")
+        case .japanese: labels=("設定を検索","結果なし","セクション","件")
+        }
+        searchField.placeholderString=labels.0+"…"
+        searchField.setAccessibilityLabel(labels.0)
+        let noun=all ? labels.2 : labels.3
+        let plural:String
+        switch language {
+        case .portuguese: plural=all ? "secções" : "resultados"
+        case .spanish: plural=all ? "secciones" : "resultados"
+        case .italian: plural=all ? "sezioni" : "risultati"
+        case .german: plural=all ? "Bereiche" : "Ergebnisse"
+        case .japanese: plural=noun
+        default: plural=noun+"s"
+        }
+        searchInfo.stringValue=count==0 ? labels.1 : "\(count) "+(count==1 ? noun : plural)
+        searchInfo.setAccessibilityLabel(searchInfo.stringValue)
+        // Search only changes routing visibility. Never update, persist or apply a setting.
+    }
+    @objc private func searchSettingsChanged(_ sender:NSSearchField){
+        refreshSearchResults()
+        controlIndex=nil
+        clearStudioHighlight()
+        refreshStudioFocus()
     }
     @objc private func navigate(_ b:NSButton){openHostPage(b.tag)}
     func openHostPage(_ pageID:Int){
@@ -375,6 +459,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         window?.title=hostTitle+" — "+settingsName
         strip.updateContext(settingsContext)
         onLanguageChange?()
+        refreshSearchResults()
         render()
     }
     @MainActor @objc private func openAdaptiveMenu(){
@@ -655,10 +740,8 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
     private var groupBody: NSStackView?
     private func section(_ title:String, _ symbol:String, restart:Bool=false) {
         let card = StudioBackground()
-        card.fill = adaptive ? NSColor(name:nil) { appearance in
-            appearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua
-                ? InterfaceDesignStudio.rgb(0x171820) : .white
-        } : chrome.sidebar
+        card.ds02Section = adaptive
+        card.fill = chrome.sidebar
         card.identifier = NSUserInterfaceItemIdentifier("Studio.Section")
         card.wantsLayer = true
         card.layer?.cornerRadius = 13
@@ -1345,6 +1428,66 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             precondition(!panel.contents.arrangedSubviews.isEmpty)
         }
         precondition(panel.page==5 && panel.navButtons.count==10)
+        let searchOriginal=state, searchUpdateCount=updates
+        panel.searchField.stringValue="ÁUDIO"
+        panel.searchSettingsChanged(panel.searchField)
+        precondition(panel.navButtons.filter{!$0.isHidden}.map(\.tag)==[3])
+        precondition(panel.page==5 && panel.searchInfo.stringValue=="1 result")
+        panel.searchField.stringValue="máscaras"
+        panel.searchSettingsChanged(panel.searchField)
+        precondition(panel.navButtons.filter{!$0.isHidden}.map(\.tag)==[2])
+        panel.rootView.layoutSubtreeIfNeeded()
+        precondition(panel.searchField.frame.width>=240)
+        precondition(!panel.searchField.frame.intersects(panel.scroll.frame))
+        precondition(!panel.searchField.frame.intersects(panel.pageDetail.frame))
+        if let folder=ProcessInfo.processInfo.environment["LOTUS_MONICA_PROOF_DIR"] {
+            for mode in [NSAppearance.Name.aqua,.darkAqua]{
+                panel.window?.appearance=NSAppearance(named:mode)
+                panel.rootView.layoutSubtreeIfNeeded()
+                let root=panel.rootView
+                let bitmap=root.bitmapImageRepForCachingDisplay(in:root.bounds)!
+                root.cacheDisplay(in:root.bounds,to:bitmap)
+                let name="Lotus2-DS02-search-"+mode.rawValue+".png"
+                try! bitmap.representation(using:.png,properties:[:])!
+                    .write(to:URL(fileURLWithPath:folder).appendingPathComponent(name),options:.atomic)
+            }
+            panel.window?.appearance=nil
+        }
+        let crtMatch=panel.navButtons.first{$0.tag==2}!
+        panel.navigate(crtMatch)
+        precondition(panel.page==2 && panel.searchInfo.stringValue=="1 result")
+        panel.openHostPage(5)
+        panel.searchField.stringValue="sem resultados 999"
+        panel.searchSettingsChanged(panel.searchField)
+        precondition(panel.navButtons.allSatisfy{ $0.isHidden } && panel.page==5)
+        panel.searchField.stringValue=""
+        panel.searchSettingsChanged(panel.searchField)
+        precondition(panel.navButtons.allSatisfy{ !$0.isHidden })
+        panel.searchField.stringValue="audio"
+        panel.searchSettingsChanged(panel.searchField)
+        panel.dispatchStudio(.down)
+        precondition(panel.page==3)
+        panel.openHostPage(5)
+        panel.searchField.stringValue="no matches 999"
+        panel.searchSettingsChanged(panel.searchField)
+        panel.dispatchStudio(.up)
+        precondition(panel.page==5)
+        panel.searchField.stringValue=""
+        panel.searchSettingsChanged(panel.searchField)
+        precondition(state==searchOriginal && updates==searchUpdateCount)
+        for language in InterfaceLanguage.allCases {
+            LotusInterfacePreferences.setLanguage(language,defaults:testDefaults)
+            panel.refreshSearchResults()
+            precondition(panel.searchField.accessibilityLabel()==panel.searchField.placeholderString?.dropLast().description)
+            precondition(panel.searchInfo.stringValue.hasPrefix("10 "))
+            panel.searchField.stringValue="no matches 999"
+            panel.refreshSearchResults()
+            precondition(!panel.searchInfo.stringValue.isEmpty && panel.navButtons.allSatisfy{$0.isHidden})
+            panel.searchField.stringValue=""
+        }
+        LotusInterfacePreferences.setLanguage(.english,defaults:testDefaults)
+        panel.refreshSearchResults()
+        print("PASS DS02 search: seven localized presentations, controller routing, no configuration mutation, empty result and restored navigation")
         precondition(controls(panel.contents).contains{$0.action == #selector(openMaxPerformance)})
         precondition(panel.interfaceProfile.modules.count==6 && panel.interfaceProfile.modules.last?.id=="interface")
         panel.rootView.layoutSubtreeIfNeeded()

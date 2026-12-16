@@ -45,6 +45,8 @@ The new Demoscene pause overlay is shown over the frozen game image when Escape 
 
 ## 3. Settings and Quick Settings
 
+DS02 Design Studio adds an in-window Search settings field above the working area. Search page names, descriptions and familiar terms such as audio, masks, controller, monitor or CPU. Results filter the existing sidebar; choose a result to open that page. Clearing the search restores all ten pages. Searches are accent and case insensitive, do not persist and never change gameplay or apply settings.
+
 IE17.1 adaptive menu: in Play, choose Shared UI language and Open Menu. The ten-page launcher adapts to the available width. Use arrow keys, Tab/Shift-Tab, Return/Space or Escape; the opt-in controller navigation uses the same directional graph. The selected language applies to the launcher and shared Visual Studio labels, not every legacy control or game-specific description. Seven UI languages are available, including Japanese. The six offline manuals have independent language selection.
 
 Opening Settings pauses gameplay when required. Closing the window resumes gameplay only if the window initiated the pause. Themes include Lotus Motorsport, Amiga Demoscene and Classic 1991.

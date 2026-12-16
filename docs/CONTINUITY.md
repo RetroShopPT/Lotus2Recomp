@@ -351,3 +351,26 @@ Use Settings in the English host and the localized equivalent in the other inter
 ## 16 December 2026 — Settings accessibility source checkpoint
 
 Preserve Progressive 0.39 as the installed baseline. The independent experimental/lotus2-design-studio-a11y branch integrates AmigaRecompKit Design Studio source 231d58b2c8a5fd1387c11828e34f3b8389695e20 to synchronize the Settings toolbar command, app menu, tooltip, VoiceOver label and in-window keyboard reminder across all seven available UI languages. The shortcut remains Command-comma. Settings and saved pause ownership are unchanged. The source-only checkpoint passed the full native preview-check and private six-language manual generation. No new app installer, Sparkle publication or physical controller validation is claimed. Continue from this branch only after reconciling newer parallel changes.
+
+## 16 December 2026 — Design Studio DS02, searchable settings
+
+Reusable Foundation search index from AmigaRecompKit interface/design-studio-ds02,
+integrated in Lotus 2 experimental/lotus2-design-studio-ds02 from the
+0.39/a11y baseline. Accent-insensitive, bounded, deterministic search across
+all ten page routes. Search filters only navigation, with a matching count
+and accessible no-results state. It never writes configuration, starts a
+guest, or changes CPU/graphics/audio timing; query is not persisted.
+Six complete offline manual editions are refreshed privately, English
+canonical manual remains in GitHub. See qualification/design-studio/README.md.
+Preserve existing Sparkle and the 0.39 application until independent approval
+and physical usability tests.
+
+## 16 December 2026 — DS02 native adaptive card treatment
+
+Use the isolated experimental/lotus2-design-studio-ds02-appkit branch based
+on the verified 0.39/a11y remote with the preserved DS02 search patch.
+Pin the shared AppKit adapter at c2138014752a8a2b2a1bb96fae3450cb2daad0a5.
+Full native preview-check passed; see qualification/design-studio/README.md.
+Aqua/Dark Aqua captures are synthetic. Human accessibility review, physical
+controller and Big Picture remain pending. The installed 0.39 and Sparkle
+feed are unchanged.

@@ -54,3 +54,55 @@ This isolated source checkpoint keeps build 39 as the last installed Progressive
 - Build with `DESIGN_STUDIO_SOURCE` set to that exact shared file. Do not silently substitute the 0.39 release's earlier dependency. The a11y candidate is source-only and has no new Sparkle feed entry.
 - The full `preview-check` passed with a separate BUILD directory, including native Settings window, input, display, PCM and backup qualifications. An AppKit test checked all seven Settings names, tooltips, VoiceOver labels and the unchanged Command-comma shortcut. Six complete manual sources were validated in a separate private qualification folder.
 - Physical controller interaction, actual spoken VoiceOver output and a human interface review were not qualified. The installed 0.39 app remains unchanged.
+
+## DS02 — Searchable Settings candidate (16 December 2026)
+
+This is a new isolated source candidate based on the verified 0.39/a11y
+checkpoint. The installed 0.39 app, signed Sparkle feed and older builds
+are unchanged. The shared Foundation-only search index lives in
+AmigaRecompKit interface/design-studio-ds02. Its route IDs, titles,
+descriptions and bounded alias lists are supplied by the Lotus 2 host; the
+search module never executes or persists settings.
+
+The settings window now includes a native search field between the page
+description and the working area. Searches filter the ten sidebar buttons,
+show a result count or an accessible empty state, tolerate accents and case,
+and leave the current page unchanged until a matching route is selected.
+Clearing a query restores all ten pages. Controller page navigation respects
+the filtered route IDs and never changes engine timing. The classic sidebar
+controls, ten-page shortcuts, Color/CRT layout, app appearance and pause
+ownership remain untouched. English is canonical in GitHub; full translations
+are private and hash-revision-bound in the qualification build.
+
+Before any release, review the DS02 screenshot at 960 x 680 in Aqua and
+Dark Aqua, confirm genuine VoiceOver output and a physical controller, then
+reconcile concurrent mainline updates. The current development does not
+publish a new Sparkle version or replace the installed application.
+
+## DS02 — Native card contrast checkpoint (16 December 2026)
+
+This branch applies the shared section surface, adaptive canvas, title and
+secondary text to the actual Settings window. It retains the existing controls,
+routes, and three explicit legacy themes. The OS Increase Contrast preference
+selects a thicker outline and unified text ink in the shared adapter; switching
+that preference while the window is open is not yet qualified. Selected sidebar
+buttons and interactive Studio cards retain their existing implementation.
+
+The exact shared source pin is AmigaRecompKit
+`interface/design-studio-ds02-appkit`, commit
+`c2138014752a8a2b2a1bb96fae3450cb2daad0a5`.
+Build with DESIGN_STUDIO_SOURCE pointing at InterfaceDesignStudio.swift in
+that checkout; the search and palette/adapter source files are resolved
+beside it. Retain the prior ARK, NEO68K C14, NC13, Musashi and Sparkle 2.10.1
+pins. Re-run the existing `make preview-check` with these inputs and a fresh
+BUILD directory; optional LOTUS_MONICA_PROOF_DIR records synthetic Settings
+window images, not game screenshots.
+
+On Apple M1 Pro, the full preview-check finished with exit 0 on 2026-12-16.
+Search, ten-page Settings and input routing, IE17, backup, quick settings,
+Metal, offline audio, update checks and HID fixtures passed. Aqua and Dark
+Aqua synthetic window renders were produced; no human visual review, real
+system contrast toggle, physical controller or spoken VoiceOver test was
+performed. The existing source-only search changes were carried from an
+uncommitted isolated DS02 worktree, leaving that original untouched.
+No app installation, update feed or engine promotion occurred.
