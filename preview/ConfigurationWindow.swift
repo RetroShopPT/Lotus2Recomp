@@ -1,6 +1,7 @@
 import Cocoa
 import SwiftUI
 import PDFKit
+import WebKit
 import UniformTypeIdentifiers
 
 // Settings — host-side chrome only. No Metal or guest timing changes.
@@ -848,6 +849,11 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
                 note(hybridAvailable ? "Hybrid is native-first with a verified compatibility fallback. Native-only mode is not available yet." : "Musashi is the available compatibility engine in this build. CPU selection applies at the next launch.")
             }
             section("CPU Benchmark","chart.bar.xaxis")
+            let reportURL=Bundle.main.url(forResource:"report",withExtension:"html",subdirectory:"Benchmark")
+            let reportButton=NSButton(title:"Benchmark Report…",target:self,action:#selector(openBenchmarkReport))
+            reportButton.isEnabled=reportURL != nil
+            row("Offline report",reportButton)
+
             note("68000 only • Last gameplay snapshot, not a controlled benchmark. Enable FPS diagnostics and play before opening Settings.")
             row("Active processor",NSTextField(labelWithString:activeEngine.title))
             for (module,labels) in [("cpu",["Guest cycle count"]),("chipset",["Guest fields","Blitter operations"]),("display",["Guest fields/s","Render draws/s","Render errors"]),("audio",["Queued PCM frames","Host renderer"])] {
@@ -1039,6 +1045,22 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         groupBody = nil
         refreshChrome();refreshStudioFocus();window?.recalculateKeyViewLoop()
     }
+    @objc private func openBenchmarkReport(){
+        guard let parent=window,parent.attachedSheet==nil,
+              let url=Bundle.main.url(forResource:"report",withExtension:"html",subdirectory:"Benchmark") else{return}
+        let sheet=NSWindow(contentRect:NSRect(x:0,y:0,width:900,height:540),styleMask:[.titled,.resizable],backing:.buffered,defer:false)
+        sheet.title="CPU Benchmark Report"
+        let config=WKWebViewConfiguration();config.defaultWebpagePreferences.allowsContentJavaScript=false
+        let web=WKWebView(frame:NSRect(x:0,y:0,width:900,height:500),configuration:config)
+        let close=NSButton(title:"Close",target:nil,action:nil)
+        close.target=self;close.action=#selector(closeBenchmarkReport)
+        let stack=NSStackView(views:[web,close]);stack.orientation = .vertical;stack.alignment = .centerX
+        sheet.contentView=stack;web.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive=true
+        web.heightAnchor.constraint(greaterThanOrEqualToConstant:400).isActive=true
+        web.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent())
+        parent.beginSheet(sheet)
+    }
+    @objc private func closeBenchmarkReport(){if let parent=window,let sheet=parent.attachedSheet,sheet.title=="CPU Benchmark Report"{parent.endSheet(sheet)}}
     private func cpuOptions() -> InterfaceCPUOptions? {
         let linked=AmigaCPUEngine.allCases.filter { $0.available(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked) }
         let next=config.engine.effective(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked)
