@@ -215,3 +215,23 @@ cpu-lab-synthetic-check: cpu-lab-synthetic-precise
 .PHONY: cpu-lab-cycle-check
 cpu-lab-cycle-check: cpu-lab-synthetic-check
 	$(PYTHON) native/cpu_lab_irq_cycle_sweep.py $(BUILD)/cpu_lab_synthetic_musashi $(BUILD)/cpu_lab_synthetic_moira_precise
+
+# C07: optional isolated Moira compile-time MUSASHI compatibility experiment.
+# Build a second precise library with -DMOIRA_COMPATIBILITY=MUSASHI and use
+# matching adapter flags; do not modify any existing Moira binary or app.
+MOIRA_PRECISE_MUSASHI_LIB ?=
+$(BUILD)/cpu_lab_synthetic_moira_precise_musashi: native/cpu_lab_synthetic.c native/moira_lotus.cpp | $(BUILD)
+	test -f "$(MOIRA_DIR)/Moira.h" && test -f "$(MOIRA_PRECISE_MUSASHI_LIB)"
+	$(CC) $(CFLAGS) -Werror -I "$(MUSASHI)" -c native/cpu_lab_synthetic.c -o $(BUILD)/cpu_lab_synthetic_c07.o
+	clang++ -std=c++20 -O3 -DMOIRA_PRECISE_TIMING=true -DMOIRA_COMPATIBILITY=MUSASHI -I "$(MOIRA_DIR)" -I "$(MUSASHI)" -c native/moira_lotus.cpp -o $(BUILD)/cpu_lab_c07_compat.o
+	clang++ $(BUILD)/cpu_lab_synthetic_c07.o $(BUILD)/cpu_lab_c07_compat.o "$(MOIRA_PRECISE_MUSASHI_LIB)" -o $@
+.PHONY: cpu-lab-compat-check
+cpu-lab-compat-check: cpu-lab-cycle-check $(BUILD)/cpu_lab_synthetic_moira_precise_musashi
+	$(PYTHON) native/cpu_lab_compatibility_check.py $(BUILD)/cpu_lab_synthetic_musashi $(BUILD)/cpu_lab_synthetic_moira_precise $(BUILD)/cpu_lab_synthetic_moira_precise_musashi
+
+# Optional game-derived diagnostics remain local/private; this target links
+# against a separate Moira library and never changes the stable frontend.
+$(BUILD)/cpu_lab_moira_precise_musashi: $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_lab_preview.o native/moira_lotus.cpp
+	test -f "$(MOIRA_DIR)/Moira.h" && test -f "$(MOIRA_PRECISE_MUSASHI_LIB)"
+	clang++ -std=c++20 -O3 -DMOIRA_PRECISE_TIMING=true -DMOIRA_COMPATIBILITY=MUSASHI -I "$(MOIRA_DIR)" -I "$(MUSASHI)" -c native/moira_lotus.cpp -o $(BUILD)/cpu_lab_moira_precise_musashi_adapter.o
+	clang++ $(BUILD)/cpu_lab_driver.o $(BUILD)/cpu_lab_preview.o $(BUILD)/cpu_lab_moira_precise_musashi_adapter.o "$(MOIRA_PRECISE_MUSASHI_LIB)" -o $@

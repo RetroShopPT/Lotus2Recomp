@@ -780,3 +780,12 @@ IRQ3 request thresholds under Musashi and precise Moira. All requests and
 final synthetic MMIO digests match, while saved interrupt PCs diverge.
 No emulator is yet established as hardware-correct. See
 [CPU Lab 06](docs/CPU-LAB-06.md) for results, reproducible tests, and limits.
+
+## CPU Lab 07 — independent Moira compatibility evaluation
+
+An isolated precise-timing Moira library with `MOIRA_COMPATIBILITY=MUSASHI`
+was compared against default precise Moira and Musashi. All 25 newly tested
+synthetic runs agreed between the Moira variants, while the 23 known IRQ
+saved-PC divergences relative to Musashi remained. A headless Lotus run also
+retained the frame-413 custom-register ordering gap. See
+[CPU Lab 07](docs/CPU-LAB-07.md); no release or production CPU was modified.
