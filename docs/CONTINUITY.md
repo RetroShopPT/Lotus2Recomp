@@ -347,3 +347,7 @@ The Controller Studio Performance Lab reference informs the center of the prefer
 ## 15 December 2026 · Progressive 0.39 · Settings
 
 Use Settings in the English host and the localized equivalent in the other interface languages. Keep Design Studio and Interface Engine as technical names. The shared label provider comes from AmigaRecompKit 918a71f. The original IE17 source manifest remains pinned independently. See the [build record](../qualification/design-studio/README.md). Preserve build 38 for rollback.
+
+## 16 December 2026 — Monica HD Engine D19 CPU conversion research
+
+See [D19.md](DISPLAY-ENGINE-D19.md). The shared conversion utility and test fixture are byte-for-byte identical between kit and host; D18 remains the production baseline, and there is no Sparkle or installed app change. Tests validate NEON, scalar and macOS Accelerate parity; future CPU conversions require an actual consumer and workload measurement before enabling.

@@ -820,3 +820,7 @@ The progressive build selects **NEO68K 68000 Timing T3** on its first
 normal launch, including an upgrade from 0.29. See the [build and test
 record](qualification/neo68k-t3/README.md) for reproduction steps and
 limits on hardware accuracy.
+
+## Monica HD D19 CPU research
+
+[NEON/Accelerate conversion qualification](docs/DISPLAY-ENGINE-D19.md) adds an isolated C CPU helper and portable tests, without changing the Lotus renderer or installed app.
