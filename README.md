@@ -862,3 +862,7 @@ D28 experimental offscreen compute shader and diagnostic stage timing: [D28](doc
 ## Monica HD D30 — guarded startup and isolated audio qualification
 
 [Experimental launch-option safety and independent AVAudioEngine subprocess tests](docs/MONICA-HD-D30-AUDIO-ISOLATION.md). `make preview-check` checks malformed `--*-test` flags before normal startup; `make audio-realtime-startup-check` runs eight PAL/NTSC graph cycles plus eight isolated-process starts. No guest media or production audio lifecycle change.
+
+## Monica HD D31 — audio pause/rebuild boundary qualification
+
+[Experimental real AVAudioEngine pause/rebuild tests](docs/MONICA-HD-D31-AUDIO-BOUNDARIES.md) cover muted PAL/NTSC shutdown with outstanding PCM and clean new-generation prefill, without a proprietary game or route change.

@@ -11,11 +11,68 @@ import Foundation
         case failedSuspend
         case failedResume
         case failedShutdown
+        case failedPauseBoundary
+        case failedRebuild
     }
 
     static func main() throws {
         dispatchPrecondition(condition: .onQueue(.main))
         let mode=Array(CommandLine.arguments.dropFirst())
+        if mode == ["--boundaries"] {
+            // Exercise the same pause/rebuild ordering as interactive audio
+            // profile/output changes, without creating a game host or
+            // requesting another output device. Everything stays muted.
+            let silent = [Int16](repeating: 0, count: 960 * 2)
+            for ntsc in [false, true] {
+                let packets = ntsc ? 3 : 2
+                for iteration in 0..<4 {
+                    var active: HostPCMOutput? = try HostPCMOutput(muted: true, ntsc: ntsc)
+                    guard active?.running == true else { throw Failure.engineNotRunning }
+                    let initial = active!
+                    // Pause ahead of the first packet, as in a paused game.
+                    initial.suspend()
+                    guard initial.paused, !initial.started, initial.budget.pending == 0,
+                          initial.running else { throw Failure.failedPauseBoundary }
+                    try initial.enqueue(silent) // ignored while paused
+                    guard initial.budget.pending == 0 else { throw Failure.failedPauseBoundary }
+                    initial.resume()
+                    for _ in 0..<packets { try initial.enqueue(silent) }
+                    guard initial.started, initial.budget.pending == packets * 960 else {
+                        throw Failure.didNotStart
+                    }
+                    // Rebuild while packets are outstanding, as when applying
+                    // a paused-session audio profile change.
+                    initial.shutdown()
+                    guard initial.graphStopped else { throw Failure.failedShutdown }
+                    active = nil
+                    active = try HostPCMOutput(muted: true, ntsc: ntsc)
+                    guard let replacement = active, replacement.running,
+                          replacement.budget.pending == 0, !replacement.started else {
+                        throw Failure.failedRebuild
+                    }
+                    replacement.suspend()
+                    guard replacement.paused, !replacement.started,
+                          replacement.budget.pending == 0, replacement.running else {
+                        throw Failure.failedPauseBoundary
+                    }
+                    replacement.resume()
+                    for _ in 0..<packets { try replacement.enqueue(silent) }
+                    guard replacement.started, replacement.budget.pending == packets * 960 else {
+                        throw Failure.didNotStart
+                    }
+                    replacement.shutdown()
+                    guard replacement.graphStopped else { throw Failure.failedShutdown }
+                    active = nil
+                    // Process all queued main-loop completion callbacks after
+                    // both generations have retired; stale tickets must not
+                    // corrupt the next graph's accounting.
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                    print("PASS D31 audio boundary \(ntsc ? "NTSC" : "PAL") cycle=\(iteration + 1) paused/rebuilt/retired=1")
+                }
+            }
+            print("PASS D31: 8 muted PAL/NTSC pause-before-prefill and live-queue shutdown/rebuild boundaries")
+            return
+        }
         if mode == ["--isolated"] {
             // Every AVAudioEngine graph is constructed in a new process.
             // A native Objective-C exception terminates only its child and
