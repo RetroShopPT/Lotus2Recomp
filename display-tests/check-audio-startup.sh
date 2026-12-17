@@ -9,3 +9,4 @@ trap 'rm -rf "$TEMP"' EXIT HUP INT TERM
 swiftc -O -framework AVFoundation "$ROOT/preview/HostPCMOutput.swift" \
     "$ROOT/display-tests/AudioStartupTest.swift" -o "$TEMP/audio-startup-test"
 "$TEMP/audio-startup-test"
+"$TEMP/audio-startup-test" --isolated

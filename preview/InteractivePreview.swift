@@ -2055,6 +2055,26 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
 @main struct PreviewMain {
     static func main() {
         let args=CommandLine.arguments
+        // Fail closed on misspelled qualification options. A mistaken
+        // --manual-test previously fell through into normal application
+        // startup, which can create a live audio graph. Reject before
+        // allocating AppKit/Metal/audio or resolving a private game path.
+        let supportedTests:Set<String> = [
+            "--audio-smoke-test", "--audio-test", "--backup-test",
+            "--configuration-test", "--display-smoke-test",
+            "--fullscreen-smoke-test", "--hid-test", "--input-test",
+            "--manual-reader-test", "--metal-test", "--quick-settings-test",
+            "--race-smoke-test", "--realtime-display-test",
+            "--realtime-race-test", "--smoke-test", "--sparkle-install-test",
+            "--spatial-audio-smoke-test", "--studio-audio-smoke-test",
+            "--update-test"
+        ]
+        if let unknown=args.dropFirst().first(where:{
+            $0.hasPrefix("--") && $0.hasSuffix("-test") && !supportedTests.contains($0)
+        }) {
+            fputs("Unknown qualification option: \(unknown). Refusing normal startup.\n",stderr)
+            exit(2)
+        }
         do {
             let evidence = args.contains("--display-evidence")
             if evidence && !DisplayQualification.accepts(Array(args.dropFirst())) {

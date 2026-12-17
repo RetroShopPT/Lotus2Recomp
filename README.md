@@ -858,3 +858,7 @@ D28 experimental offscreen compute shader and diagnostic stage timing: [D28](doc
 ## Monica HD D29 — real-time audio startup diagnostic
 
 [Isolated, muted AVAudioEngine lifecycle qualification](docs/MONICA-HD-D29-AUDIO-STARTUP.md) adds an explicit `make audio-realtime-startup-check` target. It does **not** modify audio production code or the installed app.
+
+## Monica HD D30 — guarded startup and isolated audio qualification
+
+[Experimental launch-option safety and independent AVAudioEngine subprocess tests](docs/MONICA-HD-D30-AUDIO-ISOLATION.md). `make preview-check` checks malformed `--*-test` flags before normal startup; `make audio-realtime-startup-check` runs eight PAL/NTSC graph cycles plus eight isolated-process starts. No guest media or production audio lifecycle change.
