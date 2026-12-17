@@ -866,3 +866,7 @@ D28 experimental offscreen compute shader and diagnostic stage timing: [D28](doc
 ## Monica HD D31 — audio pause/rebuild boundary qualification
 
 [Experimental real AVAudioEngine pause/rebuild tests](docs/MONICA-HD-D31-AUDIO-BOUNDARIES.md) cover muted PAL/NTSC shutdown with outstanding PCM and clean new-generation prefill, without a proprietary game or route change.
+
+## Monica HD D32 — audio route diagnostics
+
+[Experimental bounded anonymous AVAudioEngine configuration event journal](docs/MONICA-HD-D32-ROUTE-DIAGNOSTICS.md): no persisted logs, device names, audio samples or route changes. Passes D29–D32 opt-in audio checks and the native host regression suite; original intermittent AVFAudio exception remains unresolved.

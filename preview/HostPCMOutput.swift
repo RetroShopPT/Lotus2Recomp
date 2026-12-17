@@ -71,6 +71,15 @@ final class HostPCMOutput {
     }
     private var routeObserver:NSObjectProtocol?
     private var routeInvalidated=false
+    // Opt-in diagnostic in memory only. Do not retain route names or IDs.
+    private var routeDiagnostics=AudioRouteDiagnostics()
+    func routeDiagnosticReport()->String { routeDiagnostics.compactReport() }
+    private func noteRouteConfigurationChanged(){
+        dispatchPrecondition(condition:.onQueue(.main))
+        routeInvalidated=true
+        routeDiagnostics.record(.configurationChanged,pending:budget.pending,
+                                running:engine.isRunning,paused:paused)
+    }
     #endif
     var rendererName:String {
         #if PAULA_HD_RC2
@@ -153,8 +162,10 @@ final class HostPCMOutput {
             engine.stop();throw PaulaRouteError.readback
         }
         if spatialActive || digitalActive || explicitOutputID != nil {
+            routeDiagnostics.record(.graphStarted,pending:budget.pending,
+                                    running:engine.isRunning,paused:paused)
             routeObserver=NotificationCenter.default.addObserver(forName:.AVAudioEngineConfigurationChange,object:engine,queue:.main){[weak self] _ in
-                self?.routeInvalidated=true
+                self?.noteRouteConfigurationChanged()
             }
         }
         #endif
@@ -223,6 +234,8 @@ final class HostPCMOutput {
         suspend()
         #if PAULA_HD_RC2
         if let token=routeObserver {NotificationCenter.default.removeObserver(token);routeObserver=nil}
+        routeDiagnostics.record(.graphShutdown,pending:budget.pending,
+                                running:engine.isRunning,paused:paused)
         #endif
         engine.stop()
     }
