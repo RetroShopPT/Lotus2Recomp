@@ -53,11 +53,23 @@ A single input sequence drives the menus, accelerates, steers in both directions
 | PAL | 7,800 | 5,964 | 5,977 | 113,972,456 | 130/130 |
 | NTSC Force | 9,000 | 6,912 | 6,925 | 108,638,533 | 150/150 |
 
-Every 60 fields, compare the RAM digest, CPU/beam counters, PC, blits, valid frames and cumulative stereo PCM and pixel hashes. All six headless sessions finished with zero dropped PCM. Musashi ran separately as a compatibility check. Its counters differ. The app passed Settings, backup and Quick Settings tests. Seven dual-engine adapter checks and the four ordinary adapter checks passed, including vector 3 and IRQ3. The 23 shared IE17 sources matched the pin.
+Every 60 fields, compare the RAM digest, CPU/beam counters, PC, blits, valid frames and cumulative stereo PCM and pixel hashes. All six headless sessions finished with zero dropped PCM. Musashi ran separately as a compatibility check. Its counters differ. The app passed Settings, backup and Quick Settings tests. The packaged PAL accelerated race checks also passed at 3,128 fields with C14 and Musashi, with zero render errors and zero PCM drops. Seven dual-engine adapter checks and the four ordinary adapter checks passed, including vector 3 and IRQ3. The 23 shared IE17 sources matched the pin.
 
 ## Real-time interpretation
 
 The original short test checks the final five samples. An initial concurrent PAL test requesting 120 Hz failed at 46.87 guest Hz. With Max Performance and a 60 Hz presentation request the short test passed at 49.53 guest Hz PAL and 59.05 guest Hz NTSC. These are final windows. The extended mode keeps the existing app checks and runs the same inputs as the headless test. The additional audit compares final counters with the headless reference and checks both the total sampled interval and the timed driving interval against the existing three-Hz tolerance. It reports slow sample counts. Presentation frames may repeat, and are not unique guest rasters.
+
+### Extended measurements at code commit 16bd805
+
+Apple M1 Pro, windowed, original audio with automatic pause/resume, Max Performance at 60 requested presentation FPS. All runs reached the expected CPU, field and valid-frame counts with zero core audio drops, zero rejected audio, zero sample-clock errors, zero rendering errors and an empty retired queue. Flushed samples at pause and shutdown are accounted for separately. The packaged executable SHA-256 was 6672c155f93f75437db71075cdc3d71f3c6e39af4097797d5e5d30c395bab3bc.
+
+| Mode and queue | Guest Hz over trace | Guest Hz driving | Render FPS driving | Slow driving intervals | Final five guest Hz | Extended check |
+|---|---:|---:|---:|---:|---:|---|
+| PAL adaptive | 46.37 | 46.18 | 54.13 | 24/72 | 49.76 | Fail |
+| PAL depth one | 48.49 | 49.15 | 57.96 | 7/68 | 47.28 | Pass |
+| NTSC Force adaptive | 58.65 | 58.93 | 55.14 | 5/60 | 59.72 | Pass |
+
+In Settings, select Max Performance, 60 FPS and Metal queue → Low latency · 1 frame for the passing PAL configuration. For PAL depth one, add `--display-low-latency --display-reuse` to the real-time command. Max Performance already enables exact texture reuse. Only the queue policy changed deliberately. Host load also changed and the first PAL window was occluded at the final sample. The repeat establishes a passing configuration on this machine. A controlled comparison under matched load is still needed. The aggregate tolerance does not guarantee every interval met target. Keep the failed trace in the results.
 
 ## Oracle and Matrix GRID
 
