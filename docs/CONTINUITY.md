@@ -1,3 +1,11 @@
+# Lotus 2 experimental continuation · 2026-12-28
+
+The [Faithful experiment](../qualification/faithful/README.md) starts at D32 eac2423d on branch experimental/lotus-faithful-693b70d. It adds a separately linked 68000 candidate from AmigaRecompKit 693b70d alongside C14 and Musashi. The experimental app uses an isolated configuration suite. Keep the existing CPU default and release channel unchanged.
+
+Reproduce the six single-player runs and the long real-time checks with the pinned inputs in the linked notes. Faithful and C14 matched all 280 comparisons through timer expiry. The last five display samples alone can hide a slow race. Keep the whole-trace and driving checks. Next validate a stage through the finish line, controller play, cross-version checkpoint compatibility and physical timing before considering promotion.
+
+---
+
 # Ultimate Lotus 2 — continuation 2026-12-12
 
 Existing loader research recovered from the October 2026 local project.

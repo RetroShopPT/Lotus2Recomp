@@ -25,6 +25,9 @@ int lotus_preview_select_rc1(void);
 int lotus_preview_select_musashi_model(unsigned model);
 unsigned lotus_preview_musashi_model(void);
 int lotus_preview_select_t3(void);
+/* Independent source pin, available only in the experimental build. */
+int lotus_preview_select_faithful(void);
+int lotus_preview_faithful_active(void);
 /* Verify the initialized CPU profile, independently of UI preferences. */
 int lotus_preview_t3_active(void);
 uint64_t lotus_preview_neo68k_retired(void);

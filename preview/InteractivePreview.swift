@@ -55,9 +55,17 @@ final class GameView:MTKView {
 }
 private enum PreviewBuild {
     // Integration candidate: never share settings or an update channel with stable.
+    #if LOTUS_FAITHFUL
+    static let updatesAllowed=false
+    static let preferencesSuite="com.retroshoppt.ultimatelotus2.faithful.configuration"
+    #else
     static let updatesAllowed=true
     static let preferencesSuite="com.retroshoppt.ultimatelotus2.progressive.configuration"
-    #if LOTUS_HYBRID_PREVIEW
+    #endif
+    #if LOTUS_FAITHFUL
+    static let version="Faithful Lab · 693b70d"
+    static let hybridAvailable=false
+    #elseif LOTUS_HYBRID_PREVIEW
     static let version="0.39 Hybrid — Qualification"
     static let hybridAvailable=true
     #else
@@ -170,6 +178,15 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }catch{restartError(error,parent:parent)}
     }
     private let worker=DispatchQueue(label:"lotus.preview.engine",qos:.userInitiated)
+    #if LOTUS_FAITHFUL
+    private let fullRace=CommandLine.arguments.contains("--full-race")
+    #endif
+    private var raceLimit:UInt64 {
+        #if LOTUS_FAITHFUL
+        if fullRace{return UInt64(lotus_soak_fields(activeVideo == .ntsc ? 1:0))}
+        #endif
+        return activeVideo == .ntsc ? 3600:3122
+    }
     private let presenter:Presenter,smoke:Bool,audioSmoke:Bool,raceSmoke:Bool,initialPath:String?
     private weak var settingsGear: NSButton?
     private weak var settingsMenuItem: NSMenuItem?
@@ -1216,6 +1233,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             precondition(Double(lotus_preview_cpu_hz())==video.cpuHz && Double(lotus_preview_frame_cycles())==video.frameCycles)
             if legacyAudio{precondition(lotus_preview_audio_select_legacy() != 0)}
             if engine == .rc1{precondition(lotus_preview_select_rc1() != 0)}
+            #if LOTUS_FAITHFUL
+            if engine == .faithful{precondition(lotus_preview_select_faithful() != 0)}
+            #endif
             if engine == .t3{precondition(lotus_preview_select_t3() != 0)}
 
             if let model=engine.musashiModel{precondition(lotus_preview_select_musashi_model(model) != 0)}
@@ -1224,6 +1244,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 precondition(lotus_preview_musashi_model()==model)
                 if self?.smoke==true || self?.audioSmoke==true {print("MUSASHI_MODEL \(model)")}
             }
+            #if LOTUS_FAITHFUL
+            if code == 0 {precondition((lotus_preview_faithful_active() != 0) == (engine == .faithful))}
+            #endif
             if code == 0 {precondition((lotus_preview_t3_active() != 0) == (engine == .t3))}
             let pcmEnabled=code==0 ? lotus_preview_audio_enable() != 0:false
             let backend=lotus_preview_audio_backend()==1 ? "ARK Original":"Original"
@@ -1650,6 +1673,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let p2=swapPorts ? secondary:player1
         let automated=smoke||audioSmoke
         let accelerated=smoke
+        #if LOTUS_FAITHFUL
+        let useSoak=fullRace && raceSmoke
+        #endif
         let racing=raceSmoke,ntsc=activeVideo == .ntsc,wantsRaw4=raw4Active || studioOwnsRaw4
         #if PAULA_HD_RC2
         let wantsStudioMonitor=studioSmoke || studioPanel?.isVisible==true
@@ -1687,6 +1713,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                         }
                     }
                 }
+                #if LOTUS_FAITHFUL
+                if useSoak { in2=lotus_soak_controls(&packet.status,ntsc ? 1:0) }
+                #endif
                 packet.inputFlags |= in2
                 let rc=lotus_preview_step(automated ? 0:p1,in2,1)
                 if !automated && rc>=0 {self?.history.append(p1,in2)}
@@ -1856,7 +1885,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         #else
         let cpuStatus=activeEngine == .t3 ? "NEO68K 68000 T3" : (activeEngine == .rc1 ? "NEO68K RC1" : activeEngine.title)
         let cpuDiagnostic=" engine=\(activeEngine.rawValue) neoRetired=\(packet.neoRetired)"
+        #if LOTUS_FAITHFUL
+        let nativeOK=[AmigaCPUEngine.rc1,.t3,.faithful].contains(activeEngine) ? packet.neoRetired>0 : packet.neoRetired==0
+        #else
         let nativeOK=(activeEngine == .rc1 || activeEngine == .t3) ? packet.neoRetired>0 : packet.neoRetired==0
+        #endif
         #endif
         statusLabel.stringValue="\(cpuStatus)  •  \(activeVideo.shortName)  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
         if !configuration.showDiagnostics {statusLabel.stringValue="\(activeEngine.title) • \(activeVideo.shortName) • \(presenter.mode.name)"}
@@ -1879,7 +1912,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             }
             return
         }
-        if audioSmoke && status.frame>=(raceSmoke ? (activeVideo == .ntsc ? 3600:3122):(activeVideo == .ntsc ? 1300:1120)) {
+        if audioSmoke && status.frame>=(raceSmoke ? raceLimit:(activeVideo == .ntsc ? 1300:1120)) {
             guard let a=audio else{exit(5)}
             let q=a.budget
             if spatialSmoke{
@@ -1892,6 +1925,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if raceSmoke{
                 print("REALTIME_RACE valid=\(status.valid_frames) inputs=\(raceInputs) timing=\(activeVideo.rawValue)")
                 guard status.valid_frames>1500,raceInputs==31 else{exit(7)}
+                #if LOTUS_FAITHFUL
+                if fullRace && (status.valid_frames<=4000 || status.frame != raceLimit){exit(7)}
+                #endif
             }
             // Preserve the display result while independently retiring audio.
             // A slow host must never turn a failed cadence test into a pass.
@@ -1966,7 +2002,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if !displayPassed { exit(8) }
             exit(ok ? 0:6)
         }
-        if raceSmoke && status.frame>=(activeVideo == .ntsc ? 3600:3122) {
+        if raceSmoke && status.frame>=raceLimit {
             let drained=worker.sync{lotus_preview_audio_finish() != 0}
             print("AUDIO_PARITY hash="+String(packet.pcmHash,radix:16)+" drained="+String(drained))
             print("RACE_GUI_SMOKE frame=\(status.frame) valid=\(status.valid_frames) presented=\(draws) errors=\(renderErrors) gamePrompt=\(status.game_prompt) inputs=\(raceInputs) pcm=\(packet.audioStatus.frames) nonzero=\(packet.audioStatus.nonzero_frames) drops=\(packet.audioStatus.dropped_frames)\(cpuDiagnostic)")
@@ -2059,6 +2095,12 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         // --manual-test previously fell through into normal application
         // startup, which can create a live audio graph. Reject before
         // allocating AppKit/Metal/audio or resolving a private game path.
+        #if LOTUS_FAITHFUL
+        if args.contains("--full-race") && args.filter({$0.hasSuffix("-test")}) != ["--realtime-race-test"] {
+            fputs("--full-race requires --realtime-race-test alone.\n",stderr)
+            exit(2)
+        }
+        #endif
         let supportedTests:Set<String> = [
             "--audio-smoke-test", "--audio-test", "--backup-test",
             "--configuration-test", "--display-smoke-test",
@@ -2095,13 +2137,20 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let chosen=modes.filter{args.contains($0)}
             let bufferFlags=PaulaBufferProfile.allCases.map{"--buffer="+$0.rawValue}
             var allowed:Set<String>=Set(modes+["--pal","--ntsc-force","--cpu-hybrid","--cpu-musashi","--cpu-rc1","--cpu-t3","--cpu-68010","--cpu-68020","--windowed"]+bufferFlags)
+            #if LOTUS_FAITHFUL
+            allowed.insert("--cpu-faithful")
+            #endif
             if chosen.count==1 && chosen[0] != "--paula-studio-private" {
                 allowed.insert("--realtime-race-test")
             }
             let audioOnly=chosen.count==1 && args.dropFirst().filter({!$0.hasPrefix("--")}).count==1 &&
                 args.dropFirst().filter({$0.hasPrefix("--")}).allSatisfy{allowed.contains($0)} &&
                 args.filter({$0.hasPrefix("--buffer=")}).count<=1
+            #if LOTUS_FAITHFUL
+            let packagedTester=Bundle.main.bundleIdentifier=="com.retroshoppt.ultimatelotus2.faithful"
+            #else
             let packagedTester=Bundle.main.bundleIdentifier=="com.retroshoppt.ultimatelotus2.progressive"
+            #endif
             guard packagedTester || testOnly || raceOnly || audioOnly || evidence else{print("ARK qualification requires an explicit private test or Studio session");exit(2)}
             #endif
             if args.contains("--update-test"){

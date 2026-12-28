@@ -9,6 +9,19 @@ static unsigned projection_guard;
 /* Zero leaves the compatibility CPU in control. Only the two explicit
  * 68000 profiles can be selected before the machine is opened. */
 static NeoBusCpuProfile neo_profile;
+#ifdef LOTUS_FAITHFUL
+#include "faithful_bridge.h"
+static int use_faithful;
+static Neo68kRuntime *active_runtime(void){
+ return use_faithful?lotus_faithful_runtime():&cpu.runtime;
+}
+static NeoBusCpuPhase active_phase(void){
+ return use_faithful?lotus_faithful_phase():cpu.phase;
+}
+#else
+#define active_runtime() (&cpu.runtime)
+#define active_phase() (cpu.phase)
+#endif
 static int project_time(uint64_t tick) {
  uint64_t cycles=tick/4;
  if(cycles<beam.cpu_cycles)return 0;
@@ -49,11 +62,16 @@ static NeoBusReply respond(void *context,const NeoBusCycle *cycle,uint64_t tick)
  * instruction boundary. This is intentionally outside the CPU API;
  * qualification of a reusable transition remains required. */
 static int service(void){
- Neo68kRuntime next=cpu.runtime;
+ Neo68kRuntime next=*active_runtime();
  Neo68kCpu *c=&next.cpu;
+ if(next.trace_due||c->halted||c->stopped)return 0;
+#ifdef LOTUS_FAITHFUL
+ if(use_faithful){
+  if(!lotus_faithful_service_ready())return 0;
+ }else
+#endif
  if(cpu.phase!=NEO_BCPU_BOUNDARY||cpu.running||cpu.ex.active||
-    cpu.ex.queue.pending||cpu.ex.port.phase!=NEO_BUS_IDLE||
-    next.trace_due||c->halted||c->stopped)return 0;
+    cpu.ex.queue.pending||cpu.ex.port.phase!=NEO_BUS_IDLE)return 0;
  uint32_t *sp=(c->sr&NEO68K_SR_S)?&c->ssp:&c->usp;
  if((*sp&1)||*sp>sizeof mem-4)return 0;
  uint32_t ret=m68k_read_disassembler_32(*sp);
@@ -66,9 +84,14 @@ static int service(void){
   c->a[0]=dest+length;c->d[7]=length;c->d[0]=0;
  }else if(pc!=0xafe&&pc!=0xad6&&pc!=0xb2e)return 0;
  c->pc=ret;*sp+=4;
+#ifdef LOTUS_FAITHFUL
+ if(use_faithful){
+  if(!lotus_faithful_flush(c->pc,!!(c->sr&NEO68K_SR_S)))return 0;
+ }else
+#endif
  if(!neo_prefetch_flush(&cpu.ex.queue,c->pc,!!(c->sr&NEO68K_SR_S)))return 0;
  if(pc==0xbb6){memcpy(mem+dest,disk+offset,length);status.disk_reads++;}
- cpu.runtime=next;
+ *active_runtime()=next;
  return 1;
 }
 static int neo_open(void){
@@ -77,6 +100,9 @@ static int neo_open(void){
  clock_state=(NeoGuestClock){0,0};
  /* Neither profile may simulate TAS ownership or peripheral RESET
   * without a qualified host implementation. Missing capabilities stop. */
+#ifdef LOTUS_FAITHFUL
+ if(use_faithful)return lotus_faithful_init(&initial,respond);
+#endif
  return neo_bcpu_init_profile(&cpu,&initial,respond,NULL,0,NULL,neo_profile)
      && cpu.strict_illegal==neo_profile;
 }
@@ -87,8 +113,9 @@ static int neo_step(uint32_t p1,uint32_t p2,uint32_t frames){
  const unsigned budget=2000000;
  unsigned applied=0;
  for(unsigned i=0;i<budget;i++){
-  unsigned pc=cpu.runtime.cpu.pc;
-  if(cpu.phase==NEO_BCPU_BOUNDARY){
+  NeoBusCpuPhase phase=active_phase();
+  unsigned pc=active_runtime()->cpu.pc;
+  if(phase==NEO_BCPU_BOUNDARY){
    if(copper.frame>=target)return 0;
    if(!applied){
     joy_port[0]=p1&15;joy_port[1]=p2&15;
@@ -98,7 +125,7 @@ static int neo_step(uint32_t p1,uint32_t p2,uint32_t frames){
    if(!pc)return fail("NEO68K null program counter");
    if(pc==0x20df54&&status.first_prompt==UINT64_MAX)status.first_prompt=copper.frame;
    if(pc==0x20dfcc&&status.menu_prompt==UINT64_MAX)status.menu_prompt=copper.frame;
-   if(pc==0x20e302&&status.game_prompt==UINT64_MAX&&m68k_read_disassembler_16(cpu.runtime.cpu.a[3]+0x2daa)==7)status.game_prompt=copper.frame;
+   if(pc==0x20e302&&status.game_prompt==UINT64_MAX&&m68k_read_disassembler_16(active_runtime()->cpu.a[3]+0x2daa)==7)status.game_prompt=copper.frame;
    if(pc==0xbb6||pc==0xafe||pc==0xad6||pc==0xb2e){
     if(!service())return fail("NEO68K loader service boundary rejected");
     continue;
@@ -111,9 +138,13 @@ static int neo_step(uint32_t p1,uint32_t p2,uint32_t frames){
   /* PRIME can return PROGRESS at an architectural boundary.
    * Keep both phases single-stepped so every host boundary visit,
    * input/loader hook and replay counter remains identical. */
-  unsigned cap=(cpu.phase==NEO_BCPU_BOUNDARY||cpu.phase==NEO_BCPU_PRIME)?1:(budget-i<8?budget-i:8);
-  NeoBusCpuBatchResult batch=neo_bcpu_run_guarded(&cpu,&clock_state,cap,&projection_guard,projection_guard);
-  if(!batch.operations)return fail("NEO68K C14 guard rejected");
+  unsigned cap=(phase==NEO_BCPU_BOUNDARY||phase==NEO_BCPU_PRIME)?1:(budget-i<8?budget-i:8);
+  NeoBusCpuBatchResult batch=
+#ifdef LOTUS_FAITHFUL
+      use_faithful?lotus_faithful_batch(&clock_state,cap,&projection_guard):
+#endif
+      neo_bcpu_run_guarded(&cpu,&clock_state,cap,&projection_guard,projection_guard);
+  if(!batch.operations)return fail("NEO68K guard rejected");
   i+=batch.operations-1;
   s=batch.status;
 #else
@@ -130,11 +161,23 @@ static int neo_step(uint32_t p1,uint32_t p2,uint32_t frames){
    if(clock_state.next_event<=clock_state.now)return fail("NEO68K deadline failed");
   }
   if(s==NEO_BCPU_FAULT && neo_profile==NEO_BCPU_PROFILE_TIMING_T3 &&
-     neo_bcpu_address_error_t3(&cpu,&clock_state)==NEO_BCPU_PROGRESS)
+     (
+#ifdef LOTUS_FAITHFUL
+      use_faithful?lotus_faithful_address_error(&clock_state):
+#endif
+      neo_bcpu_address_error_t3(&cpu,&clock_state))==NEO_BCPU_PROGRESS)
    s=NEO_BCPU_PROGRESS;
   if(s==NEO_BCPU_UNSUPPORTED||s==NEO_BCPU_FAULT||s==NEO_BCPU_INVALID)
    return fail("NEO68K CPU stopped. Restart with Musashi.");
-  if(at_event && !neo_bcpu_irq(&cpu,copper_irq(&copper)))return fail("NEO68K IRQ rejected");
+  if(at_event){
+   unsigned level=copper_irq(&copper);
+   int accepted=
+#ifdef LOTUS_FAITHFUL
+       use_faithful?lotus_faithful_irq(level):
+#endif
+       neo_bcpu_irq(&cpu,level);
+   if(!accepted)return fail("NEO68K IRQ rejected");
+  }
  }
  return fail("NEO68K operation budget exceeded");
 }

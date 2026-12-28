@@ -1,7 +1,7 @@
 CC = clang
 SWIFTC = swiftc
 CFLAGS = -O3 -Wall -Wextra
-BUILD = build
+BUILD = $(if $(strip $(FAITHFUL_SOURCE)),build-faithful,build)
 IE17_STUDIO_SOURCES = interface/InterfaceDemosceneFX.swift \
                       interface/InterfacePresentation.swift \
                       interface/InterfacePresentationChrome.swift \
@@ -48,6 +48,14 @@ ifneq ($(strip $(NEO68K_RC1_SOURCE)),)
 $(error Use NEO68K_SOURCE with the pinned C14 checkout for 0.36)
 endif
 NEO68K_SOURCE ?=
+ifneq ($(strip $(FAITHFUL_SOURCE)),)
+ifeq ($(strip $(NEO68K_SOURCE)),)
+$(error Faithful also requires the pinned C14 NEO68K_SOURCE)
+endif
+ifneq ($(BUILD),build-faithful)
+$(error Use the isolated build-faithful directory)
+endif
+endif
 NEO68K_FLAGS =
 NEO68K_SWIFT_FLAGS =
 NEO68K_LIB =
@@ -68,12 +76,34 @@ $(BUILD)/neo68k-c14/%.o: $(NEO68K_SOURCE)/native/%.c | $(BUILD) neo68k-pin-check
 	$(CC) $(CFLAGS) -Werror -I "$(NEO68K_SOURCE)/native" -c $< -o $@
 $(NEO68K_LIB): $(addprefix $(BUILD)/neo68k-c14/,$(addsuffix .o,$(NEO68K_NAMES)))
 	ar rcs $@ $^
+ifneq ($(strip $(FAITHFUL_SOURCE)),)
+NEO68K_FLAGS += -DLOTUS_FAITHFUL
+NEO68K_SWIFT_FLAGS += -D LOTUS_FAITHFUL -Xcc -DLOTUS_FAITHFUL
+$(BUILD)/InteractivePreviewARK: qualification/faithful/controls.h
+$(BUILD)/faithful_race: qualification/faithful/race.c qualification/faithful/controls.h $(BUILD)/lotus_preview_ark.o $(NEO68K_LIB) $(OBJECTS)
+	$(CC) $(CFLAGS) -Werror -UNDEBUG -I preview $< $(BUILD)/lotus_preview_ark.o $(NEO68K_LIB) $(OBJECTS) $(PREVIEW_ARK_LIBS) -o $@
+.PHONY: faithful-race-check
+faithful-race-check: $(BUILD)/faithful_race
+	bash qualification/faithful/check.sh "$(PRIVATE_ADF)"
+NEO68K_LIB += $(BUILD)/libfaithful.a
+.PHONY: faithful-pin-check
+faithful-pin-check:
+	test "$$(git -C "$(FAITHFUL_SOURCE)" rev-parse HEAD)" = 693b70d47e5ee1af0ba6ecc14f47393333ca2751
+	test -z "$$(git -C "$(FAITHFUL_SOURCE)" status --porcelain -- native)"
+$(BUILD)/libfaithful.a: qualification/faithful/build-core.sh preview/faithful_bridge.c preview/faithful_bridge.h $(wildcard $(FAITHFUL_SOURCE)/native/*.h) $(addprefix $(FAITHFUL_SOURCE)/native/,$(addsuffix .c,$(NEO68K_NAMES))) | faithful-pin-check
+	CC="$(CC)" bash qualification/faithful/build-core.sh "$(FAITHFUL_SOURCE)" "$(BUILD)" $(NEO68K_NAMES)
+endif
 .PHONY: neo68k-adapter-check
 neo68k-adapter-check: $(BUILD)/neo68k_adapter_test
 	$(BUILD)/neo68k_adapter_test t3
 	$(BUILD)/neo68k_adapter_test rc1
 	$(BUILD)/neo68k_adapter_test odd
 	$(BUILD)/neo68k_adapter_test irq
+ifneq ($(strip $(FAITHFUL_SOURCE)),)
+	$(BUILD)/neo68k_adapter_test faithful-t3
+	$(BUILD)/neo68k_adapter_test faithful-odd
+	$(BUILD)/neo68k_adapter_test faithful-irq
+endif
 $(BUILD)/neo68k_adapter_test: qualification/neo68k-t3/adapter_test.c preview/lotus_preview.c preview/lotus_preview.h preview/lotus_neo68k.inc $(NEO68K_LIB) $(HEADERS) $(OBJECTS) | $(BUILD) neo68k-pin-check
 	$(CC) $(CFLAGS) -Werror -UNDEBUG $(NEO68K_FLAGS) -I "$(SRC)" -I "$(MUSASHI)" -I preview $< $(OBJECTS) $(NEO68K_LIB) -o $@
 
@@ -208,7 +238,11 @@ native-hybrid: $(BUILD)/native_baseline $(BUILD)/native_hybrid
 PRIVATE_ADF ?=
 SPARKLE_DIR ?= $(HOME)/Library/CodexBuilds/Dependencies/Sparkle-2.10.1
 SPARKLE_ENV = DYLD_FRAMEWORK_PATH="$(SPARKLE_DIR)"
+ifneq ($(strip $(FAITHFUL_SOURCE)),)
+SPARKLE_FLAGS =
+else
 SPARKLE_FLAGS = -D LOTUS_SPARKLE -F "$(SPARKLE_DIR)" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks
+endif
 
 .PHONY: preview-hybrid-check preview-hybrid-app
 $(PREVIEW_HYBRID_EXECUTABLE): preview/InteractivePreview.swift preview/DisplayQualification.swift preview/DisplayStudioRenderer.swift preview/DisplayStudio.swift preview/DisplayCheck.swift preview/MonitorGallery.swift preview/GameConfiguration.swift preview/LotusRestart.swift preview/CRTMaskLibrary.swift preview/PresentationTimeline.swift preview/DemosceneTheme.swift preview/UpdateCheck.swift preview/PrivateGameData.swift preview/SparkleUpdates.swift preview/ControllerMapping.swift preview/ControllerMappingWindow.swift $(CONTROLLER_FEEDBACK_SWIFT) save-studio/BackupEngine.swift preview/LotusSaveStudio.swift preview/LotusManualWindow.swift interface/InterfaceEngine.swift interface/InterfaceInteraction.swift interface/InterfaceQuickMenu.swift interface/InterfaceQuickOverlay.swift interface/InterfaceHostSession.swift interface/InterfaceVisualStudio.swift interface/InterfaceVisualLibrary.swift interface/InterfaceVisualPanel.swift interface/InterfaceVisualProfilesPanel.swift preview/LotusVisualAdapter.swift preview/LotusVisualWindow.swift preview/LotusInterfacePreferences.swift preview/LotusMenuWindow.swift interface/InterfaceLanguage.swift interface/InterfacePauseOverlay.swift interface/InterfaceLocalizedPanels.swift interface/InterfaceMenuNavigation.swift interface/InterfaceMenuPanel.swift interface/InterfaceMenuAppKitKeys.swift interface/InterfaceFeatureMenu.swift preview/LotusInterfaceSession.swift preview/LotusQuickSettings.swift preview/LotusInterfaceProfile.swift preview/LotusSetupWizard.swift $(IE17_STUDIO_SOURCES) preview/ConfigurationWindow.swift $(DESIGN_STUDIO_SOURCE) preview/GameArchive.swift preview/ArchiveReaderState.swift preview/ArchiveReaderWindow.swift preview/LotusShowcase.swift preview/LotusShowcaseView.swift preview/DisplayD7.swift preview/CRTDisplay.swift preview/DisplayEngine.swift preview/HostPCMOutput.swift preview/AudioRouteDiagnostics.swift $(PREVIEW_ARK_SWIFT_SOURCES) saga/SagaOptions.swift saga/SagaOptionsView.swift saga/SagaPreferencesDialog.swift preview/PreviewBridge.h preview/classic_hid.h preview/lotus_preview.h preview/display_compare.h $(BUILD)/display_compare.o $(BUILD)/classic_hid.o $(PREVIEW_CORE_OBJECT) $(BUILD)/m68kcpu_dispatch.o $(NATIVE_OTHER_OBJECTS)

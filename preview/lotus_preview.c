@@ -247,6 +247,9 @@ unsigned lotus_preview_musashi_model(void){
 int lotus_preview_select_rc1(void){
 #ifdef LOTUS_NEO68K
  if(opened||musashi_type!=M68K_CPU_TYPE_68000)return 0;
+#ifdef LOTUS_FAITHFUL
+ use_faithful=0;
+#endif
  neo_profile=NEO_BCPU_PROFILE_CLASSIC_RC;return 1;
 #else
  return 0;
@@ -255,12 +258,33 @@ int lotus_preview_select_rc1(void){
 int lotus_preview_select_t3(void){
 #ifdef LOTUS_NEO68K
  if(opened||musashi_type!=M68K_CPU_TYPE_68000)return 0;
+#ifdef LOTUS_FAITHFUL
+ use_faithful=0;
+#endif
  neo_profile=NEO_BCPU_PROFILE_TIMING_T3;return 1;
 #else
  return 0;
 #endif
 }
+int lotus_preview_select_faithful(void){
+#ifdef LOTUS_FAITHFUL
+ if(!lotus_preview_select_t3())return 0;
+ use_faithful=1;return 1;
+#else
+ return 0;
+#endif
+}
+int lotus_preview_faithful_active(void){
+#ifdef LOTUS_FAITHFUL
+ return opened&&use_faithful&&lotus_faithful_ready();
+#else
+ return 0;
+#endif
+}
 int lotus_preview_t3_active(void){
+#ifdef LOTUS_FAITHFUL
+ if(use_faithful)return 0;
+#endif
 #ifdef LOTUS_NEO68K
  return opened && neo_profile==NEO_BCPU_PROFILE_TIMING_T3
      && cpu.strict_illegal==NEO_BCPU_PROFILE_TIMING_T3;
@@ -411,7 +435,7 @@ void lotus_preview_ram_digest(uint8_t *out){
 void lotus_preview_status(LotusPreviewStatus *out){
  status.frame=copper.frame;status.cycles=beam.cpu_cycles;status.blits=blit_stats.completed;
 #ifdef LOTUS_NEO68K
- if(neo_profile)status.pc=cpu.runtime.cpu.pc;
+ if(neo_profile)status.pc=active_runtime()->cpu.pc;
  else
 #endif
  status.pc=m68k_get_reg(NULL,M68K_REG_PC);

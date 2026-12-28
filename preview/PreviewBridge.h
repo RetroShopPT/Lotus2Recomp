@@ -1,6 +1,9 @@
 #ifndef LOTUS_PREVIEW_BRIDGE_H
 #define LOTUS_PREVIEW_BRIDGE_H
 #include "lotus_preview.h"
+#ifdef LOTUS_FAITHFUL
+#include "../qualification/faithful/controls.h"
+#endif
 #include "classic_hid.h"
 #include "display_compare.h"
 #ifdef LOTUS_ARK_PAULA

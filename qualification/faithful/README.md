@@ -1,0 +1,81 @@
+# Lotus 2 with selectable Faithful
+
+Local Apple Silicon experiment based on D32 at eac2423d394b17e6513bd28328fc976a3878606e.
+Open Settings with Command-comma and choose Processor, CPU, NEO68K Faithful F3.0 (Experimental), then Restart Now. Restart starts a new session. C14 Timing T3 remains the default. Choose it or Musashi 68000 to switch back. The equivalent flags are `--cpu-faithful`, `--cpu-t3` and `--cpu-musashi`.
+
+The app has a separate bundle identifier and configuration suite. There is no updater or bundled disk. It can read the existing validated local game disk. Do not overwrite or distribute the stable app. The existing save location and replay format remain in use. Resume a checkpoint with its original engine. Cross-engine resume is unqualified.
+
+## Build from the repository root
+
+Use clean AmigaRecompKit worktrees. Set each variable to the corresponding absolute path.
+
+| Variable | Required revision |
+|---|---|
+| ARK_SOURCE | cdb31c60023e05ea267723f8d0e64b96e6dcf3fe |
+| NC13_SOURCE | bea4ef0d069e33c76cc5ca02e550b5ed821110f0 |
+| NEO68K_SOURCE | a9891e4c56ec76bf8f63a132cddf22e505b86b35 |
+| FAITHFUL_SOURCE | 693b70d47e5ee1af0ba6ecc14f47393333ca2751 |
+| DESIGN_STUDIO_SOURCE | interface-engine/InterfaceDesignStudio.swift at 918a71fcac09885212e0566d9603e368e66fb10a |
+| MUSASHI | built Musashi tree at 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd |
+
+Use a local output directory outside cloud sync for code signing. Set PRIVATE_ADF to the separately supplied reference disk. The script refuses an existing app destination.
+
+```bash
+export ARK_SOURCE NC13_SOURCE NEO68K_SOURCE FAITHFUL_SOURCE DESIGN_STUDIO_SOURCE MUSASHI PRIVATE_ADF
+make -j2 neo68k-adapter-check interface-ie17-check build-faithful/InteractivePreviewARK
+out=$(mktemp -d)
+bash qualification/faithful/package.sh "$out"
+app="$out/Ultimate Lotus 2 Faithful.app"
+bin="$app/Contents/MacOS/InteractivePreview"
+codesign --verify --deep --strict "$app"
+for t in configuration backup quick-settings; do
+    "$bin" "--$t-test" || exit 1
+done
+make faithful-race-check
+for mode in pal ntsc-force; do
+    "$bin" --realtime-race-test --full-race --cpu-faithful "--$mode" --windowed \
+        --fps-trace --max-performance --fps=60 "$PRIVATE_ADF" >"$out/$mode.log" 2>&1 || exit 1
+    python3 qualification/faithful/realtime.py "$out/$mode.log" || exit 1
+done
+(unset FAITHFUL_SOURCE && make neo68k-adapter-check)
+```
+
+With FAITHFUL_SOURCE unset the normal build keeps its original engines and update path. The opt-in build generates a prefix for the entire candidate symbol set and refuses unprefixed 68k references. C14 and Faithful each own a sequencer, queue and runtime. They share the pinned runtime and callback contracts. The host still provides the loader, NC13 calendar and audio. Each T3 driver stops on a bus observation, deadline or retirement, with single-step boundary and prime phases. Failure stops the run. There is no retry on a different engine.
+
+This exercises the Faithful T3 bus path. It does not opt into an alternate ALU instruction-step helper, inject BERR into normal Lotus play, change XTREME, or validate slot DMA or physical MC68000 timing.
+
+## Local game qualification on M1 Pro
+
+A single input sequence drives the menus, accelerates, steers in both directions, brakes and releases. Visual inspection confirmed countdown expiry, fade and the score table in both Faithful runs. This covers a loss by timeout. A completed stage through the finish line and a two-player session remain open. No RAM, captured frames, game data or logs belong in Git.
+
+| Timing | Fields | Faithful / C14 valid | Musashi valid | Faithful / C14 retired | Matching rows |
+|---|---:|---:|---:|---:|---:|
+| PAL | 7,800 | 5,964 | 5,977 | 113,972,456 | 130/130 |
+| NTSC Force | 9,000 | 6,912 | 6,925 | 108,638,533 | 150/150 |
+
+Every 60 fields, compare the RAM digest, CPU/beam counters, PC, blits, valid frames and cumulative stereo PCM and pixel hashes. All six headless sessions finished with zero dropped PCM. Musashi ran separately as a compatibility check. Its counters differ. The app passed Settings, backup and Quick Settings tests. Seven dual-engine adapter checks and the four ordinary adapter checks passed, including vector 3 and IRQ3. The 23 shared IE17 sources matched the pin.
+
+## Real-time interpretation
+
+The original short test checks the final five samples. An initial concurrent PAL test requesting 120 Hz failed at 46.87 guest Hz. With Max Performance and a 60 Hz presentation request the short test passed at 49.53 guest Hz PAL and 59.05 guest Hz NTSC. These are final windows. The extended mode keeps the existing app checks and runs the same inputs as the headless test. The additional audit compares final counters with the headless reference and checks both the total sampled interval and the timed driving interval against the existing three-Hz tolerance. It reports slow sample counts. Presentation frames may repeat, and are not unique guest rasters.
+
+## Oracle and Matrix GRID
+
+Only the portable bridge and synthetic workload run on the workers. Use the same candidate and the six native sources selected by `scripts/neo68k_f30_grid.py` at this pin. Build from the Lotus root, using Clang on WINDOWS-01 and Linux-02 and GCC on Linux-01.
+
+```bash
+n="$FAITHFUL_SOURCE/native"
+"${CC:-clang}" -std=c11 -O3 -Wall -Wextra -Wpedantic -Werror -UNDEBUG \
+  -Ipreview -I"$n" qualification/faithful/grid.c preview/faithful_bridge.c \
+  "$n"/neo68k_{exception,runtime,memory_bridge,bus_prefetch,bus_exception,bus_cpu}.c -o bridge
+./bridge pal 8 7800
+./bridge ntsc 8 9000
+```
+
+| Worker | Second batch cap | PAL seconds at cap 8 | NTSC seconds at cap 8 |
+|---|---:|---:|---:|
+| WINDOWS-01 | 7 | 58.735 | 53.625 |
+| Linux-01 | 1 | 40.606 | 39.487 |
+| Linux-02 | 256 | 36.712 | 37.785 |
+
+Each worker repeated the run with its second cap. All six runs per timing matched. PAL retired 122,733,865 instructions with 3,900 IRQ3 acknowledgements. NTSC retired 119,177,999 with 4,500. Both returned through RTE. On Linux-01, rebuilding with GCC -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all and repeating 400 fields per timing at cap 8 matched the optimized binary without sanitizer errors. These wall times measure a CPU loop with field deadlines, without the game, Metal or audio.

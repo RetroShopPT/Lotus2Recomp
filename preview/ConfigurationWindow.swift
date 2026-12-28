@@ -841,7 +841,11 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
             let info=text(engineMessage());engineInfo=info;appendSetting(info)
             row("Diagnostics",toggle(config.showDiagnostics,#selector(diagnosticsChanged(_:))))
             if AmigaCPUEngine.neoLinked {
+                #if LOTUS_FAITHFUL
+                note("C14 is the default. Choose Faithful F3.0 and restart to test the new 68000 core. Musashi remains available for compatibility.")
+                #else
                 note("NEO68K 68000 Timing T3 — DEFAULT | EXPERIMENTAL")
+                #endif
                 note("Timing T3 schedules 68000 memory accesses, prefetch, interrupts and address exceptions. Chipset timing is approximate. Physical cycle accuracy remains unverified.")
                 note("Classic RC1 and Musashi (Compatibility) use a 68000. The experimental Musashi 68010 and 68020 change instruction timing on the same board. Games can run differently. Quit and reopen to switch. Hybrid/AOT is unavailable.")
             }else{
@@ -1029,6 +1033,39 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         groupBody = nil
         refreshChrome();refreshStudioFocus();window?.recalculateKeyViewLoop()
     }
+    #if LOTUS_FAITHFUL
+    // Keep IE17's validated options untouched. This host has an additional
+    // backend whose identifier must survive backup and restart.
+    private struct ExperimentalCPUOptions {
+        let active, nextLaunch:AmigaCPUEngine
+        let hybrid:Bool
+        var restartRequired:Bool { active != nextLaunch }
+        @MainActor func picker(language:InterfaceLanguage,target:AnyObject?,action:Selector)->NSPopUpButton {
+            let menu=NSPopUpButton(frame:.zero,pullsDown:false)
+            menu.autoenablesItems=false
+            for engine in AmigaCPUEngine.allCases {
+                let title=engine.title
+                    .replacingOccurrences(of:"(Experimental)",with:"("+InterfaceStudioText.experimental.text(language)+")")
+                    .replacingOccurrences(of:"(Compatibility)",with:"("+InterfaceStudioText.compatibility.text(language)+")")
+                menu.addItem(withTitle:title)
+                menu.lastItem?.representedObject=engine.rawValue
+                menu.lastItem?.isEnabled=engine.available(hybrid:hybrid,neo:AmigaCPUEngine.neoLinked)
+                if engine==nextLaunch { menu.select(menu.lastItem) }
+            }
+            menu.setAccessibilityLabel(InterfaceStudioText.cpu.text(language))
+            menu.target=target;menu.action=action
+            return menu
+        }
+        @MainActor func selection(from menu:NSPopUpButton)->Self? {
+            guard let item=menu.selectedItem,item.isEnabled,let id=item.representedObject as? String,
+                  let engine=AmigaCPUEngine(rawValue:id),engine.available(hybrid:hybrid,neo:AmigaCPUEngine.neoLinked) else{return nil}
+            return Self(active:active,nextLaunch:engine,hybrid:hybrid)
+        }
+    }
+    private func cpuOptions()->ExperimentalCPUOptions? {
+        .init(active:activeEngine,nextLaunch:config.engine.effective(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked),hybrid:hybridAvailable)
+    }
+    #else
     private func cpuOptions() -> InterfaceCPUOptions? {
         let linked=AmigaCPUEngine.allCases.filter { $0.available(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked) }
         let next=config.engine.effective(hybrid:hybridAvailable,neo:AmigaCPUEngine.neoLinked)
@@ -1037,6 +1074,7 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         return InterfaceCPUOptions(supported:Set(linked.compactMap{InterfaceCPUChoice(rawValue:$0.rawValue)}),
                                    active:active,nextLaunch:selected)
     }
+    #endif
     @objc private func engineChanged(_ s:NSPopUpButton){
         guard let choice=cpuOptions()?.selection(from:s)?.nextLaunch,
               let engine=AmigaCPUEngine(rawValue:choice.rawValue),
@@ -1494,11 +1532,19 @@ final class AmigaConfigurationWindow:NSWindowController,NSWindowDelegate {
         precondition(cpuPicker.indexOfSelectedItem==AmigaCPUEngine.allCases.firstIndex(of:state.engine)!)
         var restartRequests=0
         panel.requestRestart={restartRequests+=1}
+        #if LOTUS_FAITHFUL
+        let cpuEdits = 5
+        #else
         let cpuEdits = AmigaCPUEngine.neoLinked ? 4 : 0
+        #endif
         if AmigaCPUEngine.neoLinked {
             precondition(state.engine == .t3)
             precondition(cpuPicker.selectedItem?.representedObject as? String == AmigaCPUEngine.t3.rawValue)
             precondition(cpuPicker.item(at:2)?.isEnabled == true && cpuPicker.item(at:3)?.isEnabled == true)
+            #if LOTUS_FAITHFUL
+            choose(#selector(engineChanged(_:)),6)
+            precondition(state.engine == .faithful && panel.cpuOptions()?.active == .t3 && panel.cpuOptions()?.restartRequired == true)
+            #endif
             choose(#selector(engineChanged(_:)),4)
             precondition(state.engine == .m68010 && panel.cpuOptions()?.active == .t3 && panel.cpuOptions()?.restartRequired == true)
             choose(#selector(engineChanged(_:)),5)

@@ -53,3 +53,5 @@ native_test_generated.h
 /docs/manual/Manual-*.md
 !/docs/manual/Manual-EN.md
 /docs/manual/Manual-*.html
+
+/build-faithful/

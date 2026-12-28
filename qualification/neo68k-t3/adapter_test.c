@@ -5,24 +5,38 @@
 
 int main(int argc, char **argv) {
     assert(argc == 2 && lotus_preview_neo68k_available());
+    int faithful = 0;
+#ifdef LOTUS_FAITHFUL
+    if (!strncmp(argv[1], "faithful-", 9)) {
+        faithful = 1;
+        argv[1] += 9;
+    }
+    assert(lotus_preview_select_faithful() && !lotus_preview_faithful_active());
+#else
+    assert(!lotus_preview_select_faithful());
+#endif
     int fault = !strcmp(argv[1], "odd"), irq = !strcmp(argv[1], "irq");
     int t3 = fault || irq || !strcmp(argv[1], "t3");
     assert(t3 || !strcmp(argv[1], "rc1"));
-    assert(t3 ? lotus_preview_select_t3() : lotus_preview_select_rc1());
+    if (faithful) assert(t3);
+    else assert(t3 ? lotus_preview_select_t3() : lotus_preview_select_rc1());
     assert(!lotus_preview_t3_active() && !lotus_preview_neo68k_retired());
     assert(neo_open());
     opened = 1;
-    assert(lotus_preview_t3_active() == t3);
-    assert(cpu.strict_illegal == (t3 ? NEO_BCPU_PROFILE_TIMING_T3 :
+    assert(lotus_preview_t3_active() == (t3 && !faithful));
+    assert(lotus_preview_faithful_active() == faithful);
+    assert(!lotus_preview_select_faithful());
+    assert((active_runtime() != &cpu.runtime) == faithful);
+    if (!faithful) assert(cpu.strict_illegal == (t3 ? NEO_BCPU_PROFILE_TIMING_T3 :
                                      NEO_BCPU_PROFILE_CLASSIC_RC));
     assert(!lotus_preview_select_t3() && !lotus_preview_select_rc1());
 
     if (fault || irq) {
         /* MOVE.W (A0)+,D0 with odd A0 or an IRQ3 from the host.
          * Both handlers mark D0 and loop. No private inputs are needed. */
-        const unsigned pc = cpu.runtime.cpu.pc, sp = cpu.runtime.cpu.ssp;
+        const unsigned pc = active_runtime()->cpu.pc, sp = active_runtime()->cpu.ssp;
         const unsigned handler = 0x1200;
-        cpu.runtime.cpu.a[0] = 0x1601;
+        active_runtime()->cpu.a[0] = 0x1601;
         m68k_write_memory_16(pc, fault ? 0x3018 : 0x4e71);
         m68k_write_memory_16(pc + 2, 0x60fe);
         m68k_write_memory_32((fault ? 3 : 27) * 4, handler);
@@ -33,10 +47,11 @@ int main(int argc, char **argv) {
             copper.intreq = 0x20;
         }
         assert(neo_step(0, 0, 1) == 0 && exceptions == 1 && retired > 0);
-        assert(cpu.runtime.cpu.d[0] == 1 && cpu.runtime.cpu.pc == handler + 2);
-        assert(cpu.runtime.cpu.ssp == sp - (fault ? 14 : 6));
-        assert(cpu.runtime.cpu.a[0] == (fault ? 0x1603u : 0x1601u));
-        assert(cpu.ex.vector == (fault ? 3 : 27));
+        assert(active_runtime()->cpu.d[0] == 1 && active_runtime()->cpu.pc == handler + 2);
+        assert(active_runtime()->cpu.ssp == sp - (fault ? 14 : 6));
+        assert(active_runtime()->cpu.a[0] == (fault ? 0x1603u : 0x1601u));
+        if (faithful) assert(cpu.identity == NULL && cpu.runtime.cpu.pc == 0);
+        else assert(cpu.ex.vector == (fault ? 3 : 27));
         puts(fault ? "PASS T3 vector 3, seven-word frame and postincrement" :
                      "PASS T3 IRQ3 autovector, stack and handler");
         return 0;

@@ -5,6 +5,9 @@ import Foundation
 enum AmigaCPUEngine: String, Codable, CaseIterable {
     case hybrid, musashi, rc1, t3
     case m68010 = "68010", m68020 = "68020"
+    #if LOTUS_FAITHFUL
+    case faithful
+    #endif
     var musashiModel:UInt32? {
         switch self{case .m68010:return 68010;case .m68020:return 68020;default:return nil}
     }
@@ -15,7 +18,12 @@ enum AmigaCPUEngine: String, Codable, CaseIterable {
         case .m68010: return "Musashi 68010 (Experimental)"
         case .m68020: return "Musashi 68020 (Experimental)"
         case .rc1: return "NEO68K Classic 1.0 RC1"
+        #if LOTUS_FAITHFUL
+        case .t3: return "NEO68K C14 · Timing T3"
+        case .faithful: return "NEO68K Faithful F3.0 (Experimental)"
+        #else
         case .t3: return "NEO68K 68000 Timing T3 (Experimental)"
+        #endif
         }
     }
     static var neoLinked:Bool {
@@ -26,7 +34,14 @@ enum AmigaCPUEngine: String, Codable, CaseIterable {
         #endif
     }
     func available(hybrid:Bool,neo:Bool)->Bool {
-        switch self{case .hybrid:return hybrid;case .musashi:return true;case .rc1,.t3,.m68010,.m68020:return neo}
+        switch self {
+        case .hybrid: return hybrid
+        case .musashi: return true
+        case .rc1,.t3,.m68010,.m68020: return neo
+        #if LOTUS_FAITHFUL
+        case .faithful: return neo
+        #endif
+        }
     }
     func effective(hybrid:Bool,neo:Bool)->Self{available(hybrid:hybrid,neo:neo) ? self:.musashi}
     static func resolve(_ arguments: [String], preferred: Self, hybridAvailable: Bool, automated: Bool,neoAvailable:Bool=false) throws -> Self {
@@ -238,6 +253,12 @@ struct AmigaGameConfiguration: Codable, Equatable {
         precondition(!AmigaCPUEngine.t3.available(hybrid:true,neo:false))
         let defaultTiming=try AmigaCPUEngine.resolve([],preferred:.musashi,hybridAvailable:false,automated:true,neoAvailable:true)
         precondition(defaultTiming == .t3)
+        #if LOTUS_FAITHFUL
+        let faithful=try AmigaCPUEngine.resolve(["--cpu-faithful"],preferred:.t3,hybridAvailable:false,automated:true,neoAvailable:true)
+        precondition(faithful == .faithful && !faithful.available(hybrid:false,neo:false))
+        let mixed=try? AmigaCPUEngine.resolve(["--cpu-faithful","--cpu-t3"],preferred:.musashi,hybridAvailable:false,automated:true,neoAvailable:true)
+        precondition(mixed == nil)
+        #endif
         for choice in [AmigaCPUEngine.m68010,.m68020]{
             let flag="--cpu-"+choice.rawValue
             let chosen=try AmigaCPUEngine.resolve([flag],preferred:.t3,hybridAvailable:false,automated:true,neoAvailable:true)
