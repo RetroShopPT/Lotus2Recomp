@@ -58,12 +58,26 @@ make faithful-stage-check
 "$bin" --realtime-race-test --finish-stage --cpu-faithful --pal --windowed \
   --fps-trace --max-performance --display-low-latency --display-reuse --fps=60 \
   "$PRIVATE_ADF" >"$out/stage.log" 2>&1
-python3 qualification/faithful/realtime.py "$out/stage.log"
+python3 qualification/faithful/realtime.py --require-stage "$out/stage.log"
 ```
 
 Faithful and C14 independently produced the same control stream in two headless runs. Faithful then recorded a temporary tape of 15,300 joystick bytes. The harness requires an exact byte count and accepts only the 32 physical input combinations. It refuses to overwrite a tape. Empty, truncated, oversized, invalid-button and NTSC stage inputs were rejected. Use `build-faithful/faithful_race "$PRIVATE_ADF" pal faithful --stage-record "$out/inputs"` to save a fresh local tape, then use `pal t3 --stage-replay "$out/inputs"` or `pal musashi --stage-replay "$out/inputs"` on the same runner and disk. Each invocation starts a new process. A replay tests identical field-indexed controls, which need not produce the same race on differently timed engines.
 
 The headless Faithful and C14 runs each showed the finish banner first at field 14,783 and for 305 fields in total. Both recorded 13,956 valid fields, 219,024,896 retired instructions, joystick checksum e8e03d28bfc2e6c and zero dropped PCM. All 255 rows compared byte for byte. The real-time auditor checks these counts, whole-run cadence, the driving interval from field 2,260 to 14,783 and the existing audio and presentation checks.
+
+### PAL stage results at code commit 7d21f99
+
+The signed experimental app on M1 Pro reproduced the headless finish and input checksum. It presented 18,066 images during the run, with zero render errors, audio clock faults, rejected samples or core drops. All 14,664,416 scheduled PCM frames were accounted for, including 6,708 discarded at pause or shutdown. The run did **not** sustain the required cadence. Of 264 sampled driving intervals, 76 fell below the lower bound. The app window was occluded at the final observation. The executable SHA-256 was 1483a40304e867deabe6e8787e0e5a082f037115c625ed87660f3580c12a218d.
+
+| Interval | Guest Hz | Render FPS | Cadence |
+|---|---:|---:|---|
+| Entire sampled trace | 46.49 | 54.65 | Fail |
+| Driving through the finish | 46.06 | 54.48 | Fail |
+| Last five samples | 50.11 | 59.61 | Pass |
+
+A second attempt with the same flags ended early with exit code zero. Its last sample was at field 12,540 and there was no final audio or display report. The auditor rejected it. Always run the auditor with --require-stage after the application. This additionally rejects a successful loss-by-timeout run as a substitute for the stage test.
+
+Musashi replayed the same 15,300 joystick bytes with the same checksum but did not show the banner. With the identical tape, the two runs had 880 and 882 valid fields at field 1,800 (Faithful and Musashi respectively), and 1,269 and 1,279 at field 2,400. To isolate the eight-field difference in this interval, a separate local experiment removed eight neutral fields starting at offset 2,000 and appended eight neutral fields at the end. This also missed the banner, as did letting the same lane controller steer from the Musashi image. The three failures remain recorded. They do not establish an instruction defect. Investigate loading timing and the first gameplay divergence before using a common replay as a cross-engine gate.
 
 ## Local game qualification on M1 Pro
 

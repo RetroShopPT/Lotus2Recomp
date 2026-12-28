@@ -2,7 +2,7 @@
 
 The [stage test](../qualification/faithful/README.md#first-stage-pal-regression) on experimental/lotus-faithful-693b70d drives using joystick signals and the previous guest image. The Faithful candidate and C14 matched field-for-field at all 255 sampled points, including a confirmed finish banner at 14,783. The older timeout test remains a separate required scenario. Musashi consumed the identical input bytes without seeing the completion banner. Do not equate different engine timing with a broken CPU or declare a release.
 
-The new IRQ3 handler test exercises all 1,024 pairs of joystick states and the odd CIA-A byte on every GRID worker. It does not certify physical controllers. Keep recordings, screenshots and disk data outside Git. Next qualify a two-player session, an NTSC stage finish and hardware timing. No default, updater or release changes.
+The new IRQ3 handler test exercises all 1,024 pairs of joystick states and the odd CIA-A byte on every GRID worker. It does not certify physical controllers. Keep recordings, screenshots and disk data outside Git. The first signed-app stage run reached the finish but failed sustained PAL cadence at 46.06 guest Hz while driving. A second run stopped early. Require the stage auditor even after exit zero. Next isolate host scheduling and rendering stalls, then qualify a two-player session, an NTSC stage finish and hardware timing. No default, updater or release changes.
 
 ---
 

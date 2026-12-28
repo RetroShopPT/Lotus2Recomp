@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 
 
-def check(lines):
+def check(lines, *, require_stage=False):
     def records(tag):
         return [dict(item.split("=", 1) for item in line.split()[1:] if "=" in item)
                 for line in lines if line.startswith(tag + " ")]
@@ -25,6 +25,7 @@ def check(lines):
         "ntsc": (9000, 6912, 108638533, 7159090/119210),
     }[mode]
     stage = bool(records("STAGE_RESULT"))
+    require(not require_stage or stage, "expected a completed stage run")
     if stage:
         result = one("STAGE_RESULT")
         require(mode == "pal" and result["firstFinish"] == "14783"
@@ -71,11 +72,14 @@ def check(lines):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--require-stage", action="store_true",
+                        help="reject a timeout scenario even if its own checks pass")
     parser.add_argument("logs", nargs="+", type=Path)
+    args = parser.parse_args()
     failures = 0
-    for log in parser.parse_args().logs:
+    for log in args.logs:
         try:
-            check(log.read_text().splitlines())
+            check(log.read_text().splitlines(), require_stage=args.require_stage)
         except (ValueError, KeyError) as error:
             print(f"FAIL {log.name}: {error}")
             failures += 1
