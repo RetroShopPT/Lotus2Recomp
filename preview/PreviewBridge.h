@@ -2,7 +2,7 @@
 #define LOTUS_PREVIEW_BRIDGE_H
 #include "lotus_preview.h"
 #ifdef LOTUS_FAITHFUL
-#include "../qualification/faithful/controls.h"
+#include "../qualification/faithful/stage.h"
 #endif
 #include "classic_hid.h"
 #include "display_compare.h"

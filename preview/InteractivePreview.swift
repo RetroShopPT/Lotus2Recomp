@@ -180,9 +180,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private let worker=DispatchQueue(label:"lotus.preview.engine",qos:.userInitiated)
     #if LOTUS_FAITHFUL
     private let fullRace=CommandLine.arguments.contains("--full-race")
+    private let finishStage=CommandLine.arguments.contains("--finish-stage")
+    private var stage=LotusStage()
+    private var stageInput:UInt32=0
+    private var stageHash:UInt64=14695981039346656037
     #endif
     private var raceLimit:UInt64 {
         #if LOTUS_FAITHFUL
+        if finishStage{return UInt64(LOTUS_STAGE_FIELDS)}
         if fullRace{return UInt64(lotus_soak_fields(activeVideo == .ntsc ? 1:0))}
         #endif
         return activeVideo == .ntsc ? 3600:3122
@@ -1675,6 +1680,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let accelerated=smoke
         #if LOTUS_FAITHFUL
         let useSoak=fullRace && raceSmoke
+        let planned:UInt32?=finishStage ? stageInput:nil
         #endif
         let racing=raceSmoke,ntsc=activeVideo == .ntsc,wantsRaw4=raw4Active || studioOwnsRaw4
         #if PAULA_HD_RC2
@@ -1714,7 +1720,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     }
                 }
                 #if LOTUS_FAITHFUL
-                if useSoak { in2=lotus_soak_controls(&packet.status,ntsc ? 1:0) }
+                if let planned {in2=planned}
+                else if useSoak { in2=lotus_soak_controls(&packet.status,ntsc ? 1:0) }
                 #endif
                 packet.inputFlags |= in2
                 let rc=lotus_preview_step(automated ? 0:p1,in2,1)
@@ -1795,6 +1802,24 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             if smoke || audioSmoke {print("GUI fault: \(err)");exit(3)}
             return
         }
+        #if LOTUS_FAITHFUL
+        // The real-time test advances exactly one field per packet. Compute
+        // the next joystick value from the image before Metal processing.
+        if finishStage {
+            stageHash=(stageHash ^ UInt64(packet.inputFlags)) &* 1099511628211
+            var snapshot=packet.status
+            if let pixels=packet.rgba {
+                stageInput=pixels.withUnsafeBytes { bytes in
+                    let image=bytes.bindMemory(to:UInt8.self).baseAddress
+                    lotus_stage_observe(&stage,snapshot.frame,image)
+                    return lotus_stage_controls(&stage,&snapshot,image)
+                }
+            } else {
+                guard snapshot.frame<2100 else {exit(7)}
+                stageInput=lotus_soak_controls(&snapshot,0)
+            }
+        }
+        #endif
         if packet.status.valid_image==0 || packet.epoch != epoch {presenter.resetMotion()}
         if let rgba=packet.rgba {
             guard presenter.upload(rgba,sequence:packet.status.valid_image != 0 && packet.epoch==epoch ? packet.status.frame:nil) else{
@@ -1924,9 +1949,16 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             let ok=draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && q.completed>0 && q.rejected==0 && q.peak<=q.limit && smokePaused && nativeOK
             if raceSmoke{
                 print("REALTIME_RACE valid=\(status.valid_frames) inputs=\(raceInputs) timing=\(activeVideo.rawValue)")
-                guard status.valid_frames>1500,raceInputs==31 else{exit(7)}
                 #if LOTUS_FAITHFUL
-                if fullRace && (status.valid_frames<=4000 || status.frame != raceLimit){exit(7)}
+                if finishStage {
+                    print("STAGE_RESULT firstFinish=\(stage.firstFinish) finishFields=\(stage.finishFields) commands=\(String(stageHash,radix:16))")
+                    guard stage.finishFields>=60,status.valid_frames>4000,status.frame==raceLimit,raceInputs==23 else{exit(7)}
+                } else {
+                    guard status.valid_frames>1500,raceInputs==31 else{exit(7)}
+                    if fullRace && (status.valid_frames<=4000 || status.frame != raceLimit){exit(7)}
+                }
+                #else
+                guard status.valid_frames>1500,raceInputs==31 else{exit(7)}
                 #endif
             }
             // Preserve the display result while independently retiring audio.
@@ -2096,6 +2128,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         // startup, which can create a live audio graph. Reject before
         // allocating AppKit/Metal/audio or resolving a private game path.
         #if LOTUS_FAITHFUL
+        if args.contains("--finish-stage") && (!args.contains("--pal") || args.contains("--full-race") ||
+            args.filter({$0.hasSuffix("-test")}) != ["--realtime-race-test"]) {
+            fputs("--finish-stage requires --pal --realtime-race-test alone.\n",stderr)
+            exit(2)
+        }
         if args.contains("--full-race") && args.filter({$0.hasSuffix("-test")}) != ["--realtime-race-test"] {
             fputs("--full-race requires --realtime-race-test alone.\n",stderr)
             exit(2)

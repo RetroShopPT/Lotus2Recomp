@@ -1,4 +1,4 @@
-"""Audit local --full-race --fps-trace logs without exporting private data."""
+"""Audit local --full-race or --finish-stage logs with --fps-trace without exporting private data."""
 import argparse
 from pathlib import Path
 
@@ -24,10 +24,17 @@ def check(lines):
         "pal": (7800, 5964, 113972456, 7093790/141648),
         "ntsc": (9000, 6912, 108638533, 7159090/119210),
     }[mode]
+    stage = bool(records("STAGE_RESULT"))
+    if stage:
+        result = one("STAGE_RESULT")
+        require(mode == "pal" and result["firstFinish"] == "14783"
+                and result["finishFields"] == "305" and result["commands"] == "e8e03d28bfc2e6c",
+                "stage banner or input stream diverged")
+        fields, valid, retired = 15300, 13956, 219024896
     require(display["timing"] == mode and audio["engine"] == "faithful", "wrong engine or timing")
     require(int(audio["frame"]) == fields and int(av["packets"]) == fields
             and int(race["valid"]) == valid and int(audio["neoRetired"]) == retired
-            and race["inputs"] == "31", "diverged from full headless reference")
+            and race["inputs"] == ("23" if stage else "31"), "diverged from full headless reference")
     require(audio["pause"] == "true" and int(audio["nonzero"]) > 0
             and audio["pcm"] == audio["scheduled"] == av["pcm"]
             and int(av["completed"]) + int(av["discarded"]) == int(av["pcm"])
@@ -54,7 +61,10 @@ def check(lines):
     overall = report("trace", samples)
     # From the first acceleration through the last timed segment before fade.
     start = int(audio["gamePrompt"]) + (1250 if mode == "ntsc" else 1278)
-    timed = report("race", [s for s in samples if start <= s[1] <= (6000 if mode == "ntsc" else 5700)])
+    end = 6000 if mode == "ntsc" else 5700
+    if stage:
+        start, end = 2260, 14783
+    timed = report("race", [s for s in samples if start <= s[1] <= end])
     require(one("REALTIME_GATE")["passed"] == "true" and overall and timed,
             "cadence outside tolerance")
 

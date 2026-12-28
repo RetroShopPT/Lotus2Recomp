@@ -79,13 +79,21 @@ $(NEO68K_LIB): $(addprefix $(BUILD)/neo68k-c14/,$(addsuffix .o,$(NEO68K_NAMES)))
 ifneq ($(strip $(FAITHFUL_SOURCE)),)
 NEO68K_FLAGS += -DLOTUS_FAITHFUL
 NEO68K_SWIFT_FLAGS += -D LOTUS_FAITHFUL -Xcc -DLOTUS_FAITHFUL
-$(BUILD)/InteractivePreviewARK: qualification/faithful/controls.h
-$(BUILD)/faithful_race: qualification/faithful/race.c qualification/faithful/controls.h $(BUILD)/lotus_preview_ark.o $(NEO68K_LIB) $(OBJECTS)
+$(BUILD)/InteractivePreviewARK: qualification/faithful/controls.h qualification/faithful/stage.h
+$(BUILD)/faithful_race: qualification/faithful/race.c qualification/faithful/stage.h qualification/faithful/controls.h $(BUILD)/lotus_preview_ark.o $(NEO68K_LIB) $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror -UNDEBUG -I preview $< $(BUILD)/lotus_preview_ark.o $(NEO68K_LIB) $(OBJECTS) $(PREVIEW_ARK_LIBS) -o $@
 .PHONY: faithful-race-check
 faithful-race-check: $(BUILD)/faithful_race
 	bash qualification/faithful/check.sh "$(PRIVATE_ADF)"
 NEO68K_LIB += $(BUILD)/libfaithful.a
+.PHONY: faithful-ports-check faithful-stage-check
+$(BUILD)/faithful_ports: qualification/faithful/ports.c $(BUILD)/libfaithful.a ark-preview-prepare
+	$(CC) $(CFLAGS) -Werror -UNDEBUG -I preview -I "$(FAITHFUL_SOURCE)/native" -I "$(ARK_BUILD)/shared-headers" $< $(BUILD)/libfaithful.a -o $@
+faithful-ports-check: $(BUILD)/faithful_ports
+	$(BUILD)/faithful_ports pal 8
+	$(BUILD)/faithful_ports ntsc 8
+faithful-stage-check: $(BUILD)/faithful_race
+	bash qualification/faithful/stage.sh "$(PRIVATE_ADF)"
 .PHONY: faithful-pin-check
 faithful-pin-check:
 	test "$$(git -C "$(FAITHFUL_SOURCE)" rev-parse HEAD)" = 693b70d47e5ee1af0ba6ecc14f47393333ca2751

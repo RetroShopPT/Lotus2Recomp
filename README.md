@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+**[First PAL stage completed](qualification/faithful/README.md#first-stage-pal-regression)** · Faithful and C14 crossed the finish line at the same guest field with two seconds left. The regression checks the on-screen finish banner and all 255 parity samples. The same field-indexed recording did not finish on Musashi.
+
 **[Local Faithful experiment](qualification/faithful/README.md)** · Select NEO68K Faithful F3.0 in Settings → Processor and restart. C14 Timing T3 remains the default. Musashi is still available. Includes an extended PAL/NTSC test and a separate cadence check over the driving interval. No rollout.
 
 **[Ultimate Lotus 2 · Progressive 0.39](qualification/design-studio/README.md)** · Command-comma opens Settings in the single-title app. The workspace groups settings in cards and retains the Monica HD Engine preferences, the three earlier themes and the existing private Sparkle channel.

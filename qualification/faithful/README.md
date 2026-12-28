@@ -44,9 +44,30 @@ With FAITHFUL_SOURCE unset the normal build keeps its original engines and updat
 
 This exercises the Faithful T3 bus path. It does not opt into an alternate ALU instruction-step helper, inject BERR into normal Lotus play, change XTREME, or validate slot DMA or physical MC68000 timing.
 
+## First-stage PAL regression
+
+This is a second scenario. The loss-by-timeout test and its input coverage stay intact. The qualifying run uses the ordinary one-player menu, manual gearbox and unmodified game clock. After the intro a controller reads the previous 320 × 200 guest image before Metal scaling. It estimates road position on rows 155–171 and pulses up to change gears while holding fire. A small sequence of lane preferences was chosen offline by measuring speed over 200-field driving segments. Only physical port inputs reach the running machine. The driver is specific to the first PAL stage.
+
+A separate check fingerprints the light text mask of the visible LEVEL COMPLETED banner. The reference banner was confirmed visually, with two seconds left. The driver keeps running through the finish and fade. A missing banner, a short capture, a different CPU, a failed audio drain or a differing parity row fails qualification. No ROM, screenshots or memory are included in the repository.
+
+Run the following with the same exports as above. Finish each build before starting another build in this directory. The audio dependency target can rebuild static libraries used by Swift.
+
+```bash
+make faithful-ports-check
+make faithful-stage-check
+"$bin" --realtime-race-test --finish-stage --cpu-faithful --pal --windowed \
+  --fps-trace --max-performance --display-low-latency --display-reuse --fps=60 \
+  "$PRIVATE_ADF" >"$out/stage.log" 2>&1
+python3 qualification/faithful/realtime.py "$out/stage.log"
+```
+
+Faithful and C14 independently produced the same control stream in two headless runs. Faithful then recorded a temporary tape of 15,300 joystick bytes. The harness requires an exact byte count and accepts only the 32 physical input combinations. It refuses to overwrite a tape. Empty, truncated, oversized, invalid-button and NTSC stage inputs were rejected. Use `build-faithful/faithful_race "$PRIVATE_ADF" pal faithful --stage-record "$out/inputs"` to save a fresh local tape, then use `pal t3 --stage-replay "$out/inputs"` or `pal musashi --stage-replay "$out/inputs"` on the same runner and disk. Each invocation starts a new process. A replay tests identical field-indexed controls, which need not produce the same race on differently timed engines.
+
+The headless Faithful and C14 runs each showed the finish banner first at field 14,783 and for 305 fields in total. Both recorded 13,956 valid fields, 219,024,896 retired instructions, joystick checksum e8e03d28bfc2e6c and zero dropped PCM. All 255 rows compared byte for byte. The real-time auditor checks these counts, whole-run cadence, the driving interval from field 2,260 to 14,783 and the existing audio and presentation checks.
+
 ## Local game qualification on M1 Pro
 
-A single input sequence drives the menus, accelerates, steers in both directions, brakes and releases. Visual inspection confirmed countdown expiry, fade and the score table in both Faithful runs. This covers a loss by timeout. A completed stage through the finish line and a two-player session remain open. No RAM, captured frames, game data or logs belong in Git.
+A single input sequence drives the menus, accelerates, steers in both directions, brakes and releases. Visual inspection confirmed countdown expiry, fade and the score table in both Faithful runs. This covers a loss by timeout. The PAL finish test above covers a separate route. A two-player session and an NTSC finish remain open. No RAM, captured frames, game data or logs belong in Git.
 
 | Timing | Fields | Faithful / C14 valid | Musashi valid | Faithful / C14 retired | Matching rows |
 |---|---:|---:|---:|---:|---:|
@@ -91,3 +112,16 @@ n="$FAITHFUL_SOURCE/native"
 | Linux-02 | 256 | 36.712 | 37.785 |
 
 Each worker repeated the run with its second cap. All six runs per timing matched. PAL retired 122,733,865 instructions with 3,900 IRQ3 acknowledgements. NTSC retired 119,177,999 with 4,500. Both returned through RTE. On Linux-01, rebuilding with GCC -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all and repeating 400 fields per timing at cap 8 matched the optimized binary without sanitizer errors. These wall times measure a CPU loop with field deadlines, without the game, Metal or audio.
+
+### Two-port interrupt regression
+
+The `ports.c` test runs a small independent guest routine. An IRQ3 handler reads both JOY registers as words and the odd-address CIA-A port as a byte, then executes RTE. The test checks the captured direction and active-low fire state of each port, untouched CIA bits, the access order and stack recovery after each pair. The two ports span every combination of their five bits, including simultaneous switches. This is a bus test, separate from a two-player race.
+
+Build with the same flags and six Faithful sources as the synthetic loop above. Substitute `qualification/faithful/ports.c` for `grid.c`, include `build-faithful/ark-consumer/shared-headers` for NC13 cia_input.h and joystick_model.h, and pass only the timing and cap as arguments. Run both PAL and NTSC.
+
+| Per timing | Input pairs | MMIO reads | Stack writes | Retired | Guest ticks |
+|---|---:|---:|---:|---:|---:|
+| PAL | 1,024 | 3,072 | 3,072 | 32,223,117 | 1,160,380,416 |
+| NTSC | 1,024 | 3,072 | 3,072 | 27,117,225 | 976,568,320 |
+
+The Mac used cap 8. WINDOWS-01 used LLVM-MinGW Clang at cap 7, Linux-01 GCC at cap 1 and Linux-02 Clang at cap 256. All matched. Linux-01 repeated the entire matrix at cap 8 under ASan and UBSan without diagnostics. Workers received source and synthetic tests only.

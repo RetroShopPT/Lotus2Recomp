@@ -1,3 +1,11 @@
+# Lotus 2 experimental continuation · first PAL finish · 2026-12-28
+
+The [stage test](../qualification/faithful/README.md#first-stage-pal-regression) on experimental/lotus-faithful-693b70d drives using joystick signals and the previous guest image. The Faithful candidate and C14 matched field-for-field at all 255 sampled points, including a confirmed finish banner at 14,783. The older timeout test remains a separate required scenario. Musashi consumed the identical input bytes without seeing the completion banner. Do not equate different engine timing with a broken CPU or declare a release.
+
+The new IRQ3 handler test exercises all 1,024 pairs of joystick states and the odd CIA-A byte on every GRID worker. It does not certify physical controllers. Keep recordings, screenshots and disk data outside Git. Next qualify a two-player session, an NTSC stage finish and hardware timing. No default, updater or release changes.
+
+---
+
 # Lotus 2 experimental continuation · 2026-12-28
 
 The [Faithful experiment](../qualification/faithful/README.md) starts at D32 eac2423d on branch experimental/lotus-faithful-693b70d. It adds a separately linked 68000 candidate from AmigaRecompKit 693b70d alongside C14 and Musashi. The experimental app uses an isolated configuration suite. Keep the existing CPU default and release channel unchanged.
