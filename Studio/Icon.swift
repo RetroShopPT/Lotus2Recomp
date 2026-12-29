@@ -1,27 +1,23 @@
 import AppKit
 
-// Reframe the artwork for Finder so the whole silhouette survives at Dock size.
+// Crop the centre of play for a distinct, legible Dock icon.
 func dockIcon(_ game: Game) -> CGImage {
-  let source = still(1024.0 / 340) { c in
-    let box = CGRect(x: 26, y: 26, width: 288, height: 288)
-    let path = CGPath(roundedRect: box, cornerWidth: 65, cornerHeight: 65, transform: nil)
-    c.addPath(path)
-    c.clip()
-    c.saveGState()
-    c.translateBy(x: -530, y: 0)
-    backdrop(c)
-    c.restoreGState()
-    let scale: F = 0.59
-    c.saveGState()
-    c.translateBy(x: 170, y: 172)
-    c.scaleBy(x: scale, y: scale)
-    c.translateBy(x: -698, y: -168)
-    animateArt(c, game, 0)
-    c.restoreGState()
-    c.addPath(path)
-    c.setStrokeColor(hue(game.accent, 0.65).cgColor)
-    c.setLineWidth(5)
-    c.strokePath()
-  }
-  return source.cropping(to: CGRect(x: 0, y: 0, width: 1024, height: 1024))!
+  let scene = SceneRenderer().image(time: 1, arrival: 1, boost: 0, sweep: 1, withTitle: false)
+  let size = 108
+  let crop = CGRect(x: 181, y: 6, width: size, height: size)
+  let tile = scene.cropping(to: crop)!
+  let ctx = CGContext(
+    data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0,
+    space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+  let rect = CGRect(x: 92, y: 92, width: 840, height: 840)
+  let path = CGPath(roundedRect: rect, cornerWidth: 180, cornerHeight: 180, transform: nil)
+  ctx.addPath(path)
+  ctx.clip()
+  ctx.interpolationQuality = .none
+  ctx.draw(tile, in: rect)
+  ctx.addPath(path)
+  ctx.setLineWidth(28)
+  ctx.setStrokeColor(hue(0x03081b, 0.65).cgColor)
+  ctx.strokePath()
+  return ctx.makeImage()!
 }

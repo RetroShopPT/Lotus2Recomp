@@ -2,68 +2,81 @@ import AppKit
 
 func unit(_ value: F) -> F { min(1, max(0, value)) }
 func ease(_ value: F) -> F {
-  let u = unit(value)
-  return 1 - (1 - u) * (1 - u) * (1 - u)
+  let v = 1 - unit(value)
+  return 1 - v * v * v
 }
 
-func drawSubject(_ c: CGContext, _ t: F, _ arrival: F, _ boost: F) {
-  c.saveGState()
-  let travel = 1 - ease(arrival)
-  let d = Ink(c: c)
+final class SceneRenderer {
+  private let title = Title()
+  private let scene: [UInt32]
+  private let frame = Pixel()
 
-  // The vanishing point is just below the sun.
-  let zoom = 1 - 0.61 * travel
-  let x = 699 - 110 * travel + 6 * boost
-  let y = 195 - 11 * travel
-  for side in [F(-1), F(1)] {
-    for lane in 0..<4 {
-      let q = F(lane)
-      let dx = side * (78 + q * 7)
-      d.line(x + dx, y + 16, x + dx * 4, 333, 0xff682f, 2 + q, 0.8 * travel + boost * 0.25)
+  init() {
+    let p = Pixel()
+    drawScenery(p)
+    scene = p.buffer
+  }
+
+  /// The title sits over a darkened crop of the scene. The ordered two-pixel
+  /// pattern fades into the playfield without blurring the sprite artwork.
+  private func shade() {
+    for y in 0..<Pixel.height {
+      let slant = (57 - y) / 5
+      for x in 0..<171 {
+        let edge = x - slant + ((x + y) % 2 == 0 ? 2 : -2)
+        if edge >= 161 { break }
+        let i = y * Pixel.width + x
+        let color = frame.buffer[i]
+        let amount = UInt32(max(3, (edge - 127) / 2))
+        let base = 16 - amount
+        let r = (((color >> 16) & 255) * amount + 7 * base) >> 4
+        let g = (((color >> 8) & 255) * amount + 12 * base) >> 4
+        let b = ((color & 255) * amount + 32 * base) >> 4
+        frame.buffer[i] = 0xff00_0000 | r << 16 | g << 8 | b
+      }
     }
   }
-  d.halo(847, 201, 138, 0xff4838, boost * 0.7)
-  c.translateBy(x: x, y: y)
-  c.scaleBy(x: zoom, y: zoom)
-  c.translateBy(x: -699, y: -195)
-  coupe(c, t)
 
-  c.restoreGState()
+  func image(time: Double, arrival: Double, boost: Double, sweep: Double, withTitle: Bool = true)
+    -> CGImage
+  {
+    frame.buffer = scene
+    drawAction(frame, time, arrival, boost)
+    if withTitle {
+      shade()
+      title.draw(frame, arrival, sweep)
+    }
+    let pixels = frame.buffer.withUnsafeBytes { Data($0) }
+    let provider = CGDataProvider(data: pixels as CFData)!
+    let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
+    return CGImage(
+      width: Pixel.width, height: Pixel.height, bitsPerComponent: 8, bitsPerPixel: 32,
+      bytesPerRow: Pixel.width * 4, space: rgb, bitmapInfo: CGBitmapInfo(rawValue: info),
+      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+  }
 }
 
-// Draw the static layers once at Retina resolution. Limit idle repainting
-// to the moving subject, with a brief full-width sweep on a profile change.
 extension Panel {
   var progress: F { paused ? 1 : unit((time - switched) / 0.34) }
   var cursor: F { from + (F(choice) - from) * ease(progress) }
   func drawBanner(_ c: CGContext) {
-    c.saveGState()
-    c.translateBy(x: 0, y: 60)
-    c.clip(to: CGRect(x: 0, y: 0, width: 960, height: 340))
-    layerImage(c, poster)
     let arrival = paused ? 1 : unit(time / 0.96)
-    let slide = ease(arrival * 1.65)
-    let glint = progress < 1 ? progress : unit((arrival - 0.28) / 0.68)
+    let sweep = progress < 1 ? progress : unit((arrival - 0.44) / 0.56)
+    let image = renderer.image(
+      time: Double(time), arrival: Double(arrival),
+      boost: sin(Double(progress) * Double.pi), sweep: Double(sweep))
     c.saveGState()
-    c.translateBy(x: -210 * (1 - slide), y: 0)
-    c.setAlpha(0.35 + 0.65 * slide)
-    if glint > 0 && glint < 1 {
-      c.clip(to: CGRect(x: 0, y: 0, width: 485, height: 310))
-      c.beginTransparencyLayer(auxiliaryInfo: nil)
-      layerImage(c, lettering)
-      c.setBlendMode(.sourceAtop)
-      let x = glint * 680 - 150
-      let d = Ink(c: c)
-      for (w, a) in [(F(52), F(0.15)), (F(24), F(0.22)), (F(9), F(0.38))] {
-        d.poly([x - w, 275, x + w, 275, x + 126 + w, 55, x + 126 - w, 55], 0xffffff, a)
-      }
-      c.endTransparencyLayer()
-    } else {
-      layerImage(c, lettering)
+    c.clip(to: CGRect(x: 0, y: 60, width: 960, height: 340))
+    c.interpolationQuality = .none
+    c.translateBy(x: 0, y: 402)
+    c.scaleBy(x: 1, y: -1)
+    c.draw(image, in: CGRect(x: 0, y: 0, width: 960, height: 342))
+    c.restoreGState()
+    let ink = Ink(c: c)
+    ink.box(0, 398, 960, 2, game.accent)
+    if !sample {
+      ink.box(39, 363, 16, 2, game.accent)
+      letters(release, 12, .bold, mono: true, hue(0xf6f7ff), 66, 356, 0.65)
     }
-    c.restoreGState()
-    animateArt(c, game, time, arrival: arrival, boost: sin(progress * F.pi))
-    letters(release, 13, .bold, mono: true, hue(0xffffff, 0.9), 73, 286, 1.1)
-    c.restoreGState()
   }
 }

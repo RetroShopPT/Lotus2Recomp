@@ -1,4 +1,4 @@
-# Lotus 2 Studio 0.2
+# Lotus 2 Studio 0.3
 
 Menu independente para **Ultimate Lotus 2** em Apple Silicon com macOS 13 ou posterior. Requer a aplicação `Ultimate Lotus 2.app` já instalada. O menu inclui ilustrações desenhadas em Swift e abre apenas este jogo.
 
@@ -16,6 +16,12 @@ Menu independente para **Ultimate Lotus 2** em Apple Silicon com macOS 13 ou pos
 
 **Menu original** abre o jogo sem parâmetros. **Gravações** mostra a pasta existente no Finder. As atualizações continuam a ser geridas pelo jogo. Este menu mantém preferências próprias e importa uma vez as escolhas aplicáveis da versão 0.1.
 
+## Pixel art
+
+A câmara segue o carro vermelho numa estrada costeira com dois adversários à frente. O menu desenha cada cena numa grelha de 320 × 114 píxeis e amplia a imagem sem suavização. O título, o botão **Jogar** e o ícone do Dock usam a mesma linguagem gráfica. O desenho é próprio e dispensa ficheiros do jogo.
+
+A mudança é exclusiva do menu. Os perfis, as gravações e a imagem durante o jogo mantêm-se.
+
 ## Movimento
 
 A entrada dura 0,96 s e a transição de perfil dura 0,34 s. Usa **Espaço** ou o botão de pausa para parar a animação. O menu respeita **Reduzir movimento** do macOS e suspende o temporizador quando a janela fica oculta ou inativa. Durante as transições pede 60 atualizações por segundo e em repouso pede 24. O ritmo do jogo é independente.
@@ -26,12 +32,14 @@ A partir da raiz do projeto, com as ferramentas do Xcode e uma pasta de destino 
 
 ```sh
 bash Studio/build.sh
+swiftc -O Studio/Pixel.swift Studio/Scene.swift Studio/tests/Scenes.swift -o build/check-scene
+build/check-scene
 bash Studio/tests/handoff.sh
 "build/Lotus 2 Studio.app/Contents/MacOS/Studio" --check
 "build/Lotus 2 Studio.app/Contents/MacOS/Studio" --render /tmp/studio-lotus-preview --frames
 ```
 
-A assinatura local é ad hoc. A opção `--check` verifica o destino, os controlos e as transições sem mostrar a janela. O teste de abertura envia 5 combinações de argumentos a uma aplicação temporária sem ativá-la. A pré-visualização usa dados de exemplo e gera 72 imagens. O comando `node Studio/check.js` permite verificar o manifesto noutros sistemas.
+O teste da cena compara 480 pares de fotogramas e verifica a opacidade e o movimento. A assinatura local é ad hoc. A opção `--check` verifica o destino, os controlos e as transições sem mostrar a janela. O teste de abertura envia 5 combinações de argumentos a uma aplicação temporária sem ativá-la. A pré-visualização usa dados de exemplo e gera 72 imagens. O comando `node Studio/check.js` permite verificar o manifesto noutros sistemas.
 
 ## Engine checks
 

@@ -59,7 +59,7 @@ extension Panel {
       refresh()
     default:
       alert(
-        "Lotus 2 Studio · 0.2",
+        "Lotus 2 Studio · 0.3",
         "Studio para Apple Silicon\n\n1 a 3   Escolher perfil\nSetas   Mudar perfil\nEspaço   Pausar animação\nReturn   Jogar\n\nComando compatível\n← → ↑ ↓   Perfil\nA   Jogar\n\nMenu original abre o jogo sem aplicar o perfil."
       )
     }
@@ -271,9 +271,14 @@ func testPanel(_ panel: Panel) {
         panel.drawBanner(c)
       }.dataProvider!.data!
     }
+    let tile = panel.renderer.image(time: 1, arrival: 1, boost: 0, sweep: 1)
+    precondition(tile.width == 320 && tile.height == 114 && !tile.shouldInterpolate)
     let entry = bitmap(0.1)
     let settled = bitmap(1)
     precondition(!CFEqual(entry, settled))
+    precondition(CFEqual(settled, bitmap(1)))
+    precondition(!CFEqual(settled, bitmap(1.25)))
+    panel.time = 1
     panel.pick(1)
     let middle = bitmap(1.09)
     precondition(panel.cursor > 0 && panel.cursor < 1)

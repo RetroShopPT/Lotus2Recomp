@@ -58,47 +58,40 @@ final class Control: NSButton {
     if isHighlighted { c.translateBy(x: 0, y: 1) }
     let b = bounds.insetBy(dx: 1.5, dy: 1.5)
     let lit = hot || isHighlighted
-    let color = hue(
-      kind == .play
-        ? 0x091224 : selected ? accent : lit ? 0xffffff : kind == .profile ? 0xd4daef : 0xb9c2da)
     if kind == .play {
-      let path = CGPath(roundedRect: b, cornerWidth: 12, cornerHeight: 12, transform: nil)
-      fill(c, path, [lit ? 0xffffff : 0xe9ffff, accent, accent])
+      drawActionButton(c, bounds, title, sf, accent, lit)
+      c.restoreGState()
+      return
+    }
+    let color = hue(selected ? accent : lit ? 0xffffff : kind == .profile ? 0xd4daef : 0xb9c2da)
+    if kind == .profile || selected || lit {
       studioBox(
-        c, CGRect(x: b.minX + 12, y: b.minY, width: b.width - 24, height: 1), 0, 0xffffff, 0.65)
-    } else if kind == .profile || selected || lit {
-      studioBox(
-        c, b, 10, selected ? accent : lit ? 0x2a344c : 0x192136,
+        c, b, 3, selected ? accent : lit ? 0x2a344c : 0x192136,
         selected ? (lit ? 0.23 : 0.115) : 1)
       if kind == .profile {
         c.setLineWidth(selected ? 1.65 : 1)
         c.setStrokeColor(hue(selected ? accent : 0x33405c).cgColor)
-        c.addPath(CGPath(roundedRect: b, cornerWidth: 10, cornerHeight: 10, transform: nil))
+        c.addPath(CGPath(roundedRect: b, cornerWidth: 3, cornerHeight: 3, transform: nil))
         c.strokePath()
       }
     }
     let font = NSFont.systemFont(
-      ofSize: kind == .play ? 20 : kind == .profile ? 15 : 13,
-      weight: kind == .play ? .black : kind == .profile || selected ? .bold : .semibold)
+      ofSize: kind == .profile ? 15 : 13,
+      weight: kind == .profile || selected ? .bold : .semibold)
     let at: [NSAttributedString.Key: Any] = [
-      .font: font, .foregroundColor: color, .kern: kind == .play ? 1.3 : 0,
+      .font: font, .foregroundColor: color, .kern: 0,
     ]
     let label = title as NSString
     let size = label.size(withAttributes: at)
-    let iconW: F = sf.isEmpty ? 0 : kind == .play ? 33 : 25
+    let iconW: F = sf.isEmpty ? 0 : 25
     let start = round((bounds.width - size.width - iconW) / 2)
     if !sf.isEmpty {
       let center = CGRect(
         x: title.isEmpty ? bounds.midX - 10 : start, y: 0, width: 20, height: bounds.height)
-      glyph(sf, kind == .play ? 18 : kind == .profile || kind == .icon ? 16 : 14, color, center)
+      glyph(sf, kind == .profile || kind == .icon ? 16 : 14, color, center)
     }
     label.draw(
       at: CGPoint(x: start + iconW, y: round(bounds.midY - size.height / 2)), withAttributes: at)
-    if kind == .play {
-      glyph(
-        "return", 13, hue(0x0d1525, 0.69),
-        CGRect(x: bounds.width - 42, y: 0, width: 20, height: bounds.height))
-    }
     c.restoreGState()
   }
 }
@@ -107,8 +100,7 @@ final class Panel: NSView {
   let game: Game
   var choice = 0, edition = 0
   var time: F = 0, switched: F = -1, from: F = 0
-  let poster: CGImage
-  let lettering: CGImage
+  let renderer = SceneRenderer()
   var targetURL: URL?
   var release = ""
   var controller = ""
@@ -125,8 +117,6 @@ final class Panel: NSView {
   override var isOpaque: Bool { true }
   init(_ game: Game) {
     self.game = game
-    poster = still(2) { backdrop($0) }
-    lettering = still(2) { plate($0, game) }
     super.init(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
     paused =
       settings.bool(forKey: "freeze") || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -195,7 +185,7 @@ final class Panel: NSView {
     if sample {
       running = false
       controller = ""
-      release = "STUDIO   /   APPLE SILICON"
+      release = ""
     }
     controls()
   }
@@ -282,8 +272,7 @@ final class Panel: NSView {
       if transient {
         s.setNeedsDisplay(NSRect(x: 0, y: 60, width: 960, height: 465))
       } else {
-        s.setNeedsDisplay(NSRect(x: 425, y: 60, width: 535, height: 340))
-        s.setNeedsDisplay(NSRect(x: 0, y: 398, width: 960, height: 2))
+        s.setNeedsDisplay(NSRect(x: 0, y: 60, width: 960, height: 340))
       }
       if fast && s.time >= 1 && s.progress >= 1 { s.motion() }
     }
@@ -319,7 +308,6 @@ final class Panel: NSView {
         hue(0xb1c3de), 38, 423, 1.35)
       let mark = F(126) + cursor * 192
       let focus = sin(progress * F.pi)
-      d.halo(mark, 509, 48 + 16 * focus, k, 0.25)
       studioBox(
         c, CGRect(x: mark - 22 - 20 * focus, y: 514, width: 44 + 40 * focus, height: 3), 1.5, k)
       d.box(36, 530, 888, 1, 0x28324a)

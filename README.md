@@ -2,7 +2,7 @@
 
 ## Lotus 2 Studio
 
-[Studio 0.2](Studio/README.md) is a standalone launcher for the game already installed on your Mac. The car approaches along a trail of light. In the experimental game window, use **ⓘ** or **View → Technical Details** for the build, processor and filter. The game remembers this separately from the launcher.
+[Studio 0.3](Studio/README.md) is a standalone launcher for the game already installed on your Mac. The menu follows a red sports car on a coastal road with two rivals ahead. In the experimental game window, use **ⓘ** or **View → Technical Details** for the build, processor and filter. The game remembers this separately from the launcher.
 
 **ProMotion** · **Pixel** · **CRT**
 

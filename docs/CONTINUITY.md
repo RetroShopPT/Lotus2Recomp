@@ -1,3 +1,9 @@
+# Lotus 2 Studio 0.3 · 2026-12-29
+
+Replaced the standalone launcher illustration with a 320 × 114 pixel scene, a bitmap title and original animated road, traffic and sports car sprites. The new Dock icon samples that artwork. The version and identifier of the game itself are unchanged. The Studio identifier, preferences and game arguments are preserved.
+
+Rebuild and reproduce the scene, handoff and offscreen checks using the commands in [Studio](../Studio/README.md). On Apple Silicon, 480 pairs of scene frames matched, with 480 changes including the initial frame. Nine button hit tests, navigation, pause, transitions and five nonactivating argument transfers passed. Linux x86-64 checked the portable profile contract. No game engine files changed. These checks cover the launcher and do not establish gameplay performance or real foreground behaviour. Recheck the layout on a second physical display when one is available.
+
 # Compact window, separate Studio 0.2 and NEON scanlines · 2026-12-29
 
 The game window now uses one short title. Open **View → Technical Details** or **ⓘ** for build, CPU and filter information. A new local preference defaults to off, independently of the older Diagnostics verbosity setting. It does not silence errors or checkpoint recovery messages. The optional [Studio launcher](../Studio/README.md) has its own profile, motion and game location. Building it alone leaves the running game unchanged.
