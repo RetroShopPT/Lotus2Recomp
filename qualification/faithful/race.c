@@ -8,6 +8,9 @@
 #include <time.h>
 
 #include "stage.h"
+#ifdef LOTUS_NC_OFFSCREEN
+double nc_offscreen(const uint8_t *,size_t,uint64_t);
+#endif
 static double seconds(void){
     struct timespec t;
     assert(clock_gettime(CLOCK_MONOTONIC,&t)==0);
@@ -56,6 +59,9 @@ int main(int argc,char **argv){
         if(record)tape[field-1]=(unsigned char)input;
         commands=(commands^input)*UINT64_C(1099511628211);
         inputs|=input;
+#ifdef LOTUS_NC_OFFSCREEN
+        double port=seconds();
+#endif
         if(lotus_preview_step(0,input,1)){
             fprintf(stderr,"stopped at %u: %s\n",field,lotus_preview_fault());
             return 3;
@@ -68,6 +74,13 @@ int main(int argc,char **argv){
             for(size_t i=0;i<2*n;i++)pcm=(pcm^(uint16_t)samples[i])*UINT64_C(1099511628211);
         }
         if(lotus_preview_copy_rgba(rgba,sizeof rgba)){
+#ifdef LOTUS_NC_OFFSCREEN
+            double ready=seconds();
+            double gpu=nc_offscreen(rgba,sizeof rgba,field);
+            double finished=seconds();
+            if(gpu<0)return 9;
+            fprintf(stderr,"NC_GPU %u %.9f %.9f %.9f %.6f\n",field,port,ready,finished,gpu);
+#endif
             if(stageRun)lotus_stage_observe(&stage,field,rgba);
             for(size_t i=0;i<sizeof rgba;i++)pixels=(pixels^rgba[i])*UINT64_C(1099511628211);
         }

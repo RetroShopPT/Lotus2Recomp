@@ -74,6 +74,9 @@ private enum PreviewBuild {
     #endif
 }
 struct FramePacket {
+    #if LOTUS_NC_BENCH
+    var portTime:CFTimeInterval=0
+    #endif
     var status=LotusPreviewStatus()
     var rgba:Data?
     var pcm:[Int16]=[]
@@ -206,6 +209,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private let startFullscreen:Bool,fullscreenSmoke:Bool,displaySmoke:Bool
     private let activeVideo:AmigaVideoStandard
     private var fpsMeter=AmigaFPSMeter(),fpsSamples=0
+    #if LOTUS_NC_BENCH
+    private var ncPending:(UInt64,CFTimeInterval)?
+    #endif
     private var neoMeter=NEOFrameRateMeter()
     private var neoRasterSample:(time:Double,count:UInt64)?
     private var recentFPS=[(Double,Double)]()
@@ -1724,6 +1730,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 else if useSoak { in2=lotus_soak_controls(&packet.status,ntsc ? 1:0) }
                 #endif
                 packet.inputFlags |= in2
+                #if LOTUS_NC_BENCH
+                if planned != nil { packet.portTime=CACurrentMediaTime() }
+                #endif
                 let rc=lotus_preview_step(automated ? 0:p1,in2,1)
                 if !automated && rc>=0 {self?.history.append(p1,in2)}
                 lotus_preview_status(&packet.status)
@@ -1831,6 +1840,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 if smoke || audioSmoke{exit(3)}
                 return
             }
+            #if LOTUS_NC_BENCH
+            if finishStage && packet.portTime>0 && packet.status.valid_image != 0 {
+                ncPending=(packet.status.frame,packet.portTime)
+            } else { ncPending=nil }
+            #endif
             if !motionRendering || paused{game.draw()}
         }
         if paused || packet.epoch != epoch {return}
@@ -1948,6 +1962,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             fflush(stdout)
             let ok=draws>0 && renderErrors==0 && status.game_prompt != UInt64.max && packet.audioStatus.nonzero_frames>0 && packet.audioStatus.dropped_frames==0 && q.completed>0 && q.rejected==0 && q.peak<=q.limit && smokePaused && nativeOK
             if raceSmoke{
+                #if LOTUS_NC29
+                print("NC_COMPAT version=29")
+                #elseif LOTUS_NC28
+                print("NC_COMPAT version=28")
+                #endif
                 print("REALTIME_RACE valid=\(status.valid_frames) inputs=\(raceInputs) timing=\(activeVideo.rawValue)")
                 #if LOTUS_FAITHFUL
                 if finishStage {
@@ -2088,6 +2107,17 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         guard presenter.canSubmit else{presenter.noteBackpressure();return}
         guard let pass=view.currentRenderPassDescriptor,let drawable=view.currentDrawable else{return}
         do{
+            #if LOTUS_NC_BENCH
+            // First submitted drawable after the field upload, in Core Animation time.
+            if let (field,port)=ncPending {
+                ncPending=nil
+                let submit=CACurrentMediaTime()
+                drawable.addPresentedHandler { shown in
+                    let end=shown.presentedTime
+                    print("NC_PRESENT field=\(field) port=\(port) submit=\(submit) end=\(end)")
+                }
+            }
+            #endif
             try presenter.encode(pass,width:drawable.texture.width,height:drawable.texture.height,present:drawable){[weak self] ok in
                 guard let self=self,!self.closing else{return}
                 if ok{self.draws+=1}

@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+**[NC-29 compatibility experiment](qualification/nc29/README.md)** uses the Copper WAIT and Blitter word kernels with the existing Lotus calendar. Separate NC-28 and NC-29 builds measure first-stage throughput and latency.
+
 **[First PAL stage completed](qualification/faithful/README.md#first-stage-pal-regression)** · Faithful and C14 crossed the finish line at the same guest field with two seconds left. The regression checks the on-screen finish banner and all 255 parity samples. The same field-indexed recording did not finish on Musashi.
 
 **[Local Faithful experiment](qualification/faithful/README.md)** · Select NEO68K Faithful F3.0 in Settings → Processor and restart. C14 Timing T3 remains the default. Musashi is still available. Includes an extended PAL/NTSC test and a separate cadence check over the driving interval. No rollout.

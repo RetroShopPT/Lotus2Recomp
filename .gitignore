@@ -55,3 +55,6 @@ native_test_generated.h
 /docs/manual/Manual-*.html
 
 /build-faithful/
+
+/build-nc28/
+/build-nc29/

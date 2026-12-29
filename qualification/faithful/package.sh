@@ -1,7 +1,7 @@
 #!/bin/bash
 # Local experiment only. No embedded disk, updater or shared preferences.
 set -euo pipefail
-out=build-faithful
+out=${LOTUS_QUALIFICATION_BUILD:-build-faithful}
 bin="$out/InteractivePreviewARK"
 dest=${1:-"$out"}
 mkdir -p "$dest"
