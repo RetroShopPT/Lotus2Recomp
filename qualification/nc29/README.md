@@ -200,3 +200,10 @@ passed 13 tests. Windows passed all nine analyser tests. The other
 four use POSIX locking. Independent arithmetic checks covered 25,048
 cases at and just below the validity threshold. Hardware synthesis
 was outside these host tests.
+
+## Completed windowed pair
+
+See the [PAL measurements and peak breakdown](PAL-PAIR.md) for the signed
+86eb877 pair. Run `python3 -B qualification/nc29/pair.py "$out"` on the
+completed local session. The pair audit adds three tests to the original
+13. It never launches an app or modifies the session.

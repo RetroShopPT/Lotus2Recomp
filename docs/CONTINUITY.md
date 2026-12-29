@@ -415,3 +415,11 @@ The pool policy stays opt-in. The timing analyser withholds presentation latency
 cadence fails. See [measurements and coverage](../qualification/nc29/README.md#metal-timing-and-the-second-offscreen-comparison).
 The signed visible comparison uses 86eb877 and ARK 03fc7c9. Reanalyse its logs
 with the current analyser once both stages finish. Preserve the release channel.
+
+## 29 December 2026 — NC-29 windowed pair complete
+
+The [windowed audit](../qualification/nc29/PAL-PAIR.md) used the latest
+analyser on the signed 86eb877 pair. Both finished. NC-29 passed cadence.
+NC-28 failed full cadence and had no usable presentation time in the
+driving interval. The paired latency delta is unavailable. The earlier
+NC-29 frame rate drop did not recur. Keep the stable build untouched.
