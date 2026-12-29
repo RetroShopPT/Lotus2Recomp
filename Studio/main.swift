@@ -2,10 +2,6 @@ import AppKit
 import GameController
 import UniformTypeIdentifiers
 
-let editions = [
-  "Arcade", "Track Pak", "SNES · EUA", "SNES · Europa", "SNES · Japão", "NES · EUA", "NES · Europa",
-]
-
 extension Panel {
   func alert(_ title: String, _ message: String) {
     let a = NSAlert()
@@ -30,29 +26,7 @@ extension Panel {
     settings.set(url.path, forKey: game.location)
     refresh()
   }
-  func appAction() {
-    if game.key == "offroad" {
-      let menu = NSMenu()
-      for i in editions.indices {
-        let item = menu.addItem(
-          withTitle: editions[i], action: #selector(setEdition(_:)), keyEquivalent: "")
-        item.tag = i
-        item.target = self
-        item.state = i == edition ? .on : .off
-      }
-      menu.popUp(positioning: nil, at: CGPoint(x: 167, y: 552), in: self)
-    } else {
-      reveal()
-    }
-  }
-  @objc func setEdition(_ item: NSMenuItem) {
-    applyEdition(item.tag)
-  }
-  func applyEdition(_ i: Int) {
-    edition = i
-    if !sample { settings.set(edition, forKey: "edition") }
-    controls()
-  }
+  func appAction() { reveal() }
   func reveal() {
     if let u = targetURL { NSWorkspace.shared.activateFileViewerSelecting([u]) } else { choose() }
   }
@@ -85,8 +59,8 @@ extension Panel {
       refresh()
     default:
       alert(
-        "Ultimate Collection · 0.1",
-        "Studio para Apple Silicon\n\n⌘1 a ⌘4   Escolher jogo\n1 a 3   Escolher perfil\nSetas   Mudar jogo ou perfil\nEspaço   Pausar animação\nReturn   Jogar\n\nComando compatível\n← →   Jogo     ↑ ↓   Perfil\nA   Jogar     X   Edição do Off Road\n\nMenu original abre o jogo sem aplicar o perfil."
+        "Lotus 2 Studio · 0.2",
+        "Studio para Apple Silicon\n\n1 a 3   Escolher perfil\nSetas   Mudar perfil\nEspaço   Pausar animação\nReturn   Jogar\n\nComando compatível\n← → ↑ ↓   Perfil\nA   Jogar\n\nMenu original abre o jogo sem aplicar o perfil."
       )
     }
   }
@@ -130,18 +104,15 @@ extension Panel {
       guard let s = self, s.window?.isKeyWindow == true, s.window?.attachedSheet == nil, !s.opening
       else { return e }
       if let digit = Int(e.charactersIgnoringModifiers ?? "") {
-        if e.modifierFlags.contains(.command) && (1...4).contains(digit) {
-          s.select(digit - 1)
-          return nil
-        }
+        if e.modifierFlags.contains(.command) { return e }
         if (1...3).contains(digit) {
           s.pick(digit - 1)
           return nil
         }
       }
       switch e.keyCode {
-      case 123: s.select(s.index - 1)
-      case 124: s.select(s.index + 1)
+      case 123: s.navigate(.left)
+      case 124: s.navigate(.right)
       case 125: s.navigate(.down)
       case 126: s.navigate(.up)
       case 49: s.pause()
@@ -178,30 +149,34 @@ final class Studio: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
   }
   func setup() throws {
-    let games = try readGames()
-    let key = Bundle.main.object(forInfoDictionaryKey: "UCGame") as? String
-    guard let start = games.firstIndex(where: { $0.key == key }) else {
-      throw CocoaError(.fileReadCorruptFile)
-    }
+    let game = try readGame()
     let args = CommandLine.arguments
-    panel = Panel(games, start)
+    panel = Panel(game)
     if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
-      panel.sample = true
+      panel.prepare(true)
+      panel.paused = false
       let folder = URL(fileURLWithPath: args[i + 1])
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      for j in games.indices {
-        panel.select(j)
-        panel.choice = 0
-        panel.paused = false
-        panel.edition = 0
-        panel.controls()
-        let rep = panel.bitmapImageRepForCachingDisplay(in: panel.bounds)!
-        panel.cacheDisplay(in: panel.bounds, to: rep)
-        try savePNG(rep, folder.appendingPathComponent(games[j].key + ".png"))
-        let square = dockIcon(games[j])
-        try savePNG(
-          NSBitmapImageRep(cgImage: square),
-          folder.appendingPathComponent(games[j].key + "-icon.png"))
+      func capture(_ path: String) throws {
+        panel.needsDisplay = true
+        let image = panel.bitmapImageRepForCachingDisplay(in: panel.bounds)!
+        panel.cacheDisplay(in: panel.bounds, to: image)
+        try savePNG(image, folder.appendingPathComponent(path + ".png"))
+      }
+      panel.time = 1
+      try capture(game.key)
+      try savePNG(
+        NSBitmapImageRep(cgImage: dockIcon(game)),
+        folder.appendingPathComponent(game.key + "-icon.png"))
+      if args.contains("--frames") {
+        for n in 0..<72 {
+          try autoreleasepool {
+            panel.time = F(n) / 30
+            if n == 36 { panel.pick(1) }
+            if n == 54 { panel.pick(2) }
+            try capture(String(format: "frame%03d", n))
+          }
+        }
       }
       exit(0)
     }
@@ -210,17 +185,17 @@ final class Studio: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let m = NSMenu()
     item.submenu = m
     m.addItem(
-      withTitle: "Ocultar Ultimate Collection", action: #selector(NSApplication.hide(_:)),
+      withTitle: "Ocultar Lotus 2 Studio", action: #selector(NSApplication.hide(_:)),
       keyEquivalent: "h")
     m.addItem(
-      withTitle: "Sair de Ultimate Collection", action: #selector(NSApplication.terminate(_:)),
+      withTitle: "Sair de Lotus 2 Studio", action: #selector(NSApplication.terminate(_:)),
       keyEquivalent: "q")
     NSApp.mainMenu = menu
     window = NSWindow(
       contentRect: panel.bounds,
       styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered,
       defer: false)
-    window.title = "Ultimate Collection"
+    window.title = "Lotus 2 Studio"
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
     window.appearance = NSAppearance(named: .darkAqua)
@@ -228,9 +203,9 @@ final class Studio: NSObject, NSApplicationDelegate, NSWindowDelegate {
     window.delegate = self
     window.isReleasedWhenClosed = false
     window.contentView = panel
-    panel.select(start)
+    panel.prepare(args.contains("--check"))
     if args.contains("--check") {
-      try testLibrary(games, start)
+      try testLibrary(game)
       window.contentView?.superview?.layoutSubtreeIfNeeded()
       try testWindow(panel)
       testPanel(panel)
@@ -252,11 +227,11 @@ final class Studio: NSObject, NSApplicationDelegate, NSWindowDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
-func testLibrary(_ games: [Game], _ index: Int) throws {
+func testLibrary(_ g: Game) throws {
   let fm = FileManager.default
   let fake = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? fm.removeItem(at: fake) }
-  for g in games {
+  do {
     precondition(g.resolve(home: fake, lookup: false) == nil && g.saveFolder(home: fake) == nil)
     let s = fake.appendingPathComponent("Library/Application Support/" + g.support)
     try fm.createDirectory(at: s, withIntermediateDirectories: true)
@@ -266,36 +241,13 @@ func testLibrary(_ games: [Game], _ index: Int) throws {
     if let url = actual { precondition(g.accepts(url)) }
     print(g.key, actual == nil ? "missing" : "available")
   }
-  for i in 0...6 {
-    for p in 0...2 {
-      precondition(
-        games[3].arguments(p, edition: i) == ["--edition-index", String(i), ["5", "4", "1"][p]])
-    }
-  }
-  let root = fake.appendingPathComponent("Library/CodexBuilds/DonPachi-v0.19.2")
-  let rom = root.appendingPathComponent("source/rom/donpachi.zip")
-  try fm.createDirectory(at: rom.deletingLastPathComponent(), withIntermediateDirectories: true)
-  let destination = root.appendingPathComponent("staging/DonPachi.app")
-  func caveArgs(_ original: Bool = false) -> [String] {
-    games[2].launchArguments(
-      0, edition: 0, destination: destination, original: original, home: fake)
-  }
-  precondition(caveArgs() == ["--arcade-timing"])
-  try Data([0]).write(to: rom)
-  precondition(caveArgs() == ["--arcade-timing", "--rom", rom.resolvingSymlinksInPath().path])
-  precondition(caveArgs(true).isEmpty)
-  try Data([1]).write(
-    to: fake.appendingPathComponent("Library/Application Support/DonPachi/donpachi_usa.dat"))
-  precondition(caveArgs() == ["--arcade-timing"])
-  print("PASS", games[index].key, "identity, resolver, profiles, edition matrix")
+  print("PASS", g.key, "identity, resolver, profiles")
 }
 
 // Use the real window hierarchy, including the transparent title bar, off screen.
 func testWindow(_ panel: Panel) throws {
   guard let frame = panel.superview else { throw CocoaError(.coderInvalidValue) }
-  let start = panel.index
-  for i in panel.games.indices {
-    panel.select(i)
+  do {
     for item in panel.subviews {
       let pt = panel.convert(CGPoint(x: item.frame.midX, y: item.frame.midY), to: frame)
       guard frame.hitTest(pt) === item else {
@@ -304,18 +256,29 @@ func testWindow(_ panel: Panel) throws {
       }
     }
   }
-  panel.select(start)
-  print("PASS 52 window hit tests")
+  print("PASS", panel.subviews.count, "window hit tests")
 }
 
 func testPanel(_ panel: Panel) {
   panel.sample = true
-  for i in panel.games.indices {
-    panel.select(i)
-    precondition(panel.index == i && panel.subviews.count == 13)
-    let art1 = still(1) { animateArt($0, panel.game, 0) }
-    let art2 = still(1) { animateArt($0, panel.game, 0.5) }
-    precondition(!CFEqual(art1.dataProvider!.data!, art2.dataProvider!.data!))
+  do {
+    precondition(panel.subviews.count == 9)
+    panel.paused = false
+    func bitmap(_ t: F) -> CFData {
+      panel.time = t
+      return still(1) { c in
+        c.translateBy(x: 0, y: -60)
+        panel.drawBanner(c)
+      }.dataProvider!.data!
+    }
+    let entry = bitmap(0.1)
+    let settled = bitmap(1)
+    precondition(!CFEqual(entry, settled))
+    panel.pick(1)
+    let middle = bitmap(1.09)
+    precondition(panel.cursor > 0 && panel.cursor < 1)
+    let end = bitmap(1.5)
+    precondition(!CFEqual(middle, end) && panel.cursor == 1)
     for j in 0..<3 {
       let controls = panel.subviews.compactMap { $0 as? Control }
       let buttons = controls.filter { $0.kind == .profile }
@@ -328,19 +291,13 @@ func testPanel(_ panel: Panel) {
     panel.navigate(.up)
     precondition(panel.choice == 2)
     panel.navigate(.right)
-    precondition(panel.index == (i + 1) % 4)
+    precondition(panel.choice == 0)
     panel.navigate(.left)
-    precondition(panel.index == i)
-    let old = panel.paused
+    precondition(panel.choice == 2)
     panel.pause()
-    precondition(panel.paused != old && panel.timer == nil)
+    precondition(panel.paused && panel.timer == nil && panel.progress == 1)
   }
-  panel.applyEdition(0)
-  for i in 1...7 {
-    panel.navigate(.edition)
-    precondition(panel.edition == i % 7)
-  }
-  print("PASS buttons, navigation, animation, pause and edition cycle")
+  print("PASS buttons, navigation, entrance, profile transition and pause")
 }
 
 let app = NSApplication.shared

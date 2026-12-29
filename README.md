@@ -1,10 +1,10 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
-## Ultimate Collection · Lotus 2
+## Lotus 2 Studio
 
-[Studio 0.1](Studio/README.md) opens your existing Apple Silicon installation. Choose **ProMotion**, **Pixel** or **CRT** before setting off. Select **Menu original** to open the game with its own options.
+[Studio 0.2](Studio/README.md) is a standalone launcher for the game already installed on your Mac. The car approaches along a trail of light. In the experimental game window, use **ⓘ** or **View → Technical Details** for the build, processor and filter. The game remembers this separately from the launcher.
 
-[![Lotus 2 · Studio](Studio-Preview.jpg)](Studio/README.md)
+**ProMotion** · **Pixel** · **CRT**
 
 **Private updates on macOS** · In builds with Sparkle enabled, open **Choose Updates Folder…** and select the locally synchronized folder with `appcast.xml` and its packages. Lotus reads the catalogue in the background. If a package is missing or incomplete, make the folder available offline and try again. Your previous selection stays in place. If Sparkle is already connected, a new selection takes effect when you next open the app so current downloads can finish.
 

@@ -9,13 +9,13 @@ func dockIcon(_ game: Game) -> CGImage {
     c.clip()
     c.saveGState()
     c.translateBy(x: -530, y: 0)
-    backdrop(c, game.key)
+    backdrop(c)
     c.restoreGState()
-    let scale: F = game.key == "sws" ? 1.02 : game.key == "cave" ? 0.63 : 0.59
+    let scale: F = 0.59
     c.saveGState()
     c.translateBy(x: 170, y: 172)
     c.scaleBy(x: scale, y: scale)
-    c.translateBy(x: game.key == "sws" ? -716 : -698, y: -168)
+    c.translateBy(x: -698, y: -168)
     animateArt(c, game, 0)
     c.restoreGState()
     c.addPath(path)

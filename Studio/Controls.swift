@@ -1,19 +1,14 @@
 import AppKit
 import GameController
 
-enum PadInput { case left, right, up, down, play, edition }
+enum PadInput { case left, right, up, down, play }
 
 extension Panel {
   func navigate(_ key: PadInput) {
     switch key {
-    case .left: select(index - 1)
-    case .right: select(index + 1)
-    case .up: pick((choice + 2) % 3)
-    case .down: pick((choice + 1) % 3)
+    case .left, .up: pick((choice + 2) % 3)
+    case .right, .down: pick((choice + 1) % 3)
     case .play: launch()
-    case .edition:
-      guard game.key == "offroad" else { return }
-      applyEdition((edition + 1) % editions.count)
     }
   }
 
@@ -33,7 +28,7 @@ extension Panel {
   ) {
     let map: [(GCControllerButtonInput, PadInput)] = [
       (dpad.left, .left), (dpad.right, .right),
-      (dpad.up, .up), (dpad.down, .down), (a, .play), (x, .edition),
+      (dpad.up, .up), (dpad.down, .down), (a, .play),
     ]
     for (button, command) in map {
       button.pressedChangedHandler = { [weak self] _, _, pressed in

@@ -21,7 +21,7 @@ func glyph(_ name: String, _ size: F, _ color: NSColor, _ frame: CGRect) {
 }
 
 final class Control: NSButton {
-  enum Kind { case tab, profile, play, link, icon }
+  enum Kind { case profile, play, link, icon }
   var kind: Kind = .link
   var callback: (() -> Void)?
   var accent: Int = 0xffffff
@@ -68,7 +68,7 @@ final class Control: NSButton {
         c, CGRect(x: b.minX + 12, y: b.minY, width: b.width - 24, height: 1), 0, 0xffffff, 0.65)
     } else if kind == .profile || selected || lit {
       studioBox(
-        c, b, kind == .tab ? 8 : 10, selected ? accent : lit ? 0x2a344c : 0x192136,
+        c, b, 10, selected ? accent : lit ? 0x2a344c : 0x192136,
         selected ? (lit ? 0.23 : 0.115) : 1)
       if kind == .profile {
         c.setLineWidth(selected ? 1.65 : 1)
@@ -104,11 +104,11 @@ final class Control: NSButton {
 }
 
 final class Panel: NSView {
-  let games: [Game]
-  var index: Int, choice = 0, edition = 0
-  var game: Game { games[index] }
-  var time: F = 0
-  var poster: CGImage!
+  let game: Game
+  var choice = 0, edition = 0
+  var time: F = 0, switched: F = -1, from: F = 0
+  let poster: CGImage
+  let lettering: CGImage
   var targetURL: URL?
   var release = ""
   var controller = ""
@@ -116,20 +116,24 @@ final class Panel: NSView {
   var running = false
   var sample = false
   var opening = false
-  let settings = UserDefaults(suiteName: "pt.retroshoppt.collection.preferences") ?? .standard
+  let settings = UserDefaults.standard
   var timer: Timer?
   var watch: Any?
   var since = ProcessInfo.processInfo.systemUptime
   override var isFlipped: Bool { true }
   override var acceptsFirstResponder: Bool { true }
   override var isOpaque: Bool { true }
-  init(_ list: [Game], _ start: Int) {
-    games = list
-    index = start
+  init(_ game: Game) {
+    self.game = game
+    poster = still(2) { backdrop($0) }
+    lettering = still(2) { plate($0, game) }
     super.init(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
     paused =
       settings.bool(forKey: "freeze") || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    setAccessibilityLabel("Ultimate Collection")
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(motionPreferenceChanged),
+      name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    setAccessibilityLabel(game.name)
   }
   required init?(coder: NSCoder) { fatalError() }
   func put(
@@ -156,11 +160,21 @@ final class Panel: NSView {
     }
     addSubview(v)
   }
-  func select(_ i: Int) {
-    index = (i + games.count) % games.count
-    choice = min(2, max(0, settings.integer(forKey: game.setting)))
-    edition = game.key == "offroad" ? min(6, max(0, settings.integer(forKey: "edition"))) : 0
-    poster = still(2) { c in plate(c, game) }
+  func prepare(_ sampleMode: Bool) {
+    sample = sampleMode
+    if !sampleMode && !settings.bool(forKey: "migrated") {
+      // Import only the previous choices for this app. Future writes are local.
+      let old = settings.persistentDomain(forName: "pt.retroshoppt.collection.preferences") ?? [:]
+      for key in [game.location, "freeze"] {
+        if let value = old[key] { settings.set(value, forKey: key) }
+      }
+      if let p = old[game.setting] as? Int, (0...2).contains(p) {
+        settings.set(p, forKey: game.setting)
+      }
+      settings.set(true, forKey: "migrated")
+    }
+    choice = sampleMode ? 0 : min(2, max(0, settings.integer(forKey: game.setting)))
+
     refresh()
   }
   func refresh() {
@@ -181,18 +195,12 @@ final class Panel: NSView {
     if sample {
       running = false
       controller = ""
-      release = "ULTIMATE COLLECTION   /   macOS"
+      release = "STUDIO   /   APPLE SILICON"
     }
     controls()
   }
   func controls() {
     subviews.forEach { $0.removeFromSuperview() }
-    for i in games.indices {
-      put(
-        .tab, games[i].tab, "", CGRect(x: 339 + F(i) * 111, y: 12, width: 107, height: 36),
-        games[i].name + "  ⌘" + String(i + 1), i == index
-      ) { [weak self] in self?.select(i) }
-    }
     put(
       .icon, "", paused ? "play.fill" : "pause.fill", CGRect(x: 836, y: 11, width: 39, height: 38),
       paused ? "Retomar animação" : "Pausar animação"
@@ -219,11 +227,8 @@ final class Panel: NSView {
       "Abrir gravações no Finder"
     ) { [weak self] in self?.saves() }
     put(
-      .link, game.key == "offroad" ? editions[edition] : "Aplicação",
-      game.key == "offroad" ? "square.stack" : "app",
-      CGRect(x: 157, y: 545, width: 151, height: 37),
-      game.key == "offroad"
-        ? "Escolher edição · " + editions[edition] : "Mostrar aplicação no Finder"
+      .link, "Aplicação", "app", CGRect(x: 157, y: 545, width: 151, height: 37),
+      "Mostrar aplicação no Finder"
     ) { [weak self] in self?.appAction() }
     put(
       .link, "Menu original", "arrow.up.forward.app",
@@ -233,31 +238,56 @@ final class Panel: NSView {
     needsDisplay = true
   }
   func pick(_ j: Int) {
+    guard choice != j, !opening else { return }
+    from = cursor
     choice = j
+    switched = paused ? -1 : time
     if !sample { settings.set(j, forKey: game.setting) }
     controls()
+    motion()
+  }
+  @objc func motionPreferenceChanged() {
+    guard !sample else { return }
+    let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    changeMotion(reduce || settings.bool(forKey: "freeze"))
   }
   func pause() {
-    paused.toggle()
-    if !sample { settings.set(paused, forKey: "freeze") }
+    if !sample { settings.set(!paused, forKey: "freeze") }
+    changeMotion(!paused)
+  }
+  func changeMotion(_ stop: Bool) {
+    paused = stop
+    if paused {
+      time = max(1, time)
+      switched = -1
+    }
     controls()
     motion()
   }
   func motion() {
     timer?.invalidate()
     timer = nil
-    guard !opening, !paused, window?.isVisible == true,
+    guard !sample, !opening, !paused, window?.isVisible == true,
       window?.occlusionState.contains(.visible) == true, NSApp.isActive
     else { return }
     since = ProcessInfo.processInfo.systemUptime
-    let tick = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
+    let fast = time < 1 || progress < 1
+    let tick = Timer(timeInterval: fast ? 1.0 / 60 : 1.0 / 24, repeats: true) { [weak self] _ in
       guard let s = self else { return }
       let now = ProcessInfo.processInfo.systemUptime
-      s.time += F(min(now - s.since, 0.1))
+      let dt = now - s.since
+      let transient = s.time < 1 || s.progress < 1
+      s.time += F(min(dt, 0.1))
       s.since = now
-      s.setNeedsDisplay(NSRect(x: 0, y: 60, width: 960, height: 340))
+      if transient {
+        s.setNeedsDisplay(NSRect(x: 0, y: 60, width: 960, height: 465))
+      } else {
+        s.setNeedsDisplay(NSRect(x: 425, y: 60, width: 535, height: 340))
+        s.setNeedsDisplay(NSRect(x: 0, y: 398, width: 960, height: 2))
+      }
+      if fast && s.time >= 1 && s.progress >= 1 { s.motion() }
     }
-    tick.tolerance = 0.005
+    tick.tolerance = 0.002
     timer = tick
     RunLoop.main.add(tick, forMode: .common)
   }
@@ -272,22 +302,26 @@ final class Panel: NSView {
         let x = F(100 + i * 9)
         d.poly([x, 39, x + 6, 39, x + 14, 21, x + 8, 21], k, 1 - F(i) * 0.23)
       }
-      letters("ULTIMATE", 13, .black, hue(0xf6fbff), 139, 22, 0.7)
-      letters("COLLECTION", 12, .bold, hue(0x98a7be), 218, 23, 0.5)
-      d.box(315, 19, 1, 22, 0x28334b)
+      letters("LOTUS 2", 14, .black, hue(0xf6fbff), 140, 21, 0.8)
+      letters("STUDIO", 12, .bold, hue(k), 226, 23, 1.3)
+      let detail = game.profiles[choice].detail
+      let w = (detail as NSString).size(withAttributes: [
+        .font: NSFont.systemFont(ofSize: 13, weight: .medium)
+      ]).width
+      letters(detail, 13, .medium, hue(0xc0cce2), 780 - w, 22)
       d.box(808, 19, 1, 22, 0x28334b)
       if sample { for j in 0...2 { d.orb(F(21 + 20 * j), 30, 6, [0x48536d, 0x39435c]) } }
     }
-    c.saveGState()
-    c.translateBy(x: 0, y: 60)
-    layerImage(c, poster)
-    animateArt(c, game, time)
-    letters(release, 13, .bold, mono: true, hue(0xffffff, 0.9), 73, 286, 1.1)
-    c.restoreGState()
+    if dirtyRect.maxY > 60 && dirtyRect.minY < 400 { drawBanner(c) }
     if dirtyRect.maxY > 400 {
       letters(
         running ? "PERFIL NO PRÓXIMO ARRANQUE" : "PERFIL DE JOGO", 12, .bold, mono: true,
         hue(0xb1c3de), 38, 423, 1.35)
+      let mark = F(126) + cursor * 192
+      let focus = sin(progress * F.pi)
+      d.halo(mark, 509, 48 + 16 * focus, k, 0.25)
+      studioBox(
+        c, CGRect(x: mark - 22 - 20 * focus, y: 514, width: 44 + 40 * focus, height: 3), 1.5, k)
       d.box(36, 530, 888, 1, 0x28324a)
       d.box(155, 555, 1, 16, 0x303950)
       d.box(310, 555, 1, 16, 0x303950)

@@ -1,3 +1,30 @@
+# Compact window, separate Studio 0.2 and NEON scanlines · 2026-12-29
+
+The game window now uses one short title. Open **View → Technical Details** or **ⓘ** for build, CPU and filter information. A new local preference defaults to off, independently of the older Diagnostics verbosity setting. It does not silence errors or checkpoint recovery messages. The optional [Studio launcher](../Studio/README.md) has its own profile, motion and game location. Building it alone leaves the running game unchanged.
+
+The independent AppKit test ran with an invisible window at 840 × 440. The toolbar measured 36 points collapsed and 76 expanded. Menu and button state, preference round trip, hidden parent, capture and alerts passed. Run from the checkout root with Xcode tools.
+
+```sh
+swiftc -swift-version 5 preview/DemosceneTheme.swift preview/LotusWindowDetails.swift display-tests/LotusWindowDetailsTest.swift -o /tmp/lotus-window-check
+/tmp/lotus-window-check
+make lotus-scanline-check
+build/lotus-scanline-test --bench
+```
+
+The standard InteractivePreview target linked with the local Musashi objects, Interface Design Studio source and Sparkle dependency. Its configuration, quick settings and Metal self-tests passed. The Studio receiver passed five launches without activating a game. This did not test a live full-screen transition, real focus, a controller or a complete race.
+
+The new RGB24 path converts 16 pixels per NEON batch and retains the scalar implementation. On an M1 Pro, seven paired trials of 20,000 lines yielded the following median ns per line.
+
+| Bitplanes | Scalar | NEON |
+| ---: | ---: | ---: |
+| 1 | 459.30 | 36.05 |
+| 2 | 512.05 | 51.75 |
+| 3 | 585.60 | 63.70 |
+| 4 | 600.85 | 78.20 |
+| 5 | 653.40 | 98.30 |
+
+10,240 random lines plus bounds and fallback checks passed, including ASan and UBSan. Linux x86-64 passed the portable checks. The AS04 differential run matched pixels and state across four policies and 245,760 observations, of which 159,744 rendered. The normal and AS04/NC13 objects compiled. These figures measure the conversion kernel only. Recheck a full stage, the NC-29 runtime and native fullscreen with an available foreground session before promotion. No ARK snapshot or update channel changed.
+
 # Ultimate Collection Studio 0.1 · 2026-12-29
 
 The optional Apple Silicon launcher is separate from the installed game. The Lotus tab forwards the ProMotion, integer pixel or CRT profile. Open the original without overrides for its own settings. The four ports share one source tree and use separate app identifiers. No changes were made to timing, emulation, saved races, updates or releases.

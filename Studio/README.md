@@ -1,49 +1,38 @@
-# Ultimate Collection · Studio 0.1
+# Lotus 2 Studio 0.2
 
-Quatro launchers para Apple Silicon com arte original desenhada em Swift e AppKit. Abre o ícone do jogo que queres jogar. Podes mudar para qualquer um dos outros três na barra superior. A linha por baixo do título mostra a versão e a build do jogo encontrado no Mac.
+Menu independente para **Ultimate Lotus 2** em Apple Silicon com macOS 13 ou posterior. Requer a aplicação `Ultimate Lotus 2.app` já instalada. O menu inclui ilustrações desenhadas em Swift e abre apenas este jogo.
 
-| Jogo | Perfil 1 | Perfil 2 | Perfil 3 |
-| --- | --- | --- | --- |
-| Ultimate SWS | Metal com sincronização vertical | Pixel sem suavização | Atual |
-| Lotus 2 | ProMotion adaptativo | Pixel à escala inteira | Máscara CRT |
-| DonPachi | Ritmo arcade | Escala 2× em janela | Atual |
-| Super Off Road | Arcade HD | CRT via Metal | Original |
+## Como jogar
 
-## Jogar
+1. Abre **Lotus 2 Studio**. Se aparecer **Localizar**, escolhe a aplicação do jogo. Podes mudar a localização no menu **…**.
+2. Usa as setas, o direcional ou as teclas **1**, **2** e **3** para escolher o perfil.
+3. Carrega em **Jogar**, **Return** ou **A**. Podes jogar logo durante a entrada. **Retomar** volta à partida em curso. Para aplicar outro perfil, fecha o jogo primeiro.
 
-1. Escolhe o jogo e o perfil. No Off Road, clica em **Arcade** no rodapé para escolher entre sete edições. A escolha fica guardada entre sessões.
-2. Carrega em **Jogar**. Se o jogo estiver aberto, **Retomar** traz a janela para a frente. Para aplicar outro perfil, fecha o jogo e volta a abri-lo pelo Studio.
-3. Se vires **Localizar**, escolhe a aplicação original instalada no Mac. Podes mudar a localização no menu **…**. O Studio confirma o identificador do jogo e a presença do executável.
-
-**Menu original** abre o jogo sem parâmetros. Usa as opções do próprio jogo para procurar atualizações quando disponíveis. O Studio não instala atualizações nem muda o canal Sparkle. **Gravações** abre a pasta existente no Finder. Os jogos continuam a gerir as suas próprias preferências e cópias de segurança.
-
-| Ação | Teclado | Comando Apple Game Controller compatível |
+| Tecla | Perfil | Efeito |
 | --- | --- | --- |
-| Mudar de jogo | ⌘1 a ⌘4 ou ← → | ← → |
-| Escolher perfil | 1 a 3 ou ↑ ↓ | ↑ ↓ |
-| Jogar ou retomar | Return | A |
-| Próxima edição do Off Road | Menu no rodapé | X |
-| Pausar animação | Espaço | Botão de pausa no ecrã |
+| 1 | ProMotion | ProMotion  ·  Cadência adaptativa |
+| 2 | Pixel | Escala inteira  ·  Píxeis nítidos |
+| 3 | CRT | Máscara CRT  ·  Intensidade 35% |
 
-Os desenhos usam uma camada estática e animação a 24 imagens por segundo. O Studio respeita **Reduzir movimento**, pausa ao perder o foco ou ficar oculto e encerra depois de entregar o arranque ao jogo. O ritmo das animações é independente do ritmo dos jogos.
+**Menu original** abre o jogo sem parâmetros. **Gravações** mostra a pasta existente no Finder. As atualizações continuam a ser geridas pelo jogo. Este menu mantém preferências próprias e importa uma vez as escolhas aplicáveis da versão 0.1.
 
-## Dados e requisitos
+## Movimento
 
-Usa macOS 13 ou posterior em Apple Silicon e instalações compatíveis dos jogos. Cada motor aplica as opções que suporta. ProMotion depende do ecrã, o modo HD precisa dos recursos locais e a escala de janela do DonPachi respeita a opção de ecrã inteiro. A deteção de comandos usa GameController do macOS e pode diferir do suporte SDL de cada jogo.
+A entrada dura 0,96 s e a transição de perfil dura 0,34 s. Usa **Espaço** ou o botão de pausa para parar a animação. O menu respeita **Reduzir movimento** do macOS e suspende o temporizador quando a janela fica oculta ou inativa. Durante as transições pede 60 atualizações por segundo e em repouso pede 24. O ritmo do jogo é independente.
 
-Não estão incluídos jogos, ROMs, packs, chaves nem gravações. Para o DonPachi de desenvolvimento, o primeiro arranque pode passar ao importador do próprio jogo um arquivo local já existente no mesmo projeto, se ainda não existir uma base de dados americana ou japonesa. Noutros casos segue as instruções de importação do jogo. **Menu original** ignora sempre essa deteção.
+## Compilação e testes
 
-## Build and verification
-
-From the repository root in a logged-in macOS desktop session with Xcode and Python 3, choose a fresh destination.
+A partir da raiz do projeto, com as ferramentas do Xcode e uma pasta de destino nova, executa
 
 ```sh
-bash Studio/build.sh "$PWD/build/Ultimate Collection"
+bash Studio/build.sh
 bash Studio/tests/handoff.sh
-python3 -B Studio/bundle.py --check
-node Studio/check.js
+"build/Lotus 2 Studio.app/Contents/MacOS/Studio" --check
+"build/Lotus 2 Studio.app/Contents/MacOS/Studio" --render /tmp/studio-lotus-preview --frames
 ```
 
-The build produces four ad hoc signed local apps and runs their self-tests. Node.js is only needed for the portable argument test. The handoff test runs a temporary background receiver through LaunchServices. It uses no real games. The launcher accepts `--check` for offline checks and `--render <directory>` for generic PNG previews with no personal version or controller details.
+A assinatura local é ad hoc. A opção `--check` verifica o destino, os controlos e as transições sem mostrar a janela. O teste de abertura envia 5 combinações de argumentos a uma aplicação temporária sem ativá-la. A pré-visualização usa dados de exemplo e gera 72 imagens. O comando `node Studio/check.js` permite verificar o manifesto noutros sistemas.
 
-All four experimental branches share the same Studio source tree. Make changes together, review the tests, then update the tree ID in the Ultimate SWS monitor. Distribution signing, notarization, a physical controller trial and in-game validation are separate steps.
+## Engine checks
+
+The NEON scanline tests and game window checks are documented in [the engineering notes](../docs/CONTINUITY.md). The ⓘ button inside the game requires a build of the experimental game itself. It is independent of the Studio launcher.
