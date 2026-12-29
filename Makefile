@@ -96,7 +96,7 @@ faithful-stage-check: $(BUILD)/faithful_race
 	bash qualification/faithful/stage.sh "$(PRIVATE_ADF)"
 .PHONY: faithful-pin-check
 faithful-pin-check:
-	test "$$(git -C "$(FAITHFUL_SOURCE)" rev-parse HEAD)" = 693b70d47e5ee1af0ba6ecc14f47393333ca2751
+	test "$$(git -C "$(FAITHFUL_SOURCE)" rev-parse HEAD)" = 779c208de8d43636b63fea4cd2e90d9bac1a8d1d
 	test -z "$$(git -C "$(FAITHFUL_SOURCE)" status --porcelain -- native)"
 $(BUILD)/libfaithful.a: qualification/faithful/build-core.sh preview/faithful_bridge.c preview/faithful_bridge.h $(wildcard $(FAITHFUL_SOURCE)/native/*.h) $(addprefix $(FAITHFUL_SOURCE)/native/,$(addsuffix .c,$(NEO68K_NAMES))) | faithful-pin-check
 	CC="$(CC)" bash qualification/faithful/build-core.sh "$(FAITHFUL_SOURCE)" "$(BUILD)" $(NEO68K_NAMES)
