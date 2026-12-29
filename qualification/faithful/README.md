@@ -148,3 +148,7 @@ Build with the same flags and six Faithful sources as the synthetic loop above. 
 | NTSC | 1,024 | 3,072 | 3,072 | 27,117,225 | 976,568,320 |
 
 The Mac used cap 8. WINDOWS-01 used LLVM-MinGW Clang at cap 7, Linux-01 GCC at cap 1 and Linux-02 Clang at cap 256. All matched. Linux-01 repeated the entire matrix at cap 8 under ASan and UBSan without diagnostics. Workers received source and synthetic tests only.
+
+## AS-04 research
+
+See [AS-04 experimental integration](../as04/README.md) for the opt-in policy and palette benchmark.

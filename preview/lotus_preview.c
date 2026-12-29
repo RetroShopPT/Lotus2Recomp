@@ -16,7 +16,11 @@
 #include "ocs_snapshot.h"
 #include "blitter_area.h"
 #include "joystick_model.h"
+#ifdef LOTUS_ARK_AS04
+#include "lotus_as04_raster.h"
+#else
 #include "ocs_raster.h"
+#endif
 #include "paula_dma.h"
 #ifdef LOTUS_ARK_PAULA
 #include "ark_paula_bridge.h"
@@ -306,6 +310,9 @@ int lotus_preview_set_ntsc(unsigned ntsc){
 unsigned lotus_preview_frame_cycles(void){return beam_frame_cycles(video_ntsc);}
 unsigned lotus_preview_cpu_hz(void){return beam_cpu_hz(video_ntsc);}
 int lotus_preview_open(const char *adf){
+#ifdef LOTUS_ARK_AS04
+ lotus_as04_host_configure();
+#endif
  if(opened)return 3;
  FILE *f=fopen(adf,"rb");if(!f)return 1;
  size_t count=fread(disk,1,sizeof disk,f);int extra=fgetc(f);fclose(f);

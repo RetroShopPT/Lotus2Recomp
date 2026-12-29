@@ -134,6 +134,42 @@ PREVIEW_EXECUTABLE = $(BUILD)/InteractivePreview
 PREVIEW_HYBRID_EXECUTABLE = $(BUILD)/InteractivePreviewHybrid
 PREVIEW_ARK_LIBS =
 PREVIEW_ARK_SWIFT_FLAGS =
+ARK_AS04_SOURCE ?=
+AS04_FLAGS =
+AS04_OBJECT =
+ifneq ($(strip $(ARK_AS04_SOURCE)),)
+ifeq ($(strip $(FAITHFUL_SOURCE)),)
+$(error AS04 is restricted to the isolated experimental Faithful build)
+endif
+ifeq ($(strip $(NC13_SOURCE)),)
+$(error AS04 requires the pinned NC13 raster)
+endif
+ifeq ($(strip $(ARK_SOURCE)),)
+$(error AS04 requires the pinned ARK runtime)
+endif
+AS04_FLAGS = -DLOTUS_ARK_AS04 -I "$(ARK_AS04_SOURCE)/apple-silicon"
+ifeq ($(AS04_PALETTE_EXPERIMENT),1)
+AS04_FLAGS += -DLOTUS_AS04_PALETTE_EXPERIMENT
+endif
+AS04_OBJECT = $(BUILD)/ark_as04_backend.o
+.PHONY: as04-pin-check
+as04-pin-check:
+	test "$$(git -C "$(ARK_AS04_SOURCE)" rev-parse HEAD)" = abab45e1e7fb4c79722ed4bbab504199d0430a3d
+	test -z "$$(git -C "$(ARK_AS04_SOURCE)" status --porcelain -- apple-silicon hardware)"
+	test "$$(git -C "$(NC13_SOURCE)" rev-parse HEAD)" = bea4ef0d069e33c76cc5ca02e550b5ed821110f0
+	test -z "$$(git -C "$(NC13_SOURCE)" status --porcelain -- hardware)"
+	cmp "$(NC13_SOURCE)/hardware/ocs_snapshot.h" "$(ARK_AS04_SOURCE)/hardware/ocs_snapshot.h"
+$(AS04_OBJECT): $(ARK_AS04_SOURCE)/apple-silicon/ark_backend.c | $(BUILD) as04-pin-check
+	$(CC) $(CFLAGS) -Werror -c $< -o $@
+.PHONY: as04-raster-check
+as04-raster-check: $(AS04_OBJECT) as04-pin-check
+	$(CC) $(CFLAGS) -std=c11 -Werror -UNDEBUG $(AS04_FLAGS) -I preview -I "$(NC13_SOURCE)/hardware" qualification/as04/raster.c qualification/as04/reference.c $(AS04_OBJECT) -o $(BUILD)/as04-raster-check
+	$(BUILD)/as04-raster-check
+	$(CC) $(CFLAGS) -std=c11 -Werror -UNDEBUG $(AS04_FLAGS) -DLOTUS_AS04_PALETTE_EXPERIMENT -I preview -I "$(NC13_SOURCE)/hardware" qualification/as04/raster.c qualification/as04/reference.c $(AS04_OBJECT) -o $(BUILD)/as04-palette-check
+	$(BUILD)/as04-palette-check
+	$(CC) $(CFLAGS) -std=c11 -Werror -UNDEBUG $(AS04_FLAGS) -I preview -I "$(NC13_SOURCE)/hardware" qualification/as04/bench.c $(AS04_OBJECT) -o $(BUILD)/as04-bench
+	$(BUILD)/as04-bench
+endif
 PREVIEW_ARK_SWIFT_SOURCES =
 ifneq ($(strip $(ARK_SOURCE)),)
 ARK_BUILD = $(abspath $(BUILD))/ark-consumer
@@ -141,15 +177,15 @@ PREVIEW_CORE_OBJECT = $(BUILD)/lotus_preview_ark.o
 PREVIEW_EXECUTABLE = $(BUILD)/InteractivePreviewARK
 PREVIEW_HYBRID_EXECUTABLE = $(BUILD)/InteractivePreviewHybridARK
 ARK_RUNTIME = $(ARK_BUILD)/ark-runtime
-PREVIEW_ARK_LIBS = "$(ARK_RUNTIME)/libark_paula_bridge.a" "$(ARK_RUNTIME)/paula/libpaula_host.a" "$(ARK_RUNTIME)/paula/libpaula_spatial.a" "$(ARK_RUNTIME)/paula/libpaula_acoustic.a" "$(ARK_RUNTIME)/paula/libpaula_dsp.a" "$(ARK_RUNTIME)/paula/libpaula_capture.a" "$(ARK_RUNTIME)/paula/libpaula_meter.a" "$(ARK_RUNTIME)/paula/libpaula_studio.a" -lc++
+PREVIEW_ARK_LIBS = $(AS04_OBJECT) "$(ARK_RUNTIME)/libark_paula_bridge.a" "$(ARK_RUNTIME)/paula/libpaula_host.a" "$(ARK_RUNTIME)/paula/libpaula_spatial.a" "$(ARK_RUNTIME)/paula/libpaula_acoustic.a" "$(ARK_RUNTIME)/paula/libpaula_dsp.a" "$(ARK_RUNTIME)/paula/libpaula_capture.a" "$(ARK_RUNTIME)/paula/libpaula_meter.a" "$(ARK_RUNTIME)/paula/libpaula_studio.a" -lc++
 PREVIEW_ARK_SWIFT_FLAGS = $(if $(NC13_SOURCE),-D LOTUS_NC13_UI) -D LOTUS_ARK_AUDIO_QUALIFICATION -D PAULA_HD_RC2 -D PAULA_HD_RC7 -Xcc -DLOTUS_ARK_PAULA -Xcc -I -Xcc "$(ARK_SOURCE)/audio/paula_hd/include"
 PREVIEW_ARK_SWIFT_SOURCES = $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaLiveSpatialGraph.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaStudioLive.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaMastering.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaAudioRoutes.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaAdaptiveBuffer.swift $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaAVTimeline.swift
 .PHONY: ark-preview-prepare
 ark-preview-prepare: | $(BUILD)
 	cmake -S qualification/ark-consumer -B "$(ARK_BUILD)" -DCMAKE_BUILD_TYPE=Release -DARK_SOURCE="$(abspath $(ARK_SOURCE))" -DMUSASHI="$(abspath $(MUSASHI))" -DNC13_SOURCE="$(NC13_SOURCE)"
 	cmake --build "$(ARK_BUILD)" --target ark_paula_bridge paula_meter paula_studio --parallel 2
-$(BUILD)/lotus_preview_ark.o: preview/lotus_preview.c preview/lotus_preview.h preview/lotus_neo68k.inc preview/lotus_nc13_copper.h $(NEO68K_LIB) $(HEADERS) $(OBJECTS) ark-preview-prepare $(if $(NEO68K_LIB),neo68k-pin-check) | $(BUILD)
-	$(CC) $(CFLAGS) -Werror $(NEO68K_FLAGS) $(NC13_FLAGS) -DLOTUS_ARK_PAULA -I "$(ARK_BUILD)/shared-headers" -I "$(ARK_SOURCE)/runtime" -I "$(ARK_SOURCE)/audio/paula_hd/include" -I "$(MUSASHI)" -I preview -c $< -o $@
+$(BUILD)/lotus_preview_ark.o: preview/lotus_preview.c preview/lotus_as04_raster.h $(AS04_OBJECT) preview/lotus_preview.h preview/lotus_neo68k.inc preview/lotus_nc13_copper.h $(NEO68K_LIB) $(HEADERS) $(OBJECTS) ark-preview-prepare $(if $(NEO68K_LIB),neo68k-pin-check) | $(BUILD)
+	$(CC) $(CFLAGS) -Werror $(NEO68K_FLAGS) $(NC13_FLAGS) $(AS04_FLAGS) -DLOTUS_ARK_PAULA -I "$(ARK_BUILD)/shared-headers" -I "$(ARK_SOURCE)/runtime" -I "$(ARK_SOURCE)/audio/paula_hd/include" -I "$(MUSASHI)" -I preview -c $< -o $@
 endif
 
 # Experimental interactive macOS frontend (Apple Silicon).
