@@ -294,6 +294,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var motionRendering=false
     private var d10Governor=DisplayD10Governor()
     private var d10DrawTiming=DisplayD10Timing(),d10WorkerTiming=DisplayD10Timing(),d10HandoffTiming=DisplayD10Timing()
+    private var drawableTiming=DisplayD10Timing(),encodeTiming=DisplayD10Timing()
+    private let adaptiveDrawables=ProcessInfo.processInfo.environment["LOTUS_ADAPTIVE_DRAWABLES"]=="1"
     private var d10Requested=false
     private let qualifyDisplay = CommandLine.arguments.contains("--display-evidence")
     private var qualification = DisplayQualification()
@@ -913,7 +915,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
     }
     private var d10Summary:String{
-        d10Governor.summary+" | draw p90 "+d10DrawTiming.summary+" | worker p90 "+d10WorkerTiming.summary+" | handoff p90 "+d10HandoffTiming.summary
+        let draw=d10Governor.summary+" | draw p90 "+d10DrawTiming.summary
+        let host=" | worker p90 "+d10WorkerTiming.summary+" | handoff p90 "+d10HandoffTiming.summary
+        return draw+host+" | acquire p90 "+drawableTiming.summary+" | encode+submit p90 "+encodeTiming.summary
     }
     @objc private func toggleFPSCounter(){
         guard quickOverlay==nil else{return}
@@ -1616,6 +1620,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         refreshPauseOverlay()
         presenter.resetMotion();fpsMeter.reset();neoMeter.reset();neoRasterSample=nil;recentFPS.removeAll()
         d10Governor.reanchor();d10DrawTiming.reset();d10WorkerTiming.reset();d10HandoffTiming.reset()
+        drawableTiming.reset();encodeTiming.reset()
         if paused{fpsLabel?.stringValue="  PAUSED  "}
         game.isPaused = !motionRendering || paused
         if paused {attractCapture.stop();audio?.suspend();statusLabel.stringValue="PAUSA — Esc para continuar"}
@@ -2082,6 +2087,15 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var d8ForcedSDR=false
     private func configureD7Output(_ view:MTKView) -> Bool {
         guard let layer=view.layer as? CAMetalLayer else{return true}
+        if adaptiveDrawables, let screen=view.window?.screen {
+            let options=presenter.displayOptions
+            if let count=LotusDrawablePool.change(enabled:true,idle:presenter.d7Idle,
+                synchronized:layer.displaySyncEnabled,screenHz:screen.maximumFramesPerSecond,
+                requestedHz:view.preferredFramesPerSecond,
+                lowLatency:!options.adaptiveQueue && options.queueDepth==1,current:layer.maximumDrawableCount) {
+                layer.maximumDrawableCount=count
+            }
+        }
         let available=Double(view.window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1)
         presenter.d7Headroom=DisplayD7Settings.headroom(requested:true,available:available)
         let potential=Double(view.window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1)
@@ -2105,7 +2119,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         }
         guard configureD7Output(view) else{return}
         guard presenter.canSubmit else{presenter.noteBackpressure();return}
-        guard let pass=view.currentRenderPassDescriptor,let drawable=view.currentDrawable else{return}
+        let measure=measureHostTiming && !paused
+        let before=measure ? ProcessInfo.processInfo.systemUptime:0
+        let descriptor=view.currentRenderPassDescriptor
+        let frame=descriptor == nil ? nil:view.currentDrawable
+        let acquired=measure ? ProcessInfo.processInfo.systemUptime:0
+        if measure{drawableTiming.record(acquired-before)}
+        guard let pass=descriptor,let drawable=frame else{return}
+        defer {if measure{encodeTiming.record(ProcessInfo.processInfo.systemUptime-acquired)}}
         do{
             #if LOTUS_NC_BENCH
             // First submitted drawable after the field upload, in Core Animation time.

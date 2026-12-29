@@ -91,7 +91,8 @@ struct DisplayQualification {
             "submitted=\(pacing.submissions) callbacks=\(pacing.callbacks)",
             "valid=\(pacing.validTimestamps) zero=\(pacing.dropped) invalid=\(pacing.invalid)",
             "unobserved=\(pacing.unobserved) intervals=\(pacing.intervalCount)",
-            "coverageOK=\(pacing.sufficientCoverage) p50ms=\(ms(pacing.percentile(0.5))) p95ms=\(ms(pacing.percentile(0.95)))"
+            "coverageOK=\(pacing.sufficientCoverage) p50ms=\(ms(pacing.percentile(0.5))) p95ms=\(ms(pacing.percentile(0.95)))",
+            "p99ms=\(ms(pacing.percentile(0.99))) maxSinceResetMS=\(ms(pacing.maximumMS))"
         ].joined(separator: " ")
     }
 }
