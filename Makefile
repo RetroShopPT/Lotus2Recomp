@@ -135,7 +135,7 @@ ifneq ($(strip $(FAITHFUL_SOURCE)),)
 	$(BUILD)/neo68k_adapter_test faithful-odd
 	$(BUILD)/neo68k_adapter_test faithful-irq
 endif
-$(BUILD)/neo68k_adapter_test: qualification/neo68k-t3/adapter_test.c preview/lotus_preview.c preview/lotus_preview.h preview/lotus_neo68k.inc $(NEO68K_LIB) $(HEADERS) $(OBJECTS) | $(BUILD) neo68k-pin-check
+$(BUILD)/neo68k_adapter_test: qualification/neo68k-t3/adapter_test.c preview/lotus_preview.c preview/lotus_scanline.h preview/lotus_preview.h preview/lotus_neo68k.inc $(NEO68K_LIB) $(HEADERS) $(OBJECTS) | $(BUILD) neo68k-pin-check
 	$(CC) $(CFLAGS) -Werror -UNDEBUG $(NEO68K_FLAGS) -I "$(SRC)" -I "$(MUSASHI)" -I preview $< $(OBJECTS) $(NEO68K_LIB) -o $@
 
 $(BUILD)/neo68k_boot: qualification/neo68k-t3/boot.c $(BUILD)/lotus_preview_ark.o $(NEO68K_LIB) $(OBJECTS)
@@ -207,7 +207,7 @@ PREVIEW_ARK_SWIFT_SOURCES = $(abspath $(ARK_SOURCE))/audio/paula_hd/apple/PaulaL
 ark-preview-prepare: | $(BUILD)
 	cmake -S qualification/ark-consumer -B "$(ARK_BUILD)" -DCMAKE_BUILD_TYPE=Release -DARK_SOURCE="$(abspath $(ARK_SOURCE))" -DMUSASHI="$(abspath $(MUSASHI))" -DNC13_SOURCE="$(NC13_SOURCE)"
 	cmake --build "$(ARK_BUILD)" --target ark_paula_bridge paula_meter paula_studio --parallel 2
-$(BUILD)/lotus_preview_ark.o: preview/lotus_preview.c preview/lotus_as04_raster.h $(AS04_OBJECT) preview/lotus_preview.h preview/lotus_neo68k.inc preview/lotus_nc13_copper.h $(NEO68K_LIB) $(HEADERS) $(OBJECTS) ark-preview-prepare $(if $(NEO68K_LIB),neo68k-pin-check) | $(BUILD)
+$(BUILD)/lotus_preview_ark.o: preview/lotus_preview.c preview/lotus_scanline.h preview/lotus_as04_raster.h $(AS04_OBJECT) preview/lotus_preview.h preview/lotus_neo68k.inc preview/lotus_nc13_copper.h $(NEO68K_LIB) $(HEADERS) $(OBJECTS) ark-preview-prepare $(if $(NEO68K_LIB),neo68k-pin-check) | $(BUILD)
 	$(NC_PREPARE)
 	$(CC) $(CFLAGS) -Werror $(NEO68K_FLAGS) $(NC13_FLAGS) $(AS04_FLAGS) $(NC_OVERLAY_FLAGS) -DLOTUS_ARK_PAULA -I "$(ARK_BUILD)/shared-headers" -I "$(ARK_SOURCE)/runtime" -I "$(ARK_SOURCE)/audio/paula_hd/include" -I "$(MUSASHI)" -I preview -c $< -o $@
 endif
@@ -219,7 +219,7 @@ interface-ie17-check:
 	$(PYTHON) interface/validation/check_ie17.py $(if $(INTERFACE_SOURCE),"$(INTERFACE_SOURCE)")
 
 .PHONY: preview preview-app preview-check
-$(BUILD)/lotus_preview.o: preview/lotus_preview.c preview/lotus_preview.h $(HEADERS) $(OBJECTS) | $(BUILD)
+$(BUILD)/lotus_preview.o: preview/lotus_preview.c preview/lotus_scanline.h preview/lotus_preview.h $(HEADERS) $(OBJECTS) | $(BUILD)
 	$(CC) $(CFLAGS) -Werror -I "$(SRC)" -I "$(MUSASHI)" -I preview -c $< -o $@
 $(BUILD)/preview_core_test: preview/preview_core_test.c preview/lotus_preview.h $(BUILD)/lotus_preview.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/lotus_preview.o $(OBJECTS) -o $@
@@ -259,7 +259,7 @@ $(BUILD)/native68k_test: native/native68k_test.c native/ea_fixture.h native/nati
 	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) $< $(OBJECTS) -o $@
 native-check: $(BUILD)/native68k_test
 	$(BUILD)/native68k_test
-$(BUILD)/native_profile_core.o: preview/lotus_preview.c preview/lotus_preview.h native/native_research.h native/native68k.h native/native_ea.h native/native_arm64.h $(HEADERS) $(OBJECTS) | $(BUILD)
+$(BUILD)/native_profile_core.o: preview/lotus_preview.c preview/lotus_scanline.h preview/lotus_preview.h native/native_research.h native/native68k.h native/native_ea.h native/native_arm64.h $(HEADERS) $(OBJECTS) | $(BUILD)
 	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) -DLOTUS_NATIVE_RESEARCH -c $< -o $@
 $(BUILD)/native_profile: native/profile_driver.c preview/preview_audio_test.c $(BUILD)/native_profile_core.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/native_profile_core.o $(OBJECTS) -o $@
@@ -273,7 +273,7 @@ $(BUILD)/native_generated.h: native/emit68k.py $(NATIVE_PROFILE) force-native-pr
 	trap 'rm -f "$$tmp"' EXIT HUP INT TERM; \
 	$(PYTHON) native/emit68k.py "$(NATIVE_PROFILE)" "$$tmp" --limit 16384; \
 	if ! cmp -s "$$tmp" "$@"; then mv -f "$$tmp" "$@"; fi
-$(BUILD)/native_shadow_core.o: preview/lotus_preview.c preview/lotus_preview.h native/native_research.h native/native68k.h native/native_ea.h native/native_arm64.h $(BUILD)/native_generated.h $(HEADERS) $(OBJECTS)
+$(BUILD)/native_shadow_core.o: preview/lotus_preview.c preview/lotus_scanline.h preview/lotus_preview.h native/native_research.h native/native68k.h native/native_ea.h native/native_arm64.h $(BUILD)/native_generated.h $(HEADERS) $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) -DLOTUS_NATIVE_RESEARCH -DLOTUS_NATIVE_SHADOW -c $< -o $@
 $(BUILD)/native_shadow: native/profile_driver.c preview/preview_audio_test.c $(BUILD)/native_shadow_core.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/native_shadow_core.o $(OBJECTS) -o $@
@@ -293,7 +293,7 @@ native-dispatch-check: $(BUILD)/native_dispatch_test
 	$(BUILD)/native_dispatch_test
 $(BUILD)/m68kcpu_dispatch.o: $(NATIVE_CPU_SOURCE) native/dispatch_hook.h native/native68k.h native/native_ea.h native/native_arm64.h $(BUILD)/native_generated.h
 	$(CC) $(CFLAGS) -w $(NATIVE_FLAGS) -c $< -o $@
-$(BUILD)/native_state_core.o: preview/lotus_preview.c preview/lotus_preview.h $(HEADERS) $(OBJECTS) | $(BUILD)
+$(BUILD)/native_state_core.o: preview/lotus_preview.c preview/lotus_scanline.h preview/lotus_preview.h $(HEADERS) $(OBJECTS) | $(BUILD)
 	$(CC) $(CFLAGS) -Werror $(NATIVE_FLAGS) -DLOTUS_NATIVE_STATE_CHECK -c $< -o $@
 $(BUILD)/native_baseline: native/hybrid_driver.c preview/preview_audio_test.c $(BUILD)/native_state_core.o $(OBJECTS)
 	$(CC) $(CFLAGS) -Werror $< $(BUILD)/native_state_core.o $(OBJECTS) -o $@
@@ -385,6 +385,11 @@ display-rtg-metal-check:
 display-ocs-metal-check: | $(BUILD)
 	$(SWIFTC) $(METAL_PACING_SWIFT) -swift-version 5 -O -framework Cocoa -framework Metal -framework MetalFX preview/DisplayEngine.swift preview/GameConfiguration.swift preview/PresentationTimeline.swift preview/CRTMaskLibrary.swift preview/DisplayD7.swift preview/CRTDisplay.swift display-tests/OCSMetalTest.swift -o $(BUILD)/display-ocs-metal-test
 	$(BUILD)/display-ocs-metal-test
+
+.PHONY: lotus-scanline-check
+lotus-scanline-check: | $(BUILD)
+	$(CC) $(CFLAGS) -std=c11 -Werror -UNDEBUG -I preview -I "$(SRC)" display-tests/lotus_scanline_test.c -o $(BUILD)/lotus-scanline-test
+	$(BUILD)/lotus-scanline-test
 
 .PHONY: display-shared-metal-check
 display-shared-metal-check: | $(BUILD)

@@ -19,7 +19,10 @@
 #ifdef LOTUS_ARK_AS04
 #include "lotus_as04_raster.h"
 #else
+#include "lotus_scanline.h"
+#define ocs_render lotus_render_scanline
 #include "ocs_raster.h"
+#undef ocs_render
 #endif
 #include "paula_dma.h"
 #ifdef LOTUS_ARK_PAULA

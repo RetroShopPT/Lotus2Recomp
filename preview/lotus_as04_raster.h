@@ -5,6 +5,7 @@
  * raster state machine and substitute only its bounded pixel decode. */
 #include "ocs_snapshot.h"
 #include "ark_ocs_adapter.h"
+#include "lotus_scanline.h"
 static bool lotus_as04_neon;
 static inline void lotus_as04_configure(const ARKCapabilities *caps,
                                          uint32_t qualified, uint32_t allowed) {
@@ -61,7 +62,7 @@ static inline bool lotus_as04_render(const OcsSnapshot *s, const uint8_t *ram,
     if (requested_neon && lotus_as04_neon)
         return lotus_as04_palette_render(s, ram, size, rgb, rgb_size, true);
 #endif
-    return ocs_render(s, ram, size, rgb, rgb_size, requested_neon && lotus_as04_neon);
+    return lotus_render_scanline(s, ram, size, rgb, rgb_size, requested_neon && lotus_as04_neon);
 }
 /* The pinned raster header is unchanged: DMA, pointer updates, bounds and
  * counters retain exactly their prior implementation. Policy is resolved
