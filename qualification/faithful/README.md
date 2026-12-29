@@ -5,6 +5,15 @@ Open Settings with Command-comma and choose Processor, CPU, NEO68K Faithful F3.0
 
 The app has a separate bundle identifier and configuration suite. There is no updater or bundled disk. It can read the existing validated local game disk. Do not overwrite or distribute the stable app. The existing save location and replay format remain in use. Resume a checkpoint with its original engine. Cross-engine resume is unqualified.
 
+
+## 29 December 2026 — experimental CPU pin refresh
+
+Current Faithful pin: `779c208de8d43636b63fea4cd2e90d9bac1a8d1d`. Earlier game-local and application results below describe the previous candidate `693b70d47e5ee1af0ba6ecc14f47393333ca2751` and are **not** release or gameplay qualification of this new pin. ARK_SOURCE, NC13_SOURCE, C14, Musashi, the default CPU, application settings and update channel remain unchanged. The new Faithful revision contains the generic ARK bus/exception runtime changes; it is not silicon-qualified. Do not select the new CPU by default.
+
+Source-only Linux-02 preflight, using verified input SHA-256 `51f489af777a5caaecd07aa41fd43fdf8066847abe90bf2dbd9ee772096d3e3c` and 36-header SHA-256 `d91de548230ccd500de602b9a18165179be7c2262d3ecfd5941194565850949e` (F30 C inputs unchanged from `f6cbfa2`): GCC 15.2 strict C11 O2 portable bridge, 400 fields each PAL/NTSC at caps 8 and 256, exact parity. PAL 6,294,043 retired and NTSC 5,296,799 retired; 200 IRQ acknowledgements and 600 stack writes each. Standalone ports test at cap 256: 1,024 input pairs per standard, 3,072 reads and 3,072 writes each, PAL 32,223,117 and NTSC 27,117,225 retired. A separate Clang ELF build using all eight Makefile CPU sources prefixed 70 symbols, rejected any unprefixed 68k reference, co-linked with an unprefixed archive of the same candidate and reproduced the 400-field results. This is a namespace preflight, **not** actual Apple Mach-O linking or a C14 comparison. No disk, game content, playback, GUI, or proprietary data used.
+
+Mac was offline; native Apple Silicon packaging, actual dual-engine adapter checks, ARK/Metal/audio runtime compatibility and sustained presentation cadence remain required. Do not replace the stable app, publish, merge or claim Faithful 1.0; hardware evidence is pending. Reproduce the portable tests using the GRID commands below with `FAITHFUL_SOURCE` at the new exact pin (400 fields for preflight). Retain historical results separately.
+
 ## Build from the repository root
 
 Use clean AmigaRecompKit worktrees. Set each variable to the corresponding absolute path.
@@ -14,7 +23,7 @@ Use clean AmigaRecompKit worktrees. Set each variable to the corresponding absol
 | ARK_SOURCE | cdb31c60023e05ea267723f8d0e64b96e6dcf3fe |
 | NC13_SOURCE | bea4ef0d069e33c76cc5ca02e550b5ed821110f0 |
 | NEO68K_SOURCE | a9891e4c56ec76bf8f63a132cddf22e505b86b35 |
-| FAITHFUL_SOURCE | 693b70d47e5ee1af0ba6ecc14f47393333ca2751 |
+| FAITHFUL_SOURCE | 779c208de8d43636b63fea4cd2e90d9bac1a8d1d |
 | DESIGN_STUDIO_SOURCE | interface-engine/InterfaceDesignStudio.swift at 918a71fcac09885212e0566d9603e368e66fb10a |
 | MUSASHI | built Musashi tree at 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd |
 
