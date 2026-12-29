@@ -335,7 +335,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var studioSmokeSamples=0
     #endif
     private var epoch:UInt64=0,lastStepTime:Double=0,smokePaused=false
-    private var window:NSWindow!, game:GameView!, statusLabel:NSTextField!, timer:Timer?
+    private var window:NSWindow!, game:GameView!, statusLabel:NSTextField!, timer:LotusTickSource?
     private var motionRendering=false
     private var d10Governor=DisplayD10Governor()
     private var d10DrawTiming=DisplayD10Timing(),d10WorkerTiming=DisplayD10Timing(),d10HandoffTiming=DisplayD10Timing()
@@ -1383,7 +1383,16 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                     self.showConfiguration()
                     self.configurationPanel?.openHostPage(1)
                 } else if self.startFullscreen {self.toggleFullScreen()}
-                self.timer=Timer.scheduledTimer(withTimeInterval:0.002,repeats:true){[weak self] _ in self?.tick()}
+                #if LOTUS_NC29
+                let strictTicks = ProcessInfo.processInfo.environment["LOTUS_NC29_STRICT_TICKS"] == "1"
+                #else
+                let strictTicks = false
+                #endif
+                self.timer = LotusTickSource(enabled: strictTicks, foreground: { [weak self] in
+                    guard let self, !self.closing, !self.paused, self.manualViewer == nil,
+                          self.quickOverlay == nil else { return false }
+                    return self.window.isKeyWindow && !self.window.isMiniaturized
+                }) { [weak self] in self?.tick() }
             }
         }
     }

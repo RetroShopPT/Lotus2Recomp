@@ -1,3 +1,9 @@
+# NC-29 host tick experiment · 2026-12-29
+
+The [opt-in dispatch wakeup](../qualification/nc29/README.md#optional-main-thread-tick-experiment) keeps the main queue nonblocking. An older timer callback cannot restart the preview after cancellation. On Apple M1 Pro the display suite passed, including timer transitions, 576 layer cases, 12 invalid rates, 1,200 timing intervals, 13 NC checks and three evidence checks. Swift type checking passed for the NC-29 Faithful preview with existing audio warnings. A linked stage comparison with this switch is still pending. Keep the default timer and existing releases.
+
+---
+
 # Experimental CPU pin refresh · 2026-12-29
 
 Branch `experimental/lotus-faithful-779c208` updates only the opt-in Faithful dependency to `779c208de8d43636b63fea4cd2e90d9bac1a8d1d`, leaving the existing ARK, NC13, C14 and Musashi pins and stable update path unchanged. Linux-02 source-only PAL/NTSC bridge and 2,048 input pairs passed; the eight-source prefixed ELF archive co-linked without namespace leakage. See [qualification record](../qualification/faithful/README.md#29-december-2026--experimental-cpu-pin-refresh). Native Apple Silicon build, real-time consumer checks and physical MC68000 qualification remain open. No app installation or distribution.

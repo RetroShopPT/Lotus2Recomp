@@ -435,7 +435,7 @@ display-d16-check: | $(BUILD)
 	$(BUILD)/display-d16-test
 
 .PHONY: display-nc29-check
-display-nc29-check: display-d7-check display-d8-check display-d9-check display-d10-check display-d11-check display-d13-check display-shared-metal-check
+display-nc29-check: display-tick-check display-d7-check display-d8-check display-d9-check display-d10-check display-d11-check display-d13-check display-shared-metal-check
 	$(PYTHON) -B -m unittest discover -s qualification/nc29
 
 .PHONY: display-d13-check
@@ -470,3 +470,8 @@ $(BUILD)/nc-race.o: qualification/faithful/race.c qualification/faithful/stage.h
 $(BUILD)/nc-race: $(BUILD)/nc-offscreen.o $(BUILD)/nc-race.o $(BUILD)/lotus_preview_ark.o $(NEO68K_LIB) $(OBJECTS)
 	$(SWIFTC) -framework Cocoa -framework Metal -framework MetalFX -framework MetalKit $^ $(PREVIEW_ARK_LIBS) -o $@
 endif
+
+.PHONY: display-tick-check
+display-tick-check: | $(BUILD)
+	$(SWIFTC) $(METAL_PACING_SWIFT) -swift-version 5 -O -framework Metal preview/DisplayD7.swift display-tests/StrictTicks.swift -o $(BUILD)/strict-ticks
+	$(BUILD)/strict-ticks

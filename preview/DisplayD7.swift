@@ -668,3 +668,59 @@ struct DisplayD10Timing {
         return String(format:"%.2f ms (n=%d) p99 %.2f ms max %.2f ms",p90*1000,count,p99*1000,(values.maximum ?? 0)*1000)
     }
 }
+
+// Main-thread wakeups only. The audio budget and video timeline still decide
+// whether a tick may advance a field. Never block AppKit on a kernel wait.
+final class LotusTickSource {
+    private var regular: Timer?
+    private var precise: DispatchSourceTimer?
+    private var generation = 0
+    private var stopped = false
+    private let enabled: Bool
+    private let foreground: () -> Bool
+    private let tick: () -> Void
+    var usingStrict: Bool { precise != nil }
+
+    init(enabled: Bool, foreground: @escaping () -> Bool, tick: @escaping () -> Void) {
+        self.enabled = enabled
+        self.foreground = foreground
+        self.tick = tick
+        arm(strict: enabled && foreground())
+    }
+
+    private func arm(strict: Bool) {
+        generation += 1
+        let current = generation
+        regular?.invalidate()
+        regular = nil
+        precise?.cancel()
+        precise = nil
+        if strict {
+            let source = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+            source.schedule(deadline: .now() + .milliseconds(2), repeating: .milliseconds(2), leeway: .nanoseconds(0))
+            source.setEventHandler { [weak self] in self?.fire(current) }
+            precise = source
+            source.activate()
+        } else {
+            regular = Timer.scheduledTimer(withTimeInterval: 0.002, repeats: true) { [weak self] _ in
+                self?.fire(current)
+            }
+        }
+    }
+
+    private func fire(_ current: Int) {
+        guard !stopped, generation == current else { return }
+        let strict = enabled && foreground()
+        if strict != usingStrict { arm(strict: strict) }
+        tick()
+    }
+
+    func invalidate() {
+        stopped = true
+        regular?.invalidate()
+        regular = nil
+        precise?.cancel()
+        precise = nil
+    }
+    deinit { invalidate() }
+}

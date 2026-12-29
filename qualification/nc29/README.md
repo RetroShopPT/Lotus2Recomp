@@ -234,3 +234,9 @@ retained a 398 ms stall until reset and rejected a stale callback.
 To assess live latency, compare matched visible runs with the option
 off and on and require a passing cadence audit before interpreting
 presentation times.
+
+## Optional main-thread tick experiment
+
+Set `LOTUS_NC29_STRICT_TICKS=1` for the NC-29 preview only. The original 2 ms Foundation timer remains the default. The experiment uses one strict dispatch timer on the main queue while the game window is key and playing. Pausing, minimising, losing focus or opening the manual or quick overlay restores the ordinary timer. The worker, audio budget, target field rate and guest clock are unchanged.
+
+Run `make display-tick-check` for the transition and cancellation test, or `make display-nc29-check` for the complete display suite. Compare the same stage and input recording twice, with the variable unset and then enabled. Check field counts, audio underruns, tail intervals and energy consumption before considering a default change. The component tests alone do not measure stage throughput.

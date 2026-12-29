@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+The [experimental NC-29 timer](qualification/nc29/README.md#optional-main-thread-tick-experiment) is available for macOS testing. Leave it off for normal play.
+
 **[NC-29 compatibility experiment](qualification/nc29/README.md)** uses the Copper WAIT and Blitter word kernels with the existing Lotus calendar. Both builds buffer per-field timings to separate simulation, main-thread delays and Metal presentation. [The offscreen pairs](qualification/nc29/README.md#offscreen-observations-on-apple-m1-pro) matched all 255 checkpoints. The first locked-console measurements failed the cadence audit. A single visible pair can run after unlock.
 
 **[Shared Metal policy](qualification/nc29/README.md#shared-metal-policy)** · NC-29 can adapt the drawable pool to the requested refresh rate. The option is off by default. Run `make display-shared-metal-check` on a Mac with Metal to check the policy without game data.
