@@ -9,8 +9,8 @@ import pair
 
 
 SAMPLES = [
-    "NC_FLOW field=2260 port=1 ready=1.010 accepted=1.011",
-    "NC_FLOW field=2261 port=2 ready=2.002 accepted=2.003",
+    "NC_FLOW field=2260 queued=0.999 port=1 ready=1.010 accepted=1.011",
+    "NC_FLOW field=2261 queued=1.999 port=2 ready=2.002 accepted=2.003",
     "NC_PRESENT field=2261 port=2 submit=2.008 end=2.040",
     "NC_PRESENT field=2260 port=1 submit=1.015 end=1.020",
 ]
@@ -37,6 +37,29 @@ class PairTests(unittest.TestCase):
             pair.breakdown(rows[:-1], True)
         with self.assertRaises(ValueError):
             pair.breakdown(rows[:-1] + [rows[-1].replace("2.004", "2.002")], True)
+
+    def test_acquisition_intersections(self):
+        rows = [
+            "NC_FLOW field=2260 queued=1 port=1 ready=1.01 accepted=1.02",
+            "NC_FLOW field=2261 queued=1.10 port=1.11 ready=1.12 accepted=1.13",
+            "NC_FLOW field=2262 queued=1.20 port=1.21 ready=1.29 accepted=1.30",
+            "NC_FLOW field=2263 queued=1.31 port=1.32 ready=1.33 accepted=1.34",
+        ]
+        legacy = pair.stall_stats(rows)
+        self.assertNotIn("long_wait_acquire_seconds", legacy)
+        rows.extend(["NC_DRAW field=2260 begin=1.07 acquired=1.11",
+                     "NC_DRAW field=2261 begin=1.16 acquired=1.22",
+                     "NC_DRAW field=2262 begin=1.30 acquired=1.36"])
+        s = pair.stall_stats(rows)
+        self.assertEqual(s["seconds"], dict(worker=.1, main_handoff=.03,
+                                           between_packets=.16, dispatch_to_port=.03))
+        self.assertEqual(s["over_50ms"], 3)
+        self.assertEqual(s["longest_part_over_50ms"]["between_packets"], 2)
+        self.assertEqual(s["longest_part_over_50ms"]["worker"], 1)
+        self.assertEqual(s["long_waits"], 2)
+        self.assertEqual(s["long_wait_seconds"], .15)
+        self.assertEqual(s["long_wait_acquire_seconds"], .07)
+        self.assertEqual(s["acquisitions_over_50ms"], 2)
 
     def test_clock_mismatch(self):
         for bad in ("port=1.001 submit=1.015", "port=1 submit=1.009"):

@@ -423,3 +423,15 @@ analyser on the signed 86eb877 pair. Both finished. NC-29 passed cadence.
 NC-28 failed full cadence and had no usable presentation time in the
 driving interval. The paired latency delta is unavailable. The earlier
 NC-29 frame rate drop did not recur. Keep the stable build untouched.
+
+## 29 December 2026 — Instrumented NC-29 PAL pair
+
+The [instrumented repeat](../qualification/nc29/PAL-DRAW.md) used the
+signed f703984 builds with the same host source at 25c9fbe. NC-28
+failed cadence. NC-29 passed at 56.44 FPS with 14 of 256 intervals
+below 50 FPS. Both lacked sufficient valid presentation times. The
+largest NC-29 delay before encoding was in drawable acquisition.
+Host load varied substantially. Preserve both completed sessions.
+No reproducible NC-29 chipset regression has been established.
+A future comparison needs sustained comparable load and visibility
+evidence. No change to the stable app, updater or ARK pins.

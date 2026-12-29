@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 
-from analyse import START, END, records, require, windowed
+from analyse import START, END, records, require, stats, windowed
 
 
 def breakdown(lines, presentation_ok):
@@ -48,6 +48,51 @@ def breakdown(lines, presentation_ok):
             for name, spans in peaks.items()}
 
 
+def stall_stats(lines):
+    """Partition consecutive input samples after windowed() validates the clocks."""
+    flow = [(float(r["queued"]), float(r["port"]), float(r["ready"]), float(r["accepted"]))
+            for r in records(lines, "NC_FLOW") if START <= int(r["field"]) <= END]
+    draws = [(float(r["begin"]), float(r["acquired"])) for r in records(lines, "NC_DRAW")
+             if START <= int(r["field"]) <= END]
+    # Each input interval ends at the next input. The first dispatch and
+    # last worker fall outside this interval. Draws can overlap any part.
+    totals = [0.0] * 4
+    longest = [0] * 4
+    gaps, waits = [], []
+    for (_, port, ready, accepted), (queued, following, _, _) in zip(flow, flow[1:]):
+        parts = (ready-port, accepted-ready, queued-accepted, following-queued)
+        require(min(parts) >= 0, "backwards packet clock")
+        gaps.append((following-port)*1000)
+        totals = [a+b for a, b in zip(totals, parts)]
+        if gaps[-1] > 50:
+            longest[parts.index(max(parts))] += 1
+        if queued-accepted > .050:
+            waits.append((accepted, queued))
+    labels = ("worker", "main_handoff", "between_packets", "dispatch_to_port")
+    result = {"port_interval_ms": stats(gaps),
+              "seconds": dict(zip(labels, (round(t, 4) for t in totals))),
+              "over_50ms": sum(longest), "over_100ms": sum(g > 100 for g in gaps),
+              "longest_part_over_50ms": dict(zip(labels, longest)),
+              "long_waits": len(waits),
+              "long_wait_seconds": round(sum(b-a for a, b in waits), 4)}
+    if draws:
+        # Both sets of spans are ordered and disjoint within each set.
+        # Intersect them on the same clock, without pairing unrelated maxima.
+        i = j = 0
+        overlap = 0.0
+        while i < len(waits) and j < len(draws):
+            a, b = waits[i]
+            start, end = draws[j]
+            overlap += max(0.0, min(b, end)-max(a, start))
+            if b <= end:
+                i += 1
+            else:
+                j += 1
+        result["long_wait_acquire_seconds"] = round(overlap, 4)
+        result["acquisitions_over_50ms"] = sum(b-a > .050 for a, b in draws)
+    return result
+
+
 def audit(directory):
     session = json.loads((directory / "visible.json").read_text())
     require(session["state"] == "finished", "pair is not finished")
@@ -61,7 +106,9 @@ def audit(directory):
                     "valid_presentations", "below_50_fps", "fps_intervals", "flow_ms"):
             require(row[key] == stored[key], "session and log disagree on " + key)
         require(stored["exit"] != 8 or not row["cadence_passed"], "inconsistent exit")
-        row["peak_ms"] = breakdown(log.read_text().splitlines(), row["port_to_present_ms"] is not None)
+        lines = log.read_text().splitlines()
+        row["peak_ms"] = breakdown(lines, row["port_to_present_ms"] is not None)
+        row["stalls"] = stall_stats(lines)
         report[version] = row
     a, b = report["28"], report["29"]
     latency = None

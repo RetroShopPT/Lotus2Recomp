@@ -238,3 +238,6 @@ acceptance to pre-encode span.
 
 Run `python3 -B -m unittest discover -s qualification/nc29` on POSIX.
 Windows can run the analyser and pair tests without the POSIX watcher.
+
+See the [instrumented PAL comparison](PAL-DRAW.md) for the measured
+peak breakdown and the overlap between long waits and acquisition.
