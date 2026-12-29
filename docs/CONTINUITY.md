@@ -1,3 +1,9 @@
+# Experimental CPU pin refresh · 2026-12-29
+
+Branch `experimental/lotus-faithful-779c208` updates only the opt-in Faithful dependency to `779c208de8d43636b63fea4cd2e90d9bac1a8d1d`, leaving the existing ARK, NC13, C14 and Musashi pins and stable update path unchanged. Linux-02 source-only PAL/NTSC bridge and 2,048 input pairs passed; the eight-source prefixed ELF archive co-linked without namespace leakage. See [qualification record](../qualification/faithful/README.md#29-december-2026--experimental-cpu-pin-refresh). Native Apple Silicon build, real-time consumer checks and physical MC68000 qualification remain open. No app installation or distribution.
+
+---
+
 # Lotus 2 experimental continuation · first PAL finish · 2026-12-28
 
 The [stage test](../qualification/faithful/README.md#first-stage-pal-regression) on experimental/lotus-faithful-693b70d drives using joystick signals and the previous guest image. The Faithful candidate and C14 matched field-for-field at all 255 sampled points, including a confirmed finish banner at 14,783. The older timeout test remains a separate required scenario. Musashi consumed the identical input bytes without seeing the completion banner. Do not equate different engine timing with a broken CPU or declare a release.
