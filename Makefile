@@ -475,3 +475,8 @@ endif
 display-tick-check: | $(BUILD)
 	$(SWIFTC) $(METAL_PACING_SWIFT) -swift-version 5 -O -framework Metal preview/DisplayD7.swift display-tests/StrictTicks.swift -o $(BUILD)/strict-ticks
 	$(BUILD)/strict-ticks
+
+.PHONY: private-updates-check
+private-updates-check: | $(BUILD)
+	$(SWIFTC) -swift-version 5 -D LOTUS_SPARKLE -F "$(SPARKLE_DIR)" -framework Sparkle preview/SparkleUpdates.swift display-tests/PrivateUpdatesTest.swift -o $(BUILD)/private-updates-test
+	$(SPARKLE_ENV) $(BUILD)/private-updates-test

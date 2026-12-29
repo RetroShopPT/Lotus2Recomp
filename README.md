@@ -1,5 +1,7 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+**Private updates on macOS** · In builds with Sparkle enabled, connect the signed private feed with **Choose Updates Folder…**. Select **Include Beta Updates** to receive beta offers alongside regular updates. Clear the checkmark to stop receiving new beta offers. This does not roll back an installed update. Faithful and NC-29 test builds keep updates disabled. Developers can run `make private-updates-check` with `SPARKLE_DIR` pointing to the folder containing Sparkle.framework.
+
 The [experimental NC-29 timer](qualification/nc29/README.md#optional-main-thread-tick-experiment) is available for macOS testing. Leave it off for normal play.
 
 **[NC-29 compatibility experiment](qualification/nc29/README.md)** uses the Copper WAIT and Blitter word kernels with the existing Lotus calendar. Both builds buffer per-field timings to separate simulation, main-thread delays and Metal presentation. [The offscreen pairs](qualification/nc29/README.md#offscreen-observations-on-apple-m1-pro) matched all 255 checkpoints. The first locked-console measurements failed the cadence audit. A single visible pair can run after unlock.

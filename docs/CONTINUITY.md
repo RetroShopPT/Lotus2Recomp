@@ -1,3 +1,11 @@
+# Private Sparkle channel selection · 2026-12-29
+
+Update-enabled previews offer an explicit beta opt-in once the private folder connects. A fresh preference avoids silently enrolling users who had a dormant experimental flag set. An invalid selection no longer overwrites the last folder. A failed initial listener can be retried. Feed eligibility checks file metadata only. Sparkle still handles signature verification.
+
+On Apple M1 Pro, `make private-updates-check` passed against Sparkle 2.10.1 including the delegate selector, preference round trip, legacy setting isolation, path allowlist and file fixtures. The preview with Sparkle passed Swift type checking with existing audio deprecation warnings. `make display-nc29-check` passed including 576 layer cases and 1,200 timing intervals. A signed beta installation remains untested. No feed, release, or Faithful/NC-29 update policy changed.
+
+---
+
 # NC-29 host tick experiment · 2026-12-29
 
 The [opt-in dispatch wakeup](../qualification/nc29/README.md#optional-main-thread-tick-experiment) keeps the main queue nonblocking. An older timer callback cannot restart the preview after cancellation. On Apple M1 Pro the display suite passed, including timer transitions, 576 layer cases, 12 invalid rates, 1,200 timing intervals, 13 NC checks and three evidence checks. Swift type checking passed for the NC-29 Faithful preview with existing audio warnings. A linked stage comparison with this switch is still pending. Keep the default timer and existing releases.

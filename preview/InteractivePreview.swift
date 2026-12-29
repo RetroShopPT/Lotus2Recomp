@@ -351,7 +351,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var draws=0,renderErrors=0
     #if LOTUS_SPARKLE
     private lazy var sparkle=UltimateSparkleUpdates(settings:defaults)
-    private var downloadsMenu:NSMenuItem?,experimentalMenu:NSMenuItem?
+    private var downloadsMenu:NSMenuItem?,betaMenu:NSMenuItem?
     #endif
     private var updateMenu:NSMenuItem?,autoUpdateMenu:NSMenuItem?,updateInFlight=false
     private let updateURL=URL(string:"https://raw.githubusercontent.com/RetroShopPT/Lotus2Recomp/main/updates/stable.json")!
@@ -457,7 +457,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 if ok{self?.refreshSparkleMenu()}
                 else{
                     self?.updateMenu?.title="Choose Updates Folder…"
-                    self?.downloadsMenu?.isHidden=true;self?.experimentalMenu?.isHidden=true
+                    self?.downloadsMenu?.isHidden=true;self?.betaMenu?.isHidden=true
                 }
             }
             #else
@@ -495,6 +495,11 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             #if LOTUS_SPARKLE
             let downloads=NSMenuItem(title:"Install Updates on Quit",action:#selector(toggleUpdateDownloads),keyEquivalent:"")
             downloads.target=self;downloads.state = .on;menu.addItem(downloads);downloadsMenu=downloads
+            let beta = NSMenuItem(title: "Include Beta Updates", action: #selector(toggleBetaUpdates), keyEquivalent: "")
+            beta.target = self
+            beta.isHidden = true
+            menu.addItem(beta)
+            betaMenu = beta
             let folder=NSMenuItem(title:"Choose Updates Folder…",action:#selector(chooseUpdatesFolder),keyEquivalent:"")
             folder.target=self;menu.addItem(folder)
             #endif
@@ -841,7 +846,8 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private func refreshSparkleMenu(){
         autoUpdateMenu?.state=sparkle.automatic ? .on:.off
         downloadsMenu?.state=sparkle.downloads ? .on:.off
-        experimentalMenu?.state=sparkle.experimental ? .on:.off
+        betaMenu?.isHidden = !sparkle.active
+        betaMenu?.state = sparkle.betaEnabled ? .on : .off
     }
     @objc private func toggleUpdateDownloads(){sparkle.toggleDownloads();refreshSparkleMenu()}
     @objc private func chooseUpdatesFolder(){
@@ -853,15 +859,20 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.canChooseFiles=false
         panel.allowsMultipleSelection=false;panel.message="Select the locally synchronized private Lotus Updates folder containing appcast.xml."
         guard panel.runModal() == .OK,let folder=panel.url else{return}
-        sparkle.rememberFolder(folder)
         sparkle.start(folder:folder){[weak self] ok in
             guard let self=self else{return}
-            if ok{self.updateMenu?.title="Check for Updates…";self.downloadsMenu?.isHidden=false;self.refreshSparkleMenu();self.sparkle.check()}
+            if ok {
+                self.sparkle.rememberFolder(folder)
+                self.updateMenu?.title = "Check for Updates…"
+                self.downloadsMenu?.isHidden = false
+                self.refreshSparkleMenu()
+                self.sparkle.check()
+            }
             else{let alert=NSAlert();alert.messageText="Updates unavailable";alert.informativeText="Verify that the signed feed and archives are available offline in the selected folder.";alert.runModal()}
         }
     }
 
-    @objc private func toggleExperimentalUpdates(){sparkle.toggleExperimental();refreshSparkleMenu()}
+    @objc private func toggleBetaUpdates(){sparkle.toggleBeta();refreshSparkleMenu()}
     #endif
     @objc private func toggleUpdateChecks(){
         guard PreviewBuild.updatesAllowed else{return}

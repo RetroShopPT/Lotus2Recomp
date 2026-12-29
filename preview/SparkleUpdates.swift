@@ -97,7 +97,10 @@ final class UltimateSparkleUpdates:NSObject,SPUUpdaterDelegate,SPUStandardUserDr
     var canCheck:Bool {controller?.updater.canCheckForUpdates ?? false}
     var automatic:Bool {controller?.updater.automaticallyChecksForUpdates ?? (settings.object(forKey:"CheckSourceUpdates") as? Bool ?? true)}
     var downloads:Bool {controller?.updater.automaticallyDownloadsUpdates ?? true}
-    var experimental:Bool {settings.bool(forKey:"ExperimentalUpdates")}
+    // A dormant legacy setting must never silently enroll someone.
+    private static let betaKey = "LotusPrivateBetaOptIn"
+    var betaEnabled: Bool { settings.bool(forKey: Self.betaKey) }
+    var selectedChannels: Set<String> { betaEnabled ? ["beta"] : [] }
     init(settings:UserDefaults){self.settings=settings}
     static func defaultFolder()->URL?{
         let fm=FileManager.default
@@ -106,12 +109,19 @@ final class UltimateSparkleUpdates:NSObject,SPUUpdaterDelegate,SPUStandardUserDr
         return (try? fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil))?
             .filter{$0.lastPathComponent.hasPrefix("GoogleDrive-")}
             .map{$0.appendingPathComponent(relative,isDirectory:true)}
-            .first{fm.fileExists(atPath:$0.appendingPathComponent("appcast.xml").path)}
+            .first { hasFeed(in: $0) }
+    }
+    static func hasFeed(in folder: URL) -> Bool {
+        let file = folder.appendingPathComponent("appcast.xml")
+        guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              let count = values.fileSize else { return false }
+        return count > 0 && count <= 128 * 1024 * 1024
     }
     func selectedFolder()->URL?{
         if let path=settings.string(forKey:"LotusUpdatesFolder"){
             let folder=URL(fileURLWithPath:path,isDirectory:true)
-            if FileManager.default.fileExists(atPath:folder.appendingPathComponent("appcast.xml").path){return folder}
+            if Self.hasFeed(in: folder){return folder}
         }
         return Self.defaultFolder()
     }
@@ -119,10 +129,16 @@ final class UltimateSparkleUpdates:NSObject,SPUUpdaterDelegate,SPUStandardUserDr
     func start(folder:URL?,probe:Bool=false,installTest:Bool=false,ready:@escaping(Bool)->Void){
         guard controller==nil,server==nil else{ready(active);return}
         self.probe=probe;self.installTest=installTest
-        guard let folder=folder,FileManager.default.fileExists(atPath:folder.appendingPathComponent("appcast.xml").path) else{ready(false);return}
+        guard let folder=folder,Self.hasFeed(in: folder) else{ready(false);return}
         do{
             server=try PrivateUpdateServer(folder:folder){[weak self] url in
-                guard let self=self,let url=url else{ready(false);return}
+                guard let self = self else { ready(false); return }
+                guard let url = url else {
+                    // Release the failed listener so a manual retry can start.
+                    self.server = nil
+                    ready(false)
+                    return
+                }
                 self.url=url
                 let c=SPUStandardUpdaterController(startingUpdater:false,updaterDelegate:self,userDriverDelegate:self)
                 self.controller=c
@@ -140,10 +156,13 @@ final class UltimateSparkleUpdates:NSObject,SPUUpdaterDelegate,SPUStandardUserDr
     func check(){if canCheck{controller?.checkForUpdates(nil)}}
     func toggleAutomatic(){if let u=controller?.updater{u.automaticallyChecksForUpdates = !u.automaticallyChecksForUpdates}}
     func toggleDownloads(){if let u=controller?.updater{u.automaticallyDownloadsUpdates = !u.automaticallyDownloadsUpdates}}
-    func toggleExperimental(){settings.set(!experimental,forKey:"ExperimentalUpdates");controller?.updater.resetUpdateCycleAfterShortDelay()}
+    func toggleBeta() {
+        settings.set(!betaEnabled, forKey: Self.betaKey)
+        controller?.updater.resetUpdateCycleAfterShortDelay()
+    }
     func resumeChecks(){if !deferred{controller?.updater.resetUpdateCycleAfterShortDelay()}}
     func feedURLString(for updater:SPUUpdater)->String? {url?.absoluteString}
-    func allowedChannels(for updater:SPUUpdater)->Set<String>{[]}
+    func allowedChannels(for updater: SPUUpdater) -> Set<String> { selectedChannels }
     // Background checks and downloads can proceed while playing; only
     // presentation of a scheduled update is deferred in fullscreen.
     func standardUserDriverShouldHandleShowingScheduledUpdate(_ update:SUAppcastItem,andInImmediateFocus immediateFocus:Bool)->Bool{!deferred}
