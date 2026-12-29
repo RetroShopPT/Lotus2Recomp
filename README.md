@@ -1,5 +1,11 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
+## Ultimate Collection · Lotus 2
+
+[Studio 0.1](Studio/README.md) opens your existing Apple Silicon installation. Choose **ProMotion**, **Pixel** or **CRT** before setting off. Select **Menu original** to open the game with its own options.
+
+[![Lotus 2 · Studio](Studio-Preview.jpg)](Studio/README.md)
+
 **Private updates on macOS** · In builds with Sparkle enabled, open **Choose Updates Folder…** and select the locally synchronized folder with `appcast.xml` and its packages. Lotus reads the catalogue in the background. If a package is missing or incomplete, make the folder available offline and try again. Your previous selection stays in place. If Sparkle is already connected, a new selection takes effect when you next open the app so current downloads can finish.
 
 Select **Include Beta Updates** to receive previews alongside regular updates. Clear the checkmark to stop receiving new beta offers. This does not roll back an installed update. Faithful and NC-29 test builds keep updates disabled.

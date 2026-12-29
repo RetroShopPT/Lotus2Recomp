@@ -1,0 +1,38 @@
+[
+  {
+    "key":"sws","name":"Ultimate SWS","tab":"SWS","bundle":"pt.retroshop.ultimatesws",
+    "app":"Ultimate SWS.app","support":"UltimateSWS/save",
+    "profiles":[
+      {"label":"Metal","symbol":"bolt.fill","args":["--renderer=accel","--vsync=on","--scaling=smooth","--subpixel=on"]},
+      {"label":"Pixel","symbol":"square.grid.3x3.fill","args":["--renderer=sdl","--scaling=sharp","--subpixel=off"]},
+      {"label":"Atual","symbol":"slider.horizontal.3","args":[]}
+    ]
+  },
+  {
+    "key":"lotus","name":"Ultimate Lotus 2","tab":"Lotus 2","bundle":"com.retroshoppt.ultimatelotus2.progressive",
+    "app":"Ultimate Lotus 2.app","support":"Ultimate Lotus 2 Recomp/Race Checkpoints",
+    "profiles":[
+      {"label":"ProMotion","symbol":"bolt.fill","args":["--display-adaptive","--display-reuse","--promotion-enhanced"]},
+      {"label":"Pixel","symbol":"square.grid.3x3.fill","args":["--mask=off","--display-integer","--display-filter=nearest"]},
+      {"label":"CRT","symbol":"tv","args":["--mask=slot","--mask-strength=0.35","--mask-pitch=1"]}
+    ]
+  },
+  {
+    "key":"cave","name":"DonPachi","tab":"DonPachi","bundle":"com.retroshoppt.donpachi",
+    "app":"DonPachi.app","support":"DonPachi",
+    "profiles":[
+      {"label":"Arcade","symbol":"gamecontroller.fill","args":["--arcade-timing"]},
+      {"label":"Escala 2×","symbol":"rectangle.expand.vertical","args":["--scale","2"]},
+      {"label":"Atual","symbol":"slider.horizontal.3","args":[]}
+    ]
+  },
+  {
+    "key":"offroad","name":"Super Off Road","tab":"Off Road","bundle":"local.offroad.recomp.hd171",
+    "app":"Super Off Road Ultimate Mac Edition.app","support":"Super Off Road HD",
+    "profiles":[
+      {"label":"Arcade HD","symbol":"bolt.fill","args":["--edition-index","0","5"]},
+      {"label":"CRT","symbol":"tv","args":["--edition-index","0","4"]},
+      {"label":"Original","symbol":"square.grid.3x3.fill","args":["--edition-index","0","1"]}
+    ]
+  }
+]

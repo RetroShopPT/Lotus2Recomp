@@ -1,3 +1,13 @@
+# Ultimate Collection Studio 0.1 · 2026-12-29
+
+The optional Apple Silicon launcher is separate from the installed game. The Lotus tab forwards the ProMotion, integer pixel or CRT profile. Open the original without overrides for its own settings. The four ports share one source tree and use separate app identifiers. No changes were made to timing, emulation, saved races, updates or releases.
+
+The arm64 build and strict local signature checks passed for four apps. Each passed 52 hit tests, navigation, two animation frames per game, target detection and the 21 Off Road combinations. The independent LaunchServices receiver confirmed all 32 argument sequences, including Unicode and a no-argument launch. The portable manifest passed on macOS, two Linux and two Windows hosts. Metadata round trips also passed on a Pi 4. Reproduction commands and the local distribution limitations are in [Studio](../Studio/README.md).
+
+Next, compare an actual Lotus stage from each profile with a direct launch using the same installed build and screen. Physical controller testing and comparative in-game frame timings are pending. Keep the stable release and private update folders unchanged.
+
+---
+
 # Private update folder checks · 2026-12-29
 
 Manual folder selection now checks the private RSS catalogue and each primary enclosure off the main thread. A package must have a relative allowlisted name, a correctly formatted signature, and a matching regular file and length. Unavailable or incomplete selections leave the old choice intact. A replacement chosen while connected is saved for the next launch so Sparkle can finish its current session. Startup discovery and the Faithful and NC-29 update policy are unchanged.
