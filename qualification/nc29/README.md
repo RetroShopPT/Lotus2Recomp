@@ -200,3 +200,37 @@ passed 13 tests. Windows passed all nine analyser tests. The other
 four use POSIX locking. Independent arithmetic checks covered 25,048
 cases at and just below the validity threshold. Hardware synthesis
 was outside these host tests.
+
+### Shared Metal policy
+
+The Swift preview imports `UltimateMetalPacing` from
+[`shared/metal_pacing`](../../shared/metal_pacing). The Makefile supplies
+the import path. If compiling `DisplayD7.swift` directly, pass
+`-I shared/metal_pacing` from the repository root.
+
+To try the policy, set `LOTUS_ADAPTIVE_DRAWABLES=1` for one launch.
+Unset it to return to the default. The layer can switch to three
+drawables when display sync is active, both the screen maximum and
+requested frame rate are at least 90 Hz, and the user has not selected
+a fixed low-latency queue. Other valid rates use two. The presenter
+must be idle. An unknown rate or an unchanged count leaves the layer
+alone. PAL and NTSC clocks, the command queue and timing percentile
+calculations remain unchanged.
+
+Run `make display-shared-metal-check` on macOS with Metal for the C
+policy and Swift layer checks. The full `make display-nc29-check` now
+includes them. To test just the portable header on other hosts, run
+the following commands from the repository root.
+
+```sh
+cc -std=c11 -O2 -Wall -Wextra -Werror -UNDEBUG shared/metal_pacing/test_ump.c -o build-ump-test
+./build-ump-test
+```
+
+On Apple M1 Pro the shared tests passed 1,024 C depth decisions,
+1,100 rank checks, median edge cases, 576 layer combinations, 12
+invalid-rate cases and 1,200 synthetic intervals. The timing window
+retained a 398 ms stall until reset and rejected a stale callback.
+To assess live latency, compare matched visible runs with the option
+off and on and require a passing cadence audit before interpreting
+presentation times.

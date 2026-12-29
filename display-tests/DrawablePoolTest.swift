@@ -24,6 +24,17 @@ import Foundation
             }}
         }}
         print("PASS \(device.name) \(n) Metal layer policy cases")
+        // A missing rate must keep either pool size, even if a resize would
+        // normally be requested for the other (valid) rate.
+        for current in [2,3] {
+            for invalid in [Int.min,-1,0] {
+                for (screen,rate) in [(invalid,120),(120,invalid)] {
+                    precondition(LotusDrawablePool.change(enabled:true,idle:true,synchronized:true,
+                        screenHz:screen,requestedHz:rate,lowLatency:false,current:current)==nil)
+                }
+            }
+        }
+        print("PASS 12 invalid-rate cases, both pool sizes retained")
         var pacing=DisplayD7Pacing(),host=DisplayD10Timing()
         pacing.reset(fps:120)
         var now=1.0,history=[Double]()

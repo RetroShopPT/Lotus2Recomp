@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import UltimateMetalPacing
 
 // A layer owns the pool of drawable textures. The engine's one- or
 // two-command in-flight gate remains independent. Never resize for transient
@@ -8,9 +9,10 @@ enum LotusDrawablePool {
     static func change(enabled:Bool, idle:Bool, synchronized:Bool,
                        screenHz:Int, requestedHz:Int, lowLatency:Bool,
                        current:Int)->Int? {
-        guard enabled, idle, screenHz>0, requestedHz>0 else{return nil}
-        let target=synchronized && !lowLatency && min(screenHz,requestedHz)>=90 ? 3:2
-        return current==target ? nil:target
+        guard enabled, idle else{return nil}
+        let target=Int(ump_drawable_depth(Double(screenHz), Double(requestedHz),
+                                          synchronized ? 1:0, lowLatency ? 1:0))
+        return target==0 || current==target ? nil:target
     }
 }
 

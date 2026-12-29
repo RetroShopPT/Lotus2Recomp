@@ -415,3 +415,19 @@ The pool policy stays opt-in. The timing analyser withholds presentation latency
 cadence fails. See [measurements and coverage](../qualification/nc29/README.md#metal-timing-and-the-second-offscreen-comparison).
 The signed visible comparison uses 86eb877 and ARK 03fc7c9. Reanalyse its logs
 with the current analyser once both stages finish. Preserve the release channel.
+
+## 29 December 2026 — NC-29 shared Metal policy
+
+`experimental/nc29-shared-metal` builds on `f703984`, retaining NC_DRAW,
+NC_PRESENT and the cadence checks. The host now calls the shared C
+drawable selector from Swift. The policy remains opt-in. The layer
+can change only while idle. See the [policy and test commands](../qualification/nc29/README.md#shared-metal-policy).
+
+On Apple M1 Pro, `make display-nc29-check` passed including the 13 NC
+and three display evidence tests. The OCS and RTG Metal checks passed.
+The portable test passed with AddressSanitizer and UndefinedBehaviorSanitizer.
+The NC-29 Faithful preview passed Swift type checking across 81 inputs
+with existing audio deprecation warnings. The offscreen Swift sources
+compiled to an arm64 object. This checkpoint has no full application
+link, visible race or end-to-end latency comparison. Keep the stable
+channel unchanged pending a matched visible comparison.

@@ -1,0 +1,4 @@
+module UltimateMetalPacing {
+    header "ump.h"
+    export *
+}

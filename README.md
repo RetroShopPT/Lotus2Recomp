@@ -2,6 +2,8 @@
 
 **[NC-29 compatibility experiment](qualification/nc29/README.md)** uses the Copper WAIT and Blitter word kernels with the existing Lotus calendar. Both builds buffer per-field timings to separate simulation, main-thread delays and Metal presentation. [The offscreen pairs](qualification/nc29/README.md#offscreen-observations-on-apple-m1-pro) matched all 255 checkpoints. The first locked-console measurements failed the cadence audit. A single visible pair can run after unlock.
 
+**[Shared Metal policy](qualification/nc29/README.md#shared-metal-policy)** · NC-29 can adapt the drawable pool to the requested refresh rate. The option is off by default. Run `make display-shared-metal-check` on a Mac with Metal to check the policy without game data.
+
 **[First PAL stage completed](qualification/faithful/README.md#first-stage-pal-regression)** · Faithful and C14 crossed the finish line at the same guest field with two seconds left. The regression checks the on-screen finish banner and all 255 parity samples. The same field-indexed recording did not finish on Musashi.
 
 **[Local Faithful experiment](qualification/faithful/README.md)** · Select NEO68K Faithful F3.0 in Settings → Processor and restart. C14 Timing T3 remains the default. Musashi is still available. Includes an extended PAL/NTSC test and a separate cadence check over the driving interval. No rollout.
