@@ -64,6 +64,27 @@ class TimingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             analyse.windowed(self.log,"29")
 
+    @patch.object(analyse,"START",1)
+    @patch.object(analyse,"END",3)
+    def test_flow(self):
+        rows=[dict(field=n,queued=q,port=q+.001,ready=q+.005,accepted=q+.007)
+              for n,q in enumerate([1.,1.02,2.4],1)]
+        result=analyse.flow_stats(rows)
+        self.assertEqual(result["worker"]["p95"],4)
+        self.assertEqual(result["main_handoff"]["p50"],2)
+        self.assertEqual(result["between_packets"]["max"],1373)
+        self.assertEqual(result["between_packets"]["over_50ms"],1)
+        self.assertEqual(result["between_packets"]["worst_field"],3)
+        with self.assertRaises(ValueError):
+            analyse.flow_stats(rows[1:])
+        rows[1]["queued"]=1.002
+        with self.assertRaises(ValueError):
+            analyse.flow_stats(rows)
+        rows[1]["queued"]=1.02
+        rows[1]["accepted"]=float("nan")
+        with self.assertRaises(ValueError):
+            analyse.flow_stats(rows)
+
     def test_offscreen(self):
         summary=("faithful firstFinish=14783 finishFields=305 commands=e8e03d28bfc2e6c\n"
                  "faithful pal fields=15300 valid=13956 dropped=0 inputs=23 retired=219024896\n")

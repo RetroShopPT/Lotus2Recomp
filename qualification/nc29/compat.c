@@ -20,6 +20,12 @@ static uint16_t read_pair(void *opaque,uint32_t address) {
 }
 int main(void) {
     unsigned cases=0;
+    for(unsigned audio=0;audio<=1;audio++) for(unsigned t=0;t<16;t++)
+    for(unsigned next=0;next<16;next++) for(unsigned now=0;now<16;now++)
+    for(unsigned due=0;due<16;due++) {
+        bool event=next<=t || (audio && (t<now || due<=t));
+        REQUIRE(nc29_quiet_projection(t,next,audio!=0,now,due)==!event);
+    }
     for(unsigned m=0;m<2;m++) {
         unsigned length=beam_frame_cycles(m);
         for(unsigned n=0;n<=length;n++) {
@@ -55,6 +61,6 @@ int main(void) {
         uint16_t a=(uint16_t)(n*0x731),b=(uint16_t)(n*0x227+117),c=(uint16_t)(n*0x983+37);
         REQUIRE(blit_logic(mt,a,b,c)==nc29_logic(mt,a,b,c));
     }
-    printf("PASS %u Copper ticks, 65536 Blitter cases\n",cases);
+    printf("PASS %u Copper ticks, 65536 Blitter cases, 131072 clock cases\n",cases);
     return 0;
 }

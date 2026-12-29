@@ -27,7 +27,7 @@ the validated private disk and pinned exports, including C14, the
 Musashi. Set ARK_AS04_SOURCE as in [AS-04](../as04/README.md). Provide
 NC28_SOURCE and NC29_SOURCE as clean AmigaRecompKit checkouts at
 `d6739f05318c303d8146c705fa0b450e5216f751` and
-`29745bfe0d07d33806bf7e0764e0ba2b4791ff3b`. Keep the Mac unlocked,
+`03fc7c9b1f50102195c77169e85627af131e267f`. Keep the Mac unlocked,
 the same screen visible and private outputs outside version control.
 Do not use the installed application as the test target.
 
@@ -81,7 +81,7 @@ UndefinedBehaviorSanitizer passed 521,720 synthetic Copper ticks and
 checks cover changing WAIT pairs, the final WAIT, skipped instructions,
 BFD, PAL/NTSC clocks, DMA disable, blocked reads and field wrap.
 The GRID workers received only the source and synthetic tests.
-Run `python3 -B qualification/nc29/test_analyse.py` for five aggregation
+Run `python3 -B qualification/nc29/test_analyse.py` for six aggregation
 and error-handling checks. A failed stage or wrong version rejects the
 log. A final cadence failure emits diagnostic metrics and returns 8.
 Use `--require-present` with the windowed analyser to return 9 when a
@@ -93,3 +93,56 @@ valid frames, 219,024,896 retired instructions and zero core audio drops.
 All 255 checkpoint rows matched. Headless wall time was 70.464 s for
 NC-28 and 68.749 s for NC-29. These single runs include validation
 overhead and overlapped other work. They do not predict display FPS.
+
+## FPS investigation and isolated repeat
+
+The first pair at `c32cfb5` ran with a locked console. Neither run
+passed the combined cadence audit. No valid Metal presentation time
+was observed in either run. These figures describe a diagnostic run
+and must not be used to qualify the build or infer panel latency.
+
+| Build | Draws/s | Guest Hz | Intervals below 50 draws/s | Longest pre-encode gap | Port to pre-encode p50 / p95 / p99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| NC-28 | 57.16 | 48.30 | 2 of 255 | 146.86 ms | 13.88 / 24.81 / 54.70 |
+| NC-29 | 54.48 | 46.40 | 40 of 263 | 1341.93 ms | 13.39 / 24.21 / 55.84 |
+
+The longest gap measures spacing between pre-encode timestamps for
+successive sampled fields. It is not the time taken to draw one frame.
+Rendering and guest cadence fell together. Wall-clock pauses, worker
+execution, audio pacing and the main queue all need separate checks.
+
+This revision compares the latched Copper pair directly and skips
+empty display/audio advances on NC-29 only. The quiet path updates
+both active clocks and falls back at event equality or a backwards
+audio clock. Both variants buffer timings in memory during the race
+and export after audio retirement. The main thread records each
+dispatch and acceptance. The worker records input sampling and packet
+readiness. The analyser reports each span and the time until the next
+dispatch, including maxima, worst field and counts over 50 ms. The
+between-packet interval includes normal pacing. Dispatch to input
+includes any early worker setup. No outlier rejection is applied.
+
+The Mac, Windows and Linux workers ran the same three files by SHA-256.
+Each passed the Copper and Blitter tests plus 131,072 clock cases.
+Run `python3 -B -m unittest discover -s qualification/nc29` for six
+analysis tests and four watcher tests. The watcher tests use temporary
+fixtures and mock launches.
+
+### One visible pair after unlock
+
+With both signed benchmark packages in the private results directory,
+create `packages.json` there with keys `"28"` and `"29"` mapped to the
+SHA-256 of each corresponding `Contents/MacOS/InteractivePreview`
+executable. Use a fresh private directory for each pair. The monitor
+checks the console, code signatures and manifest, waits for a stable
+unlock, then runs the two windows sequentially. There is no login
+item. The lock prevents concurrent monitors. Terminal states do not
+restart. An interrupted or closed window stops the sequence.
+Inspect `visible.json` for cadence, coverage, timing and errors.
+Only report display estimates when the cadence audit and timestamp
+coverage both pass.
+
+```sh
+python3 -B qualification/nc29/visible.py --check
+python3 -B qualification/nc29/visible.py --directory "$out" --disk "$PRIVATE_ADF" --watch
+```

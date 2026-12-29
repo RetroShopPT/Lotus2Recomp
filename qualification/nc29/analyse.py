@@ -33,6 +33,28 @@ def records(lines,tag):
             for s in lines if s.startswith(tag+" ")]
 
 
+def flow_stats(rows):
+    samples=[(int(r["field"]),*(float(r[k]) for k in ("queued","port","ready","accepted")))
+             for r in rows if START<=int(r["field"])<=END]
+    require([r[0] for r in samples]==list(range(START,END+1)),"incomplete field timing")
+    spans={"dispatch_to_port":[],"worker":[],"main_handoff":[],"between_packets":[]}
+    previous=None
+    for field,q,p,r,a in samples:
+        require(0<q<=p<=r<=a and math.isfinite(a),"invalid worker timing")
+        if previous is not None:
+            require(previous<=q,"overlapping packets")
+            spans["between_packets"].append((1000*(q-previous),field))
+        for label,seconds in (("dispatch_to_port",p-q),("worker",r-p),("main_handoff",a-r)):
+            spans[label].append((1000*seconds,field))
+        previous=a
+    result={}
+    for label,values in spans.items():
+        worst,field=max(values)
+        result[label]=dict(stats(v for v,_ in values),max=round(worst,4),
+                           worst_field=field,over_50ms=sum(v>50 for v,_ in values))
+    return result
+
+
 def windowed(path, version):
     lines=path.read_text().splitlines()
     require(records(lines,"NC_COMPAT")==[{"version":version}],"wrong NC build")
@@ -72,6 +94,13 @@ def windowed(path, version):
             "nonrepeat_fps":round((change("rendered")-change("repeated"))/delta,4),
             "port_to_preencode_ms":stats(early.values()),"unobserved_fields":END-START+1-len(early),
             "valid_presentations":len(shown),"port_to_present_ms":None}
+    flow=records(lines,"NC_FLOW")
+    if flow:
+        result["flow_ms"]=flow_stats(flow)
+    result["fps_intervals"]=len(fps)-1
+    result["below_50_fps"]=sum(
+        (int(y["rendered"])-int(x["rendered"]))/(float(y["time"])-float(x["time"]))<50
+        for x,y in zip(fps,fps[1:]))
     if len(shown)>=0.95*len(early):
         result["port_to_present_ms"]=stats(shown.values())
     return result

@@ -22,9 +22,7 @@ static inline void copper_tick_mode(CopperModel *c,const BeamClock *b,CopperRead
  if((a&1u)&&!(v&1u)) {
   if(!c->waiting){c->waits++;c->waiting=true;}
   if(a==0xffffu&&v==0xfffeu)return;
-  NeoOcsDma w;
-  w.first=a;w.second=v;w.copper.blitter_busy=c->blitter_busy;
-  if(nc29_wait(&w,nc29_beam(slot,ntsc))){c->pc+=4;c->waiting=false;}
+  if(nc29_wait_pair(a,v,c->blitter_busy,nc29_beam(slot,ntsc))){c->pc+=4;c->waiting=false;}
   return;
  }
 #endif

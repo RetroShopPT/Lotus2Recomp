@@ -73,9 +73,41 @@ private enum PreviewBuild {
     static let hybridAvailable=false
     #endif
 }
+#if LOTUS_NC_BENCH
+// Never format a log line on the Metal callback or inside a measured step.
+private final class NCStageTrace: @unchecked Sendable {
+    private let lock=NSLock()
+    private var shown=[(UInt64,Double,Double,Double)]()
+    private var flow=[(UInt64,Double,Double,Double,Double)]()
+    init() {
+        shown.reserveCapacity(15300)
+        flow.reserveCapacity(15300)
+    }
+    func presented(_ field:UInt64,_ port:Double,_ submit:Double,_ end:Double) {
+        lock.lock()
+        if shown.count<15300 { shown.append((field,port,submit,end)) }
+        lock.unlock()
+    }
+    // Packet acceptance and dump both run on the main queue.
+    func accept(_ p:FramePacket,_ now:Double) {
+        if flow.count<15300 { flow.append((p.status.frame,p.ncQueued,p.portTime,p.ncReady,now)) }
+    }
+    func dump() {
+        lock.lock()
+        let rows=shown
+        lock.unlock()
+        for (f,q,p,r,a) in flow {
+            print("NC_FLOW field=\(f) queued=\(q) port=\(p) ready=\(r) accepted=\(a)")
+        }
+        for (f,p,s,e) in rows {
+            print("NC_PRESENT field=\(f) port=\(p) submit=\(s) end=\(e)")
+        }
+    }
+}
+#endif
 struct FramePacket {
     #if LOTUS_NC_BENCH
-    var portTime:CFTimeInterval=0
+    var portTime:CFTimeInterval=0,ncQueued:CFTimeInterval=0,ncReady:CFTimeInterval=0
     #endif
     var status=LotusPreviewStatus()
     var rgba:Data?
@@ -210,6 +242,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private let activeVideo:AmigaVideoStandard
     private var fpsMeter=AmigaFPSMeter(),fpsSamples=0
     #if LOTUS_NC_BENCH
+    private let ncTrace=NCStageTrace()
     private var ncPending:(UInt64,CFTimeInterval)?
     #endif
     private var neoMeter=NEOFrameRateMeter()
@@ -1692,6 +1725,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         #if PAULA_HD_RC2
         let wantsStudioMonitor=studioSmoke || studioPanel?.isVisible==true
         #endif
+        #if LOTUS_NC_BENCH
+        let ncQueued=planned == nil ? 0:CACurrentMediaTime()
+        #endif
         worker.async { [weak self] in
             let workerStart=d10Measure ? ProcessInfo.processInfo.systemUptime:0
             var packet=FramePacket()
@@ -1731,7 +1767,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
                 #endif
                 packet.inputFlags |= in2
                 #if LOTUS_NC_BENCH
-                if planned != nil { packet.portTime=CACurrentMediaTime() }
+                if planned != nil { packet.ncQueued=ncQueued;packet.portTime=CACurrentMediaTime() }
                 #endif
                 let rc=lotus_preview_step(automated ? 0:p1,in2,1)
                 if !automated && rc>=0 {self?.history.append(p1,in2)}
@@ -1782,6 +1818,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             packet.nativeCount=lotus_native_executions()
             packet.fetchedCount=lotus_native_fetched()
             #endif
+            #if LOTUS_NC_BENCH
+            if packet.portTime>0 { packet.ncReady=CACurrentMediaTime() }
+            #endif
             let finished=d10Measure ? ProcessInfo.processInfo.systemUptime:0
             DispatchQueue.main.async {
                 if let self=self,d10Measure,packet.epoch==self.epoch,!self.paused{
@@ -1796,6 +1835,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         busy=false
         guard !closing else{return}
         status=packet.status
+        #if LOTUS_NC_BENCH
+        if packet.portTime>0 { ncTrace.accept(packet,CACurrentMediaTime()) }
+        #endif
         if paused{pauseState.settle(generation:pauseGeneration);refreshPauseOverlay()}
         #if LOTUS_HYBRID_PREVIEW
         if packet.error == nil && packet.fetchedCount>0 && packet.nativeCount<=packet.fetchedCount {
@@ -2048,6 +2090,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             #else
             a.shutdown()
             #endif
+            #if LOTUS_NC_BENCH
+            if finishStage { ncTrace.dump() }
+            #endif
             if displaySmoke { print("REALTIME_GATE passed=\(displayPassed)") }
             fflush(stdout)
             if !displayPassed { exit(8) }
@@ -2111,10 +2156,9 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
             // First submitted drawable after the field upload, in Core Animation time.
             if let (field,port)=ncPending {
                 ncPending=nil
-                let submit=CACurrentMediaTime()
+                let sink=ncTrace,submit=CACurrentMediaTime()
                 drawable.addPresentedHandler { shown in
-                    let end=shown.presentedTime
-                    print("NC_PRESENT field=\(field) port=\(port) submit=\(submit) end=\(end)")
+                    sink.presented(field,port,submit,shown.presentedTime)
                 }
             }
             #endif

@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 pins = {"28": "d6739f05318c303d8146c705fa0b450e5216f751",
-        "29": "29745bfe0d07d33806bf7e0764e0ba2b4791ff3b"}
+        "29": "03fc7c9b1f50102195c77169e85627af131e267f"}
 version, root, shared, dest = sys.argv[1:]
 src, base, out = Path(root), Path(shared), Path(dest)
 git = ["git", "-C", root]

@@ -198,6 +198,14 @@ static void sample_display(uint64_t cycles){
  if(rc==RASTER_RENDERED)rows++;
 }
 static void advance_display(void){
+#ifdef LOTUS_NC29
+ // Both clocks still advance on an empty interval. Service equality normally.
+ if(nc29_quiet_projection(beam.cpu_cycles,copper.next_tick,audio_enabled!=0,paula.now,paula.next_event)){
+  audio_write_cycle=beam.cpu_cycles;
+  if(audio_enabled)paula.now=beam.cpu_cycles;
+  return;
+ }
+#endif
  while(copper.next_tick<=beam.cpu_cycles){
   BeamClock at={copper.next_tick};
   audio_write_cycle=at.cpu_cycles;
