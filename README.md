@@ -1,6 +1,10 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
-**Private updates on macOS** · In builds with Sparkle enabled, connect the signed private feed with **Choose Updates Folder…**. Select **Include Beta Updates** to receive beta offers alongside regular updates. Clear the checkmark to stop receiving new beta offers. This does not roll back an installed update. Faithful and NC-29 test builds keep updates disabled. Developers can run `make private-updates-check` with `SPARKLE_DIR` pointing to the folder containing Sparkle.framework.
+**Private updates on macOS** · In builds with Sparkle enabled, open **Choose Updates Folder…** and select the locally synchronized folder with `appcast.xml` and its packages. Lotus reads the catalogue in the background. If a package is missing or incomplete, make the folder available offline and try again. Your previous selection stays in place. If Sparkle is already connected, a new selection takes effect when you next open the app so current downloads can finish.
+
+Select **Include Beta Updates** to receive previews alongside regular updates. Clear the checkmark to stop receiving new beta offers. This does not roll back an installed update. Faithful and NC-29 test builds keep updates disabled.
+
+Developers can run `make private-updates-check` with `SPARKLE_DIR` pointing to the folder containing Sparkle.framework. To inspect a local catalogue without launching the game or installing a package, run `DYLD_FRAMEWORK_PATH="$SPARKLE_DIR" build/private-updates-test "/path/to/updates"`. This checks the primary package names, sizes and signature format. Sparkle authenticates signatures during its own update process.
 
 The [experimental NC-29 timer](qualification/nc29/README.md#optional-main-thread-tick-experiment) is available for macOS testing. Leave it off for normal play.
 

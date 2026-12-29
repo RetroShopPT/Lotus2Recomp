@@ -1,3 +1,11 @@
+# Private update folder checks · 2026-12-29
+
+Manual folder selection now checks the private RSS catalogue and each primary enclosure off the main thread. A package must have a relative allowlisted name, a correctly formatted signature, and a matching regular file and length. Unavailable or incomplete selections leave the old choice intact. A replacement chosen while connected is saved for the next launch so Sparkle can finish its current session. Startup discovery and the Faithful and NC-29 update policy are unchanged.
+
+On Apple M1 Pro with Sparkle 2.10.1, `make private-updates-check` passed including missing, partial and linked files, wrong URLs, bad signature shape, opt-in and asynchronous selection failure. The read-only CLI passed on three locally staged update folders for versions 0.37 through 0.39. The Sparkle preview passed Swift type checking with existing audio deprecation warnings. Neither the preflight nor these tests authenticate signatures. Next, exercise the change of folder between launches with a signed private beta on an isolated profile. No feed or release was changed.
+
+---
+
 # Private Sparkle channel selection · 2026-12-29
 
 Update-enabled previews offer an explicit beta opt-in once the private folder connects. A fresh preference avoids silently enrolling users who had a dormant experimental flag set. An invalid selection no longer overwrites the last folder. A failed initial listener can be retried. Feed eligibility checks file metadata only. Sparkle still handles signature verification.

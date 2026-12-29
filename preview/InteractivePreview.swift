@@ -851,24 +851,35 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     }
     @objc private func toggleUpdateDownloads(){sparkle.toggleDownloads();refreshSparkleMenu()}
     @objc private func chooseUpdatesFolder(){
-        guard !sparkle.active else {
-            let alert=NSAlert();alert.messageText="Updates folder already connected"
-            alert.informativeText="The selected folder is in use. Choose a new folder after restarting the application with the old folder unavailable."
-            alert.runModal();return
-        }
-        let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.canChooseFiles=false
-        panel.allowsMultipleSelection=false;panel.message="Select the locally synchronized private Lotus Updates folder containing appcast.xml."
-        guard panel.runModal() == .OK,let folder=panel.url else{return}
-        sparkle.start(folder:folder){[weak self] ok in
-            guard let self=self else{return}
-            if ok {
-                self.sparkle.rememberFolder(folder)
+        guard PreviewBuild.updatesAllowed, !sparkle.checkingFolder else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Select the locally synchronized Lotus updates folder containing appcast.xml and its packages."
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        let connected = sparkle.active
+        let previousTitle = updateMenu?.title
+        if !connected { updateMenu?.title = "Checking Updates Folder…" }
+        sparkle.chooseFolder(folder) { [weak self] issue in
+            guard let self = self else { return }
+            if let issue = issue {
+                if !connected { self.updateMenu?.title = previousTitle ?? "Choose Updates Folder…" }
+                let alert = NSAlert()
+                alert.messageText = "Updates folder not changed"
+                alert.informativeText = issue.rawValue
+                alert.runModal()
+            } else if connected {
+                let alert = NSAlert()
+                alert.messageText = "Updates folder saved"
+                alert.informativeText = "The new folder will be used next time you open Lotus. Current downloads can finish."
+                alert.runModal()
+            } else {
                 self.updateMenu?.title = "Check for Updates…"
                 self.downloadsMenu?.isHidden = false
                 self.refreshSparkleMenu()
                 self.sparkle.check()
             }
-            else{let alert=NSAlert();alert.messageText="Updates unavailable";alert.informativeText="Verify that the signed feed and archives are available offline in the selected folder.";alert.runModal()}
         }
     }
 

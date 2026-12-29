@@ -84,6 +84,46 @@ final class PrivateUpdateServer {
         c.send(content:response,completion:.contentProcessed{_ in c.cancel()})
     }
 }
+// Manual folder selection only. Read the small feed off the UI thread, then
+// inspect archive metadata without downloading or unpacking the game.
+enum PrivateFeedIssue: String, Error {
+    case unavailable = "Choose the folder containing appcast.xml. Make that file available offline and try again."
+    case invalid = "The catalogue could not be read as a Lotus update feed. Wait for synchronization or select the original folder."
+    case wrongArchive = "The catalogue must reference a local Ultimate Lotus 2 update with a signature and file size. Select the complete Lotus updates folder."
+    case incomplete = "An update package is missing or still syncing. Make the whole folder available offline, wait for synchronization and retry."
+    case connection = "The local updater could not start. Wait a moment and select the folder again."
+}
+
+enum PrivateFeedCheck {
+    static func issue(in folder: URL) -> PrivateFeedIssue? {
+        let file = folder.appendingPathComponent("appcast.xml")
+        guard UltimateSparkleUpdates.hasFeed(in: folder),
+              let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return .unavailable }
+        guard let text = String(data: data, encoding: .utf8), !text.contains("<!DOCTYPE"),
+              let doc = try? XMLDocument(data: data, options: .nodeLoadExternalEntitiesNever),
+              let rss = doc.rootElement(), rss.name == "rss",
+              let channel = rss.elements(forName: "channel").first else { return .invalid }
+        let items = channel.elements(forName: "item")
+        guard !items.isEmpty else { return .invalid }
+        for item in items {
+            guard let archive = item.elements(forName: "enclosure").first,
+                  let name = archive.attribute(forName: "url")?.stringValue,
+                  name != "appcast.xml", PrivateUpdateServer.allowed(name),
+                  let length = archive.attribute(forName: "length")?.stringValue,
+                  let bytes = Int(length), bytes > 0, bytes <= 128 * 1024 * 1024,
+                  let signature = archive.attribute(forLocalName: "edSignature",
+                      uri: "http://www.andymatuschak.org/xml-namespaces/sparkle")?.stringValue,
+                  Data(base64Encoded: signature)?.count == 64 else { return .wrongArchive }
+            let url = folder.appendingPathComponent(name)
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+                  values.isRegularFile == true, values.isSymbolicLink != true,
+                  values.fileSize == bytes else { return .incomplete }
+        }
+        // Sparkle itself must authenticate the feed and payload.
+        return nil
+    }
+}
+
 final class UltimateSparkleUpdates:NSObject,SPUUpdaterDelegate,SPUStandardUserDriverDelegate {
     private let settings:UserDefaults
     private var server:PrivateUpdateServer?
@@ -125,7 +165,31 @@ final class UltimateSparkleUpdates:NSObject,SPUUpdaterDelegate,SPUStandardUserDr
         }
         return Self.defaultFolder()
     }
-    func rememberFolder(_ folder:URL){settings.set(folder.path,forKey:"LotusUpdatesFolder")}
+    private(set) var checkingFolder = false
+    func chooseFolder(_ folder: URL, ready: @escaping (PrivateFeedIssue?) -> Void) {
+        guard !checkingFolder, server == nil || active else { ready(.connection); return }
+        checkingFolder = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let issue = PrivateFeedCheck.issue(in: folder)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                if let issue = issue {
+                    self.checkingFolder = false
+                    ready(issue)
+                    return
+                }
+                let finish: (Bool) -> Void = { [weak self] ok in
+                    guard let self = self else { return }
+                    self.checkingFolder = false
+                    if ok { self.settings.set(folder.path, forKey: "LotusUpdatesFolder") }
+                    ready(ok ? nil : .connection)
+                }
+                // Do not change the feed beneath a running Sparkle session.
+                if self.active { finish(true) }
+                else { self.start(folder: folder, ready: finish) }
+            }
+        }
+    }
     func start(folder:URL?,probe:Bool=false,installTest:Bool=false,ready:@escaping(Bool)->Void){
         guard controller==nil,server==nil else{ready(active);return}
         self.probe=probe;self.installTest=installTest
