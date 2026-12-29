@@ -95,7 +95,7 @@ def windowed(path, version):
     delta=float(last["time"])-float(first["time"])
     def change(key):
         return int(last[key])-int(first[key])
-    early,shown={},{}
+    early,shown,preencode={},{},{}
     for r in records(lines,"NC_PRESENT"):
         field=int(r["field"])
         if not START<=field<=END:
@@ -103,6 +103,7 @@ def windowed(path, version):
         a,b,c=(float(r[k]) for k in ("port","submit","end"))
         require(field not in early and 0<a<=b and math.isfinite(b),"invalid field or command clock")
         early[field]=(b-a)*1000
+        preencode[field]=b
         if math.isfinite(c) and c>=b:
             shown[field]=(c-a)*1000
     require(early and min(early)<START+120 and max(early)>END-120,"missing latency coverage")
@@ -115,8 +116,24 @@ def windowed(path, version):
     if flow:
         result["flow_ms"]=flow_stats(flow)
     draws,totals=records(lines,"NC_DRAW"),records(lines,"NC_DRAW_TOTAL")
+    submissions=len(early)
     if draws or totals:
         result["draw_ms"]=draw_stats(draws,totals)
+        # One NC_DRAW per successful first submission. A missing callback
+        # must not silently improve the presentation validity ratio.
+        timed={int(d["field"]):d for d in draws if START<=int(d["field"])<=END}
+        require(preencode.keys()<=timed.keys(),"callback without a draw")
+        for field,stamp in preencode.items():
+            d=timed[field]
+            require(float(d["acquired"])<=stamp<=float(d["submitted"]),
+                    "pre-encode clock outside draw")
+        submissions=len(timed)
+        result["missing_callbacks"]=submissions-len(early)
+        result["valid_draws_pct"]=round(100*len(shown)/submissions,4)
+        if flow:
+            accepted={int(r["field"]):float(r["accepted"]) for r in flow}
+            result["draw_ms"]["accepted_to_draw"]=stats(
+                (float(d["begin"])-accepted[f])*1000 for f,d in timed.items())
     result["fps_intervals"]=len(fps)-1
     result["below_50_fps"]=sum(
         (int(y["rendered"])-int(x["rendered"]))/(float(y["time"])-float(x["time"]))<50
@@ -126,7 +143,7 @@ def windowed(path, version):
     result["observed_fields_pct"]=round(100*len(early)/total,4)
     result["valid_callbacks_pct"]=round(100*len(shown)/len(early),4)
     result["presented_fields_pct"]=round(100*len(shown)/total,4)
-    if cadence_ok and len(shown)*100>=95*len(early):
+    if cadence_ok and len(shown)*100>=95*submissions:
         result["port_to_present_ms"]=stats(shown.values())
     return result
 

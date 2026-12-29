@@ -40,6 +40,21 @@ class WatchTests(unittest.TestCase):
             visible.run(self.root,self.disk,False)
         return launches
 
+    def test_preflight(self):
+        samples="CPU usage: 97% user, 2% sys, 1% idle\nCPU usage: 32% user, 8% sys, 60% idle\n"
+        with patch.object(visible.subprocess,"check_output",return_value=samples):
+            self.assertEqual(visible.idle_percent(),60)
+        with patch.object(visible.subprocess,"check_output",return_value="CPU usage: 89% idle"):
+            with self.assertRaises(ValueError):
+                visible.idle_percent()
+
+    def test_headroom_and_lock_during_sampling(self):
+        with patch.object(visible,"available",side_effect=[True,True,False,True,True]), \
+                patch.object(visible,"idle_percent",side_effect=[29,80,30]):
+            self.assertFalse(visible.can_start(30))
+            self.assertFalse(visible.can_start(30))
+            self.assertTrue(visible.can_start(30))
+
     def test_locked_or_brief_unlock(self):
         self.assertEqual(self.exercise([False]),[])
         self.assertEqual(self.exercise([True,False]),[])

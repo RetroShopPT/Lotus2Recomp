@@ -10,6 +10,7 @@ from analyse import START, END, records, require, windowed
 def breakdown(lines, presentation_ok):
     """Split the slowest observed sample at its own boundaries, never at separate maxima."""
     flow = {int(r["field"]): r for r in records(lines, "NC_FLOW")}
+    draws = {int(r["field"]): r for r in records(lines, "NC_DRAW")}
     peaks = {}
     for row in records(lines, "NC_PRESENT"):
         field = int(row["field"])
@@ -21,8 +22,19 @@ def breakdown(lines, presentation_ok):
         ready, accepted = (float(item[k]) for k in ("ready", "accepted"))
         require(0 < port == float(item["port"]) <= ready <= accepted <= submit
                 and math.isfinite(submit), "mismatched field clocks")
-        parts = {"worker": ready-port, "main_handoff": accepted-ready,
-                 "accepted_to_preencode": submit-accepted}
+        parts = {"worker": ready-port, "main_handoff": accepted-ready}
+        if draws:
+            require(field in draws, "missing draw sample")
+            begin, acquired, returned = (float(draws[field][k])
+                                         for k in ("begin", "acquired", "submitted"))
+            require(accepted <= begin <= acquired <= submit <= returned
+                    and math.isfinite(returned), "mismatched draw clocks")
+            parts.update(accepted_to_draw=begin-accepted, drawable_acquire=acquired-begin,
+                         acquired_to_preencode=submit-acquired)
+            # The CPU can return after presentation. Do not add encoding
+            # time to the overlapping pre-encode to presentation span.
+        else:
+            parts["accepted_to_preencode"] = submit-accepted
         for name, stop in (("preencode", submit), ("presentation", end)):
             if name == "presentation":
                 if not presentation_ok or not math.isfinite(end) or end < submit:

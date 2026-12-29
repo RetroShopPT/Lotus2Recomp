@@ -24,6 +24,20 @@ class PairTests(unittest.TestCase):
                          accepted_to_preencode=5, preencode_to_present=32, total=40))
         self.assertNotIn("presentation", pair.breakdown(SAMPLES, False))
 
+    def test_draw_split_on_same_sample(self):
+        rows = SAMPLES + [
+            "NC_DRAW field=2260 begin=1.012 acquired=1.014 submitted=1.016",
+            "NC_DRAW field=2261 begin=2.004 acquired=2.007 submitted=2.041",
+        ]
+        peak = pair.breakdown(rows, True)["presentation"]
+        self.assertEqual(peak, dict(worker=2, main_handoff=1, accepted_to_draw=1,
+                                   drawable_acquire=3, acquired_to_preencode=1,
+                                   preencode_to_present=32, total=40))
+        with self.assertRaises(ValueError):
+            pair.breakdown(rows[:-1], True)
+        with self.assertRaises(ValueError):
+            pair.breakdown(rows[:-1] + [rows[-1].replace("2.004", "2.002")], True)
+
     def test_clock_mismatch(self):
         for bad in ("port=1.001 submit=1.015", "port=1 submit=1.009"):
             with self.assertRaises(ValueError):

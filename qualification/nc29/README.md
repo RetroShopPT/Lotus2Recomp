@@ -81,7 +81,7 @@ UndefinedBehaviorSanitizer passed 521,720 synthetic Copper ticks and
 checks cover changing WAIT pairs, the final WAIT, skipped instructions,
 BFD, PAL/NTSC clocks, DMA disable, blocked reads and field wrap.
 The GRID workers received only the source and synthetic tests.
-Run `python3 -B qualification/nc29/test_analyse.py` for nine aggregation
+Run `python3 -B qualification/nc29/test_analyse.py` for aggregation
 and error-handling checks. A failed stage or wrong version rejects the
 log. A final cadence failure emits diagnostic metrics and returns 8.
 Use `--require-present` with the windowed analyser to return 9 when a
@@ -167,9 +167,10 @@ Report three coverage ratios for the timed driving window.
 - Valid callbacks divide valid presentation timestamps by callbacks.
 - Presented fields divide those valid timestamps by all 12,524 fields.
 
-The presentation estimate requires the cadence audit and at least
-95% valid callbacks. A single bound on callback quality cannot tell
-how many guest fields were actually observed. Check all three ratios.
+The legacy presentation estimate requires the cadence audit and at
+least 95% valid callbacks. For newer builds see the draw checks below.
+A single bound on callback quality cannot tell how many guest fields
+were actually observed. Check all three ratios.
 The analyser still reports pre-encode timings when cadence fails.
 
 ### Offscreen observations on Apple M1 Pro
@@ -205,5 +206,35 @@ was outside these host tests.
 
 See the [PAL measurements and peak breakdown](PAL-PAIR.md) for the signed
 86eb877 pair. Run `python3 -B qualification/nc29/pair.py "$out"` on the
-completed local session. The pair audit adds three tests to the original
-13. It never launches an app or modifies the session.
+completed local session. The audit never launches an app or modifies
+the session.
+
+## Checking CPU load and matching Metal events
+
+For a fresh pair, the optional `--min-idle 35` argument to `visible.py`
+requires two checks with at least 35% CPU idle before each launch.
+Each check discards the initial cumulative sample from macOS top and
+rechecks console availability. The checks are eight seconds apart.
+With `--watch`, a busy or unavailable console defers the next check
+by 30 seconds. The default of zero skips CPU sampling. These checks
+do not control load during the stage or measure GPU utilisation.
+Keep each session private and separate. Never reuse an interrupted
+run or relaunch a completed pair.
+
+For instrumented builds, match the first submitted draw for each
+field to its presentation callback. The analyser checks the draw
+clock against the pre-encode stamp, counts missing callbacks and
+requires valid times for at least 95% of these submissions. Older
+builds have only the callback denominator. Both require cadence.
+The fraction of all driving fields represented remains separate.
+
+`pair.py` splits the peak using clocks from that same field. Time from
+packet acceptance to drawing includes host work and scheduling. Time
+acquiring the drawable covers the descriptor and drawable requests.
+The subsequent pre-encode to presentation span overlaps encoding and
+submission. The CPU may return after presentation, so adding its
+duration again would double count. Legacy logs retain a single
+acceptance to pre-encode span.
+
+Run `python3 -B -m unittest discover -s qualification/nc29` on POSIX.
+Windows can run the analyser and pair tests without the POSIX watcher.

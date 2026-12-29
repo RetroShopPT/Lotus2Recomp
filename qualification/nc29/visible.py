@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import sys
 import time
@@ -34,7 +35,27 @@ def update(path,data):
     temp.replace(path)
 
 
-def run(directory,disk,watch):
+def idle_percent():
+    # Ignore top's initial, cumulative sample. Never poll top during a stage.
+    raw=subprocess.check_output(["/usr/bin/top","-l","2","-s","1","-n","0"],
+                                env=dict(os.environ,LC_ALL="C"),text=True,timeout=12)
+    values=re.findall(r"^CPU usage:.*?([0-9.]+)%\s+idle",raw,re.MULTILINE)
+    if len(values)!=2 or not 0<=float(values[-1])<=100:
+        raise ValueError("Missing or invalid CPU idle sample")
+    return float(values[-1])
+
+
+def can_start(min_idle):
+    if not available():
+        return False
+    if not min_idle:
+        return True
+    idle=idle_percent()
+    print("Preflight CPU idle %.2f%%"%idle,flush=True)
+    return idle>=min_idle and available()
+
+
+def run(directory,disk,watch,min_idle=0):
     state=directory/"visible.json"
     with (directory/"session.lock").open("a") as lock:
         try:
@@ -58,12 +79,12 @@ def run(directory,disk,watch):
                 data.update(state="waiting",version=v)
                 update(state,data)
                 while True:
-                    if available():
+                    if can_start(min_idle):
                         time.sleep(8)
-                        if available():
+                        if can_start(min_idle):
                             break
                     if not watch:
-                        print("Screen unavailable")
+                        print("Waiting for console or CPU headroom")
                         return
                     time.sleep(30)
                 app=directory/("pkg"+v)/"Ultimate Lotus 2 Faithful.app"
@@ -102,12 +123,16 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check",action="store_true")
     parser.add_argument("--watch",action="store_true")
+    parser.add_argument("--min-idle",type=int,default=0,metavar="PERCENT",
+                        help="minimum CPU idle percentage before each stage, 0 disables sampling")
     parser.add_argument("--directory",type=Path)
     parser.add_argument("--disk",type=Path)
     args=parser.parse_args()
+    if not 0<=args.min_idle<=100:
+        parser.error("--min-idle must be in [0,100]")
     if args.check:
-        print("available",available())
+        print("available",can_start(args.min_idle))
     elif args.disk is None or args.directory is None:
         parser.error("--directory and --disk are required")
     else:
-        run(args.directory,args.disk,args.watch)
+        run(args.directory,args.disk,args.watch,args.min_idle)

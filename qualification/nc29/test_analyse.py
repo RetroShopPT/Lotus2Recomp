@@ -99,16 +99,67 @@ class TimingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             analyse.flow_stats(rows)
 
+    def instrument(self, missing=0, no_time=0):
+        self.write(no_time)
+        rows=analyse.records(self.log.read_text().splitlines(),"NC_PRESENT")
+        with self.log.open("a") as out:
+            out.write(f"NC_DRAW_TOTAL count={len(rows)+missing} overflow=0\n")
+            for i,r in enumerate(rows):
+                port=float(r["port"])
+                out.write(f'NC_DRAW field={r["field"]} begin={port} acquired={port+.001} '
+                          f'submitted={port+.025}\n')
+                if i<missing:
+                    out.write(f'NC_DRAW field={int(r["field"])+1} begin={port+.03} '
+                              f'acquired={port+.10} submitted={port+.11}\n')
+
     @patch.object(analyse.realtime,"check")
     def test_draw_breakdown(self, check):
-        self.write(0)
-        with self.log.open("a") as out:
-            out.write("NC_DRAW_TOTAL count=2 overflow=0\n")
-            out.write("NC_DRAW field=2260 begin=10.000 acquired=10.001 submitted=10.003\n")
-            out.write("NC_DRAW field=2261 begin=10.020 acquired=10.090 submitted=10.094\n")
-        d=analyse.windowed(self.log,"29")["draw_ms"]
+        self.instrument(missing=1)
+        result=analyse.windowed(self.log,"29")
+        d=result["draw_ms"]
         self.assertEqual(d["drawable_acquire"]["max"],70)
-        self.assertEqual(d["encode_submit"]["p95"],4)
+        self.assertEqual(d["encode_submit"]["p95"],24)
+        self.assertEqual(result["missing_callbacks"],1)
+        self.assertIsNotNone(result["port_to_present_ms"])
+
+    @patch.object(analyse,"START",1)
+    @patch.object(analyse,"END",20)
+    @patch.object(analyse.realtime,"check")
+    def test_delay_before_drawing(self, check):
+        self.instrument()
+        rows=analyse.records(self.log.read_text().splitlines(),"NC_PRESENT")
+        with self.log.open("a") as out:
+            for r in rows:
+                t=float(r["port"])
+                out.write(f'NC_FLOW field={r["field"]} queued={t-.001} port={t} '
+                          f'ready={t} accepted={t+.0002}\n')
+        original=self.log.read_text()
+        with self.assertRaises(ValueError):
+            analyse.windowed(self.log,"29")
+        for r in rows:
+            t=float(r["port"])
+            original=original.replace(f"begin={t} ",f"begin={t+.0008} ")
+        self.log.write_text(original)
+        self.assertEqual(analyse.windowed(self.log,"29")["draw_ms"]["accepted_to_draw"]["p95"],.6)
+
+    @patch.object(analyse.realtime,"check")
+    def test_missing_and_invalid_callbacks(self, check):
+        for missing,invalid in ((1,1),(2,0),(0,1)):
+            self.instrument(missing,invalid)
+            result=analyse.windowed(self.log,"29")
+            self.assertGreaterEqual(result["valid_callbacks_pct"],95)
+            self.assertEqual(result["valid_draws_pct"],round(100*(20-invalid)/(20+missing),4))
+            self.assertEqual(result["port_to_present_ms"] is None,missing+invalid>1)
+
+    @patch.object(analyse.realtime,"check")
+    def test_mismatched_draw(self, check):
+        self.instrument()
+        original=self.log.read_text()
+        for src,dst in (("NC_DRAW field=2260","NC_DRAW field=2261"),
+                        ("acquired=10.001","acquired=10.002")):
+            self.log.write_text(original.replace(src,dst))
+            with self.assertRaises(ValueError):
+                analyse.windowed(self.log,"29")
 
     def test_invalid_draws(self):
         row=dict(field=2260,begin=1,acquired=2,submitted=3)
