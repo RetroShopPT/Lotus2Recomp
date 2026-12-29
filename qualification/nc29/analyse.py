@@ -22,7 +22,7 @@ def require(cond, message):
 def stats(values):
     ordered = sorted(values)
     require(ordered and all(math.isfinite(x) and x >= 0 for x in ordered), "bad durations")
-    result = {"n": len(ordered)}
+    result = {"n": len(ordered), "max": round(ordered[-1],4)}
     for pct in (50,95,99):
         result["p"+str(pct)] = round(ordered[math.ceil(pct*len(ordered)/100)-1],4)
     return result
@@ -53,6 +53,23 @@ def flow_stats(rows):
         result[label]=dict(stats(v for v,_ in values),max=round(worst,4),
                            worst_field=field,over_50ms=sum(v>50 for v,_ in values))
     return result
+
+
+def draw_stats(rows, totals):
+    require(len(totals)==1 and int(totals[0]["overflow"])==0
+            and int(totals[0]["count"])==len(rows),"incomplete draw timing")
+    acquire,encode=[],[]
+    previous=last=0
+    for row in rows:
+        field=int(row["field"])
+        start,ready,end=(float(row[k]) for k in ("begin","acquired","submitted"))
+        require(previous<field and 0<start<=ready<=end and math.isfinite(end)
+                and start>=last,"invalid draw timing")
+        previous,last=field,end
+        if START<=field<=END:
+            acquire.append((ready-start)*1000)
+            encode.append((end-ready)*1000)
+    return {"drawable_acquire":stats(acquire),"encode_submit":stats(encode)}
 
 
 def windowed(path, version):
@@ -97,11 +114,19 @@ def windowed(path, version):
     flow=records(lines,"NC_FLOW")
     if flow:
         result["flow_ms"]=flow_stats(flow)
+    draws,totals=records(lines,"NC_DRAW"),records(lines,"NC_DRAW_TOTAL")
+    if draws or totals:
+        result["draw_ms"]=draw_stats(draws,totals)
     result["fps_intervals"]=len(fps)-1
     result["below_50_fps"]=sum(
         (int(y["rendered"])-int(x["rendered"]))/(float(y["time"])-float(x["time"]))<50
         for x,y in zip(fps,fps[1:]))
-    if len(shown)>=0.95*len(early):
+    # Callback validity and sampling coverage have different denominators.
+    total=END-START+1
+    result["observed_fields_pct"]=round(100*len(early)/total,4)
+    result["valid_callbacks_pct"]=round(100*len(shown)/len(early),4)
+    result["presented_fields_pct"]=round(100*len(shown)/total,4)
+    if cadence_ok and len(shown)*100>=95*len(early):
         result["port_to_present_ms"]=stats(shown.values())
     return result
 
@@ -118,9 +143,13 @@ def offscreen(path, version):
             if START<=int(field)<=END:
                 rows.append((int(field),float(a),float(b),float(c),float(gpu)))
     require([r[0] for r in rows]==list(range(START,END+1)),"missing raster")
-    require(all(0<a<=b<=c and gpu>=0 for _,a,b,c,gpu in rows),"invalid GPU clock")
+    require(all(0<a<=b<=c and math.isfinite(c) and gpu>=0 and math.isfinite(gpu)
+                for _,a,b,c,gpu in rows),"invalid GPU clock")
     require(all(x[3]<=y[1] for x,y in zip(rows,rows[1:])),"overlapping fields")
-    return {"version":version,"throughput_fps":round((len(rows)-1)/(rows[-1][3]-rows[0][3]),4),
+    elapsed=rows[-1][3]-rows[0][3]
+    require(elapsed>0,"empty GPU interval")
+    return {"version":version,"throughput_fps":round((len(rows)-1)/elapsed,4),
+            "over_20ms":sum(c-a>0.020 for _,a,_,c,_ in rows),
             "port_to_rgba_ms":stats((b-a)*1000 for _,a,b,_,_ in rows),
             "port_to_metal_done_ms":stats((c-a)*1000 for _,a,_,c,_ in rows),
             "gpu_ms":stats(g for *_,g in rows if g>0) if any(r[-1]>0 for r in rows) else None}

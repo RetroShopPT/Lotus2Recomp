@@ -424,6 +424,12 @@ display-d16-check: | $(BUILD)
 		-o $(BUILD)/display-d16-test
 	$(BUILD)/display-d16-test
 
+.PHONY: display-nc29-check
+display-nc29-check: display-d7-check display-d8-check display-d9-check display-d10-check display-d11-check display-d13-check | $(BUILD)
+	$(SWIFTC) -swift-version 5 -O -framework Metal -framework QuartzCore preview/DisplayD7.swift display-tests/DrawablePoolTest.swift -o $(BUILD)/display-nc29-pool-test
+	$(BUILD)/display-nc29-pool-test
+	$(PYTHON) -B -m unittest discover -s qualification/nc29
+
 .PHONY: display-d13-check
 display-d13-check: | $(BUILD)
 	$(PYTHON) display-tests/test_display_evidence.py

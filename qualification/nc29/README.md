@@ -81,7 +81,7 @@ UndefinedBehaviorSanitizer passed 521,720 synthetic Copper ticks and
 checks cover changing WAIT pairs, the final WAIT, skipped instructions,
 BFD, PAL/NTSC clocks, DMA disable, blocked reads and field wrap.
 The GRID workers received only the source and synthetic tests.
-Run `python3 -B qualification/nc29/test_analyse.py` for six aggregation
+Run `python3 -B qualification/nc29/test_analyse.py` for nine aggregation
 and error-handling checks. A failed stage or wrong version rejects the
 log. A final cadence failure emits diagnostic metrics and returns 8.
 Use `--require-present` with the windowed analyser to return 9 when a
@@ -124,7 +124,7 @@ includes any early worker setup. No outlier rejection is applied.
 
 The Mac, Windows and Linux workers ran the same three files by SHA-256.
 Each passed the Copper and Blitter tests plus 131,072 clock cases.
-Run `python3 -B -m unittest discover -s qualification/nc29` for six
+Run `python3 -B -m unittest discover -s qualification/nc29` for nine
 analysis tests and four watcher tests. The watcher tests use temporary
 fixtures and mock launches.
 
@@ -146,3 +146,57 @@ coverage both pass.
 python3 -B qualification/nc29/visible.py --check
 python3 -B qualification/nc29/visible.py --directory "$out" --disk "$PRIVATE_ADF" --watch
 ```
+
+## Metal timing and the second offscreen comparison
+
+The NC-29 experiment now includes the display diagnostics from
+`2693acc`. Recent timings use bounded rings and keep the peak until
+reset. Setting `LOTUS_ADAPTIVE_DRAWABLES=1` opts into changing the
+layer pool while the presenter is idle. The default is off. This
+switch leaves the in-flight limit and emulated clocks unchanged.
+
+The benchmark records drawable acquisition and command encoding
+plus submission on the first submitted draw for a field. Both times
+are host durations. They do not measure display latency. Builds before
+this merge lack those two series. Keep them absent when reanalysing
+older logs. The signed pair at `86eb877` can finish independently.
+
+Report three coverage ratios for the timed driving window.
+
+- Observed fields divide fields with a callback by all 12,524 fields.
+- Valid callbacks divide valid presentation timestamps by callbacks.
+- Presented fields divide those valid timestamps by all 12,524 fields.
+
+The presentation estimate requires the cadence audit and at least
+95% valid callbacks. A single bound on callback quality cannot tell
+how many guest fields were actually observed. Check all three ratios.
+The analyser still reports pre-encode timings when cadence fails.
+
+### Offscreen observations on Apple M1 Pro
+
+Each row measures one complete PAL stage using the same scripted
+input. All 255 checkpoint rows per run matched the headless reference.
+Throughput covers 12,524 driving fields without the window or pacing.
+The times run from command sampling to synchronous Metal completion.
+The last column counts individual durations strictly above 20 ms.
+
+| Lotus | Order | NC | Fields/s | Median ms | p95 ms | p99 ms | Peak ms | Over 20 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| c32cfb5 | 1 | 29 | 173.1820 | 4.993 | 6.750 | 9.736 | 34.672 | 17 |
+| c32cfb5 | 2 | 28 | 178.1400 | 4.968 | 6.350 | 7.577 | 42.818 | 5 |
+| 86eb877 | 1 | 28 | 177.8057 | 5.000 | 6.198 | 7.132 | 23.339 | 2 |
+| 86eb877 | 2 | 29 | 179.7068 | 4.940 | 6.141 | 7.061 | 23.623 | 1 |
+
+NC-29 was 2.78% behind in the first pair and 1.07% ahead in the
+second. Both order and code changed. These runs cannot establish
+causation or qualify on-screen pacing. Keep the stable build unchanged.
+
+### Reproducible checks
+
+Run `make display-nc29-check` on macOS with Metal. This runs D7–D11,
+D13, 576 layer policy cases, 1,200 timing intervals and the Python
+suite. The Mac, both Linux x86 hosts and a Raspberry Pi on AArch64
+passed 13 tests. Windows passed all nine analyser tests. The other
+four use POSIX locking. Independent arithmetic checks covered 25,048
+cases at and just below the validity threshold. Hardware synthesis
+was outside these host tests.

@@ -1,6 +1,6 @@
 # Ultimate Lotus 2 — Amiga recompilation research
 
-**[NC-29 compatibility experiment](qualification/nc29/README.md)** uses the Copper WAIT and Blitter word kernels with the existing Lotus calendar. Both builds buffer per-field timings to separate simulation, main-thread delays and Metal presentation. The first locked-console measurements failed the cadence audit. A single visible pair can run after unlock.
+**[NC-29 compatibility experiment](qualification/nc29/README.md)** uses the Copper WAIT and Blitter word kernels with the existing Lotus calendar. Both builds buffer per-field timings to separate simulation, main-thread delays and Metal presentation. [The offscreen pairs](qualification/nc29/README.md#offscreen-observations-on-apple-m1-pro) matched all 255 checkpoints. The first locked-console measurements failed the cadence audit. A single visible pair can run after unlock.
 
 **[First PAL stage completed](qualification/faithful/README.md#first-stage-pal-regression)** · Faithful and C14 crossed the finish line at the same guest field with two seconds left. The regression checks the on-screen finish banner and all 255 parity samples. The same field-indexed recording did not finish on Musashi.
 

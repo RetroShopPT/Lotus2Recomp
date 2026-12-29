@@ -35,6 +35,20 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(result["port_to_present_ms"]["p50"],30)
         self.assertEqual(result["valid_presentations"],19)
         self.assertTrue(check.call_args.kwargs["require_stage"])
+        self.assertEqual(result["valid_callbacks_pct"],95)
+        self.assertEqual(result["observed_fields_pct"],round(2000/12524,4))
+        self.assertEqual(result["presented_fields_pct"],round(1900/12524,4))
+
+    @patch.object(analyse.realtime,"check")
+    def test_bad_cadence_hides_even_complete_presentations(self, check):
+        self.write(0)
+        check.side_effect=ValueError("cadence outside tolerance")
+        result=analyse.windowed(self.log,"29")
+        self.assertFalse(result["cadence_passed"])
+        self.assertIsNone(result["port_to_present_ms"])
+        self.assertEqual(result["valid_callbacks_pct"],100)
+        self.assertEqual(result["valid_presentations"],20)
+        self.assertEqual(result["port_to_preencode_ms"]["max"],20)
 
     @patch.object(analyse.realtime,"check")
     def test_zero_and_cadence(self, check):
@@ -85,6 +99,25 @@ class TimingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             analyse.flow_stats(rows)
 
+    @patch.object(analyse.realtime,"check")
+    def test_draw_breakdown(self, check):
+        self.write(0)
+        with self.log.open("a") as out:
+            out.write("NC_DRAW_TOTAL count=2 overflow=0\n")
+            out.write("NC_DRAW field=2260 begin=10.000 acquired=10.001 submitted=10.003\n")
+            out.write("NC_DRAW field=2261 begin=10.020 acquired=10.090 submitted=10.094\n")
+        d=analyse.windowed(self.log,"29")["draw_ms"]
+        self.assertEqual(d["drawable_acquire"]["max"],70)
+        self.assertEqual(d["encode_submit"]["p95"],4)
+
+    def test_invalid_draws(self):
+        row=dict(field=2260,begin=1,acquired=2,submitted=3)
+        for rows,totals in (([row],[]),([row],[dict(count=1,overflow=1)]),
+                            ([row,row],[dict(count=2,overflow=0)]),
+                            ([dict(row,begin=3)],[dict(count=1,overflow=0)])):
+            with self.assertRaises(ValueError):
+                analyse.draw_stats(rows,totals)
+
     def test_offscreen(self):
         summary=("faithful firstFinish=14783 finishFields=305 commands=e8e03d28bfc2e6c\n"
                  "faithful pal fields=15300 valid=13956 dropped=0 inputs=23 retired=219024896\n")
@@ -94,6 +127,13 @@ class TimingTests(unittest.TestCase):
         result=analyse.offscreen(self.log,"28")
         self.assertEqual(result["port_to_rgba_ms"]["p95"],2.0)
         self.assertEqual(result["port_to_metal_done_ms"]["p50"],3.0)
+        self.assertEqual(result["over_20ms"],0)
+        n=analyse.END
+        rows[-1]=f"NC_GPU {n} {n} {n+.002} {n+.056} 0.6\n"
+        self.log.write_text("".join(rows)+summary)
+        changed=analyse.offscreen(self.log,"28")
+        self.assertEqual(changed["over_20ms"],1)
+        self.assertEqual(changed["port_to_metal_done_ms"]["max"],56)
         self.log.write_text("".join(rows[1:])+summary)
         with self.assertRaises(ValueError):
             analyse.offscreen(self.log,"28")

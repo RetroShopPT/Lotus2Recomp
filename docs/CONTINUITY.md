@@ -407,3 +407,11 @@ D28: synthetic offscreen Metal compute shader with exact RGBA8 reference and opt
 ## 16 December 2026 — Monica HD D29 host audio startup qualification
 
 D29 is host-only, based on the verified D28 host checkpoint, with an opt-in standalone synthetic real-time AVAudioEngine startup / pause / resume / shutdown test (`make audio-realtime-startup-check`). Eight muted PAL/NTSC starts passed twice; the prior D17 interactive IO-cycle exception was not reproduced, and no production behavior was changed. The true interactive root cause and actual gameplay/audio latency remain unverified. Read [D29](MONICA-HD-D29-AUDIO-STARTUP.md) before considering any audio lifecycle refactor.
+
+## 29 December 2026 — NC-29 Metal timing
+
+Integrated the separate Metal timing work at 2693acc with the experimental NC-29 host.
+The pool policy stays opt-in. The timing analyser withholds presentation latency when
+cadence fails. See [measurements and coverage](../qualification/nc29/README.md#metal-timing-and-the-second-offscreen-comparison).
+The signed visible comparison uses 86eb877 and ARK 03fc7c9. Reanalyse its logs
+with the current analyser once both stages finish. Preserve the release channel.

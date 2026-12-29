@@ -43,6 +43,7 @@ import Foundation
         submit(true, focused: true)
         precondition(p.sufficientCoverage && q.visibleDraws == 150 && q.focusedDraws == 1)
         precondition(report().contains("p95ms=8.333"))
+        precondition(report().contains("p99ms=8.333 maxSinceResetMS=8.333"))
         // An occluded interval with no draw must still invalidate the window.
         sample(false)
         sample()
@@ -79,6 +80,7 @@ import Foundation
         }
         precondition(report().contains("stable=true") && report().contains("coverageOK=false"))
         precondition(report().contains("zero=200") && report().contains("p95ms=na"))
+        precondition(report().contains("p99ms=na maxSinceResetMS=na"))
         print("PASS D13 visibility, occlusion between draws, focus, resize, screen, generations and timestamp coverage")
     }
 }

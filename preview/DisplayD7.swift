@@ -1,6 +1,41 @@
 import Foundation
 import Metal
 
+// A layer owns the pool of drawable textures. The engine's one- or
+// two-command in-flight gate remains independent. Never resize for transient
+// adaptive-queue changes, which would add churn during a missed deadline.
+enum LotusDrawablePool {
+    static func change(enabled:Bool, idle:Bool, synchronized:Bool,
+                       screenHz:Int, requestedHz:Int, lowLatency:Bool,
+                       current:Int)->Int? {
+        guard enabled, idle, screenHz>0, requestedHz>0 else{return nil}
+        let target=synchronized && !lowLatency && min(screenHz,requestedHz)>=90 ? 3:2
+        return current==target ? nil:target
+    }
+}
+
+// One bounded ring per metric. Preserve the maximum across window rotations.
+private struct LotusTimingWindow {
+    private let capacity:Int
+    private var values=[Double]()
+    private var next=0
+    private(set) var maximum:Double?
+    init(_ capacity:Int){self.capacity=capacity}
+    var count:Int{values.count}
+    mutating func record(_ seconds:Double){
+        maximum=max(maximum ?? seconds, seconds)
+        if values.count<capacity {values.append(seconds);return}
+        values[next]=seconds
+        next+=1
+        if next==capacity{next=0}
+    }
+    mutating func reset(){values.removeAll(keepingCapacity:true);next=0;maximum=nil}
+    var ordered:[Double]{values.sorted()}
+    static func milliseconds(_ seconds:Double?)->String{
+        seconds.map{String(format:"%.2f",$0*1000)} ?? "--"
+    }
+}
+
 // D7: host-only output policy. No changes to guest timing or raster.
 struct DisplayD7Settings:Equatable {
     var edrRequested=false
@@ -45,13 +80,13 @@ struct DisplayD7Pacing {
         submissions+=1
     }
     private var last:Double?
-    private var samples=[Double]()
+    private var samples=LotusTimingWindow(240)
     private(set) var target=120
     mutating func reset(fps:Int){
         generation &+= 1
         target=max(1,min(1000,fps));dropped=0;invalid=0;late=0;intervalCount=0
         submissions=0;callbacks=0;validTimestamps=0
-        last=nil;samples.removeAll(keepingCapacity:true)
+        last=nil;samples.reset()
     }
     mutating func record(time:Double,token:UInt64) {
         guard token==generation else{return}
@@ -64,21 +99,24 @@ struct DisplayD7Pacing {
             // A gap may reflect VRR, a pause or the compositor, not necessarily
             // an application drop. Label it late instead of inferring drops.
             if dt>1.5/Double(target){late+=1}
-            intervalCount+=1;samples.append(dt)
-            if samples.count>240{samples.removeFirst()}
+            intervalCount+=1;samples.record(dt)
         }
         validTimestamps+=1;last=time
     }
-    func percentile(_ p:Double)->Double? {
-        guard !samples.isEmpty,p.isFinite else{return nil}
-        let a=samples.sorted()
-        return a[Int((Double(a.count-1)*max(0,min(1,p))).rounded(.up))]*1000
+    private func sample(_ p:Double, in a:[Double])->Double? {
+        guard !a.isEmpty,p.isFinite else{return nil}
+        return a[Int((Double(a.count-1)*max(0,min(1,p))).rounded(.up))]
     }
+    func percentile(_ p:Double)->Double? {sample(p,in:samples.ordered).map{$0*1000}}
+    var maximumMS:Double?{samples.maximum.map{$0*1000}}
     var summary:String{
-        let p50=percentile(0.5).map{String(format:"%.2f",$0)} ?? "--"
-        let p95=percentile(0.95).map{String(format:"%.2f",$0)} ?? "--"
+        let sorted=samples.ordered
+        let p50=LotusTimingWindow.milliseconds(sample(0.5,in:sorted))
+        let p95=LotusTimingWindow.milliseconds(sample(0.95,in:sorted))
+        let p99=LotusTimingWindow.milliseconds(sample(0.99,in:sorted))
+        let worst=LotusTimingWindow.milliseconds(samples.maximum)
         let coverage=timestampCoverage.map{String(format:"%.1f%%",$0*100)} ?? "--"
-        return "Request \(target) Hz | recent p50/p95 \(p50)/\(p95) ms | late \(late) | no timestamp \(dropped) | invalid \(invalid) | n \(intervalCount) | submitted \(submissions) callbacks \(callbacks) valid \(validTimestamps) unobserved \(unobserved) coverage \(coverage)"
+        return "Request \(target) Hz | recent p50/p95 \(p50)/\(p95) ms | recent p99 \(p99) ms | max since reset \(worst) ms | late \(late) | no timestamp \(dropped) | invalid \(invalid) | n \(intervalCount) | submitted \(submissions) callbacks \(callbacks) valid \(validTimestamps) unobserved \(unobserved) coverage \(coverage)"
     }
 }
 
@@ -612,17 +650,19 @@ enum DisplayD10SmokeGate {
 // emulated clock. Main-thread draw and worker handoff durations measured
 // independently. Missing/invalid values do not become zero samples.
 struct DisplayD10Timing {
-    private var values=[Double]()
+    private var values=LotusTimingWindow(120)
     mutating func record(_ seconds:Double){
         guard seconds.isFinite,seconds>=0,seconds<=10 else{return}
-        values.append(seconds)
-        if values.count>120{values.removeFirst()}
+        values.record(seconds)
     }
-    mutating func reset(){values.removeAll(keepingCapacity:true)}
+    mutating func reset(){values.reset()}
     var count:Int{values.count}
-    var p90:Double?{
-        guard !values.isEmpty else{return nil}
-        let a=values.sorted();return a[(a.count*9+9)/10-1]*1000
+    var p90:Double?{count==0 ? nil:values.ordered[(count*9+9)/10-1]*1000}
+    var summary:String{
+        guard count>0 else{return "--"}
+        let ordered=values.ordered
+        let p90=ordered[(count*9+9)/10-1]
+        let p99=ordered[(count*99+99)/100-1]
+        return String(format:"%.2f ms (n=%d) p99 %.2f ms max %.2f ms",p90*1000,count,p99*1000,(values.maximum ?? 0)*1000)
     }
-    var summary:String{p90.map{String(format:"%.2f ms (n=%d)",$0,count)} ?? "--"}
 }
