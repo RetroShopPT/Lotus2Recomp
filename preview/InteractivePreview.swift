@@ -288,6 +288,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
     private var hidDescriptions: [(id: UInt64, model: String, connection: String, name: String)] = []
     private var inputRuntime=[AmigaControllerRuntime(),AmigaControllerRuntime()]
     private var resumeAfterConfiguration=false
+    private var windowDetails:LotusWindowDetails!
     private var pictureLabel:NSTextField?
     private var classicMode=false,hidAvailable=false,swapPorts=false,fireUsage:UInt32=0
     private var raceInputs:UInt32=0
@@ -372,21 +373,14 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         } else {
             window=NSWindow(contentRect:frame,styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
         }
-        window.title="Ultimate Lotus 2 for Mac — \(PreviewBuild.version)"
+        window.title="Ultimate Lotus 2"
         AmigaDemosceneTheme.apply(window)
         window.minSize=NSSize(width:840,height:440);window.center();window.delegate=self
         window.collectionBehavior.insert(.fullScreenPrimary)
-        let header=NSTextField(labelWithString:"ULTIMATE LOTUS 2  //  MAC")
-        AmigaDemosceneTheme.heading(header,size:26)
-        let stripe=AmigaDemosceneTheme.rule()
-        let buildLabel=NSTextField(labelWithString:"AMIGA RECOMP KIT   /   \(PreviewBuild.version.uppercased())   /   ARM64 • METAL")
-        AmigaDemosceneTheme.eyebrow(buildLabel)
-        statusLabel=NSTextField(labelWithString:"A carregar o motor de investigação…")
+        statusLabel=NSTextField(labelWithString:"A carregar…")
         statusLabel.font=NSFont.monospacedSystemFont(ofSize:11,weight:.regular)
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.textColor=AmigaDemosceneTheme.cyan
-        let help=NSTextField(labelWithString:"Setas / WASD • Espaço / Enter = Fire • Esc = Pausa • F1 = Quick Settings • ⌘, = Studio")
-        help.font=NSFont.systemFont(ofSize:12);help.textColor = .secondaryLabelColor
         game=GameView(frame:.zero,device:presenter.device)
         let d7env=ProcessInfo.processInfo.environment, d7=configuration.displayOptions
         // Read saved settings once; changing the Studio settings is deferred to
@@ -411,22 +405,24 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         settingsButton.imagePosition = .imageLeading
         let fullScreen=NSButton(title:"Full Screen",target:self,action:#selector(toggleFullScreen))
         let pause=NSButton(title:"Pause / Resume",target:self,action:#selector(pauseButton))
-        let engine=NSTextField(labelWithString:activeEngine.title);engine.font=NSFont.systemFont(ofSize:12,weight:.medium)
-        let picture=NSTextField(labelWithString:presenter.mode.name);picture.font=NSFont.systemFont(ofSize:12)
-        picture.textColor = .secondaryLabelColor;pictureLabel=picture
-        let toolbar=NSStackView(views:[settingsButton,fullScreen,pause,engine,picture])
-        toolbar.orientation = .horizontal;toolbar.alignment = .centerY;toolbar.spacing=8
-        toolbar.distribution = .fill
-        chromeViews=[header,buildLabel,stripe,toolbar,statusLabel!,help]
+        windowDetails=LotusWindowDetails(defaults:defaults, controls:[settingsButton,fullScreen,pause],
+            version:PreviewBuild.version, engine:activeEngine.title, filter:presenter.mode.name,
+            status:statusLabel, language:LotusInterfacePreferences.language(defaults).rawValue)
+        pictureLabel=windowDetails.picture
+        let bar=windowDetails.bar
+        chromeViews=[bar,statusLabel!]
         for v in chromeViews+[game!] {v.translatesAutoresizingMaskIntoConstraints=false;root.addSubview(v)}
         windowedConstraints=[
-            header.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:20),header.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-20),header.topAnchor.constraint(equalTo:root.topAnchor,constant:16),
-            toolbar.leadingAnchor.constraint(equalTo:header.leadingAnchor),toolbar.trailingAnchor.constraint(lessThanOrEqualTo:header.trailingAnchor),buildLabel.leadingAnchor.constraint(equalTo:header.leadingAnchor),buildLabel.trailingAnchor.constraint(equalTo:header.trailingAnchor),buildLabel.topAnchor.constraint(equalTo:header.bottomAnchor,constant:4),
-            stripe.leadingAnchor.constraint(equalTo:header.leadingAnchor),stripe.trailingAnchor.constraint(equalTo:header.trailingAnchor),stripe.topAnchor.constraint(equalTo:buildLabel.bottomAnchor,constant:9),
-            toolbar.topAnchor.constraint(equalTo:stripe.bottomAnchor,constant:10),
-            game.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:16),game.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-16),game.topAnchor.constraint(equalTo:toolbar.bottomAnchor,constant:10),
-            statusLabel.leadingAnchor.constraint(equalTo:header.leadingAnchor),statusLabel.trailingAnchor.constraint(equalTo:header.trailingAnchor),statusLabel.topAnchor.constraint(equalTo:game.bottomAnchor,constant:12),
-            help.leadingAnchor.constraint(equalTo:header.leadingAnchor),help.trailingAnchor.constraint(equalTo:header.trailingAnchor),help.topAnchor.constraint(equalTo:statusLabel.bottomAnchor,constant:8),help.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-14)
+            bar.leadingAnchor.constraint(equalTo:root.leadingAnchor,constant:16),
+            bar.trailingAnchor.constraint(equalTo:root.trailingAnchor,constant:-16),
+            bar.topAnchor.constraint(equalTo:root.topAnchor,constant:8),
+            game.leadingAnchor.constraint(equalTo:bar.leadingAnchor),
+            game.trailingAnchor.constraint(equalTo:bar.trailingAnchor),
+            game.topAnchor.constraint(equalTo:bar.bottomAnchor,constant:8),
+            statusLabel.leadingAnchor.constraint(equalTo:bar.leadingAnchor),
+            statusLabel.trailingAnchor.constraint(equalTo:bar.trailingAnchor),
+            statusLabel.topAnchor.constraint(equalTo:game.bottomAnchor,constant:8),
+            statusLabel.bottomAnchor.constraint(equalTo:root.bottomAnchor,constant:-10)
         ]
         fullscreenConstraints=[
             game.leadingAnchor.constraint(equalTo:root.leadingAnchor),game.trailingAnchor.constraint(equalTo:root.trailingAnchor),
@@ -528,6 +524,7 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let quick=NSMenuItem(title:"Quick Settings…",action:#selector(toggleQuickSettings),keyEquivalent:"o")
         quick.keyEquivalentModifierMask=[.command,.control];quick.target=self;view.addItem(quick)
         view.addItem(Self.monicaMenuItem(target:self))
+        view.addItem(windowDetails.menuItem)
         let fps=NSMenuItem(title:"Show FPS Counter",action:#selector(toggleFPSCounter),keyEquivalent:"")
         fps.target=self;fps.state=configuration.fpsVisible ? .on:.off;view.addItem(fps);fpsMenu=fps
         #if PAULA_HD_RC2
@@ -2020,9 +2017,10 @@ final class PreviewApp:NSObject,NSApplicationDelegate,NSWindowDelegate,MTKViewDe
         let nativeOK=(activeEngine == .rc1 || activeEngine == .t3) ? packet.neoRetired>0 : packet.neoRetired==0
         #endif
         #endif
-        statusLabel.stringValue="\(cpuStatus)  •  \(activeVideo.shortName)  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
-        if !configuration.showDiagnostics {statusLabel.stringValue="\(activeEngine.title) • \(activeVideo.shortName) • \(presenter.mode.name)"}
-        if attractCapture.recording{statusLabel.stringValue += " • CAPTURE \(attractCapture.frames.count)/\(LotusAttractCapture.maxFrames)"}
+        let captureText = attractCapture.recording ? " • CAPTURE \(attractCapture.frames.count)/\(LotusAttractCapture.maxFrames)" : ""
+        windowDetails.display(configuration.showDiagnostics
+            ? "\(cpuStatus)  •  \(activeVideo.shortName)  •  frame \(status.frame)  •  disco \(status.disk_reads)  •  \(status.valid_image != 0 ? "vídeo":"modo não suportado / transição")  •  \(controllerStatus)  •  \(sound)"
+            : "\(activeEngine.title) • \(activeVideo.shortName) • \(presenter.mode.name)", capture:captureText)
         if audioSmoke && status.frame>=800 && !smokePaused {
             smokePaused=true;togglePause()
             precondition(audio?.budget.pending==0 && !pauseOverlay.isHidden && pauseState.phase == .paused)
