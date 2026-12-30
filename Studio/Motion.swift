@@ -6,71 +6,130 @@ func ease(_ value: F) -> F {
   return 1 - v * v * v
 }
 
+private func bitmap(_ pixels: [UInt32], _ alpha: CGImageAlphaInfo, smooth: Bool) -> CGImage {
+  // Double the source by nearest neighbour first. Linear sampling then
+  // softens only the edges, keeping the centres of small sprites solid.
+  let w = smooth ? Pixel.width * 2 : Pixel.width
+  let h = smooth ? Pixel.height * 2 : Pixel.height
+  let bytes: Data
+  if smooth {
+    var doubled = [UInt32](repeating: 0, count: w * h)
+    for (i, pixel) in pixels.enumerated() {
+      let j = (i / Pixel.width) * 2 * w + (i % Pixel.width) * 2
+      doubled[j] = pixel
+      doubled[j + 1] = pixel
+      doubled[j + w] = pixel
+      doubled[j + w + 1] = pixel
+    }
+    bytes = doubled.withUnsafeBytes { Data($0) }
+  } else {
+    bytes = pixels.withUnsafeBytes { Data($0) }
+  }
+  let info = CGBitmapInfo.byteOrder32Little.rawValue | alpha.rawValue
+  return CGImage(
+    width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
+    bytesPerRow: w * 4, space: rgb, bitmapInfo: CGBitmapInfo(rawValue: info),
+    provider: CGDataProvider(data: bytes as CFData)!, decode: nil, shouldInterpolate: smooth,
+    intent: .defaultIntent)!
+}
+
+let bannerRect = CGRect(x: 0, y: 0, width: 960, height: 342)
+
 final class SceneRenderer {
   private let title = Title()
   private let scene: [UInt32]
+  private let shade: [UInt32]
   private let frame = Pixel()
+  private var settledTitle: CGImage?
 
   init() {
     let p = Pixel()
     drawScenery(p)
     scene = p.buffer
-  }
-
-  /// The title sits over a darkened crop of the scene. The ordered two-pixel
-  /// pattern fades into the playfield without blurring the sprite artwork.
-  private func shade() {
+    // Premultiplied transparent backing for the logo. The scene can now move
+    // or change sampling without softening a single letter.
+    var layer = [UInt32](repeating: 0, count: Pixel.width * Pixel.height)
     for y in 0..<Pixel.height {
       let slant = (57 - y) / 5
       for x in 0..<171 {
         let edge = x - slant + ((x + y) % 2 == 0 ? 2 : -2)
         if edge >= 161 { break }
-        let i = y * Pixel.width + x
-        let color = frame.buffer[i]
-        let amount = UInt32(max(3, (edge - 127) / 2))
-        let base = 16 - amount
-        let r = (((color >> 16) & 255) * amount + 7 * base) >> 4
-        let g = (((color >> 8) & 255) * amount + 12 * base) >> 4
-        let b = ((color & 255) * amount + 32 * base) >> 4
-        frame.buffer[i] = 0xff00_0000 | r << 16 | g << 8 | b
+        let base = UInt32(16 - max(3, (edge - 127) / 2))
+        let a = (255 * base) >> 4
+        let r = (7 * base) >> 4
+        let g = (12 * base) >> 4
+        layer[y * Pixel.width + x] = a << 24 | r << 16 | g << 8 | (2 * base)
       }
     }
+    shade = layer
   }
 
-  func image(time: Double, arrival: Double, boost: Double, sweep: Double, withTitle: Bool = true)
-    -> CGImage
-  {
+  func image(time: Double, arrival: Double, boost: Double, smooth: Bool = false) -> CGImage {
     frame.buffer = scene
     drawAction(frame, time, arrival, boost)
-    if withTitle {
-      shade()
-      title.draw(frame, arrival, sweep)
-    }
-    let pixels = frame.buffer.withUnsafeBytes { Data($0) }
-    let provider = CGDataProvider(data: pixels as CFData)!
-    let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
-    return CGImage(
-      width: Pixel.width, height: Pixel.height, bitsPerComponent: 8, bitsPerPixel: 32,
-      bytesPerRow: Pixel.width * 4, space: rgb, bitmapInfo: CGBitmapInfo(rawValue: info),
-      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+    return bitmap(frame.buffer, .noneSkipFirst, smooth: smooth)
+  }
+
+  func logo(arrival: Double, sweep: Double) -> CGImage {
+    let idle = arrival == 1 && sweep == 1
+    if idle, let settledTitle { return settledTitle }
+    frame.buffer = shade
+    title.draw(frame, arrival, sweep)
+    let image = bitmap(frame.buffer, .premultipliedFirst, smooth: false)
+    if idle { settledTitle = image }
+    return image
   }
 }
 
 extension Panel {
   var progress: F { paused ? 1 : unit((time - switched) / 0.34) }
   var cursor: F { from + (F(choice) - from) * ease(progress) }
+
   func drawBanner(_ c: CGContext) {
     let arrival = paused ? 1 : unit(time / 0.96)
     let sweep = progress < 1 ? progress : unit((arrival - 0.44) / 0.56)
-    let image = renderer.image(
-      time: Double(time), arrival: Double(arrival),
-      boost: sin(Double(progress) * Double.pi), sweep: Double(sweep))
     c.saveGState()
     c.clip(to: CGRect(x: 0, y: 60, width: 960, height: 340))
-    c.interpolationQuality = .none
     c.translateBy(x: 0, y: 402)
     c.scaleBy(x: 1, y: -1)
-    c.draw(image, in: CGRect(x: 0, y: 0, width: 960, height: 342))
+    c.interpolationQuality = .none
+
+    func paint(_ index: Int) {
+      let preview = previews[index]
+      let t = preview.frameTime(Double(time))
+      let source = renderer.image(
+        time: t, arrival: Double(arrival),
+        boost: sin(Double(progress) * Double.pi), smooth: preview.smooth)
+      c.saveGState()
+      if preview.smooth { c.interpolationQuality = .low }
+      preview.draw(c, source, t)
+      c.restoreGState()
+    }
+    // Both sides of the wipe share a clock. Only the short transition needs
+    // two scene draws. Pause and Reduce Motion switch in a single draw.
+    if progress < 1 && previous != choice {
+      paint(previous)
+      let edge = floor(370 + 660 * (0.5 - 0.5 * cos(progress * .pi)))
+      let path = CGMutablePath()
+      path.addLines(between: [
+        .zero, CGPoint(x: edge - 48, y: 0),
+        CGPoint(x: edge + 48, y: 342), CGPoint(x: 0, y: 342),
+      ])
+      path.closeSubpath()
+      c.saveGState()
+      c.addPath(path)
+      c.clip()
+      paint(choice)
+      c.restoreGState()
+      c.setStrokeColor(hue(game.accent, 0.85 * sin(progress * .pi)).cgColor)
+      c.setLineWidth(2)
+      c.move(to: CGPoint(x: edge - 48, y: 0))
+      c.addLine(to: CGPoint(x: edge + 48, y: 342))
+      c.strokePath()
+    } else {
+      paint(choice)
+    }
+    c.draw(renderer.logo(arrival: Double(arrival), sweep: Double(sweep)), in: bannerRect)
     c.restoreGState()
     let ink = Ink(c: c)
     ink.box(0, 398, 960, 2, game.accent)

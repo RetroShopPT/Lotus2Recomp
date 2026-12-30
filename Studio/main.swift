@@ -59,7 +59,7 @@ extension Panel {
       refresh()
     default:
       alert(
-        "Lotus 2 Studio · 0.3",
+        "Lotus 2 Studio · 0.4",
         "Studio para Apple Silicon\n\n1 a 3   Escolher perfil\nSetas   Mudar perfil\nEspaço   Pausar animação\nReturn   Jogar\n\nComando compatível\n← → ↑ ↓   Perfil\nA   Jogar\n\nMenu original abre o jogo sem aplicar o perfil."
       )
     }
@@ -168,12 +168,23 @@ final class Studio: NSObject, NSApplicationDelegate, NSWindowDelegate {
       try savePNG(
         NSBitmapImageRep(cgImage: dockIcon(game)),
         folder.appendingPathComponent(game.key + "-icon.png"))
-      if args.contains("--frames") {
-        for n in 0..<72 {
+      if args.contains("--profiles") {
+        panel.time = 1.35
+        panel.changeMotion(true)
+        for index in 0..<3 {
+          panel.pick(index)
+          try capture("profile-\(index + 1)")
+        }
+        panel.pick(0)
+        panel.changeMotion(false)
+      }
+      let tour = args.contains("--tour")
+      if tour || args.contains("--frames") {
+        for n in 0..<(tour ? 180 : 72) {
           try autoreleasepool {
             panel.time = F(n) / 30
-            if n == 36 { panel.pick(1) }
-            if n == 54 { panel.pick(2) }
+            if n == (tour ? 60 : 36) { panel.pick(1) }
+            if n == (tour ? 120 : 54) { panel.pick(2) }
             try capture(String(format: "frame%03d", n))
           }
         }
@@ -271,7 +282,7 @@ func testPanel(_ panel: Panel) {
         panel.drawBanner(c)
       }.dataProvider!.data!
     }
-    let tile = panel.renderer.image(time: 1, arrival: 1, boost: 0, sweep: 1)
+    let tile = panel.renderer.image(time: 1, arrival: 1, boost: 0)
     precondition(tile.width == 320 && tile.height == 114 && !tile.shouldInterpolate)
     let entry = bitmap(0.1)
     let settled = bitmap(1)
@@ -301,6 +312,31 @@ func testPanel(_ panel: Panel) {
     precondition(panel.choice == 2)
     panel.pause()
     precondition(panel.paused && panel.timer == nil && panel.progress == 1)
+    // Keep the frame, title, version, controls and play clock fixed. Compare
+    // only the playfield so button highlighting cannot pass this test.
+    func field(_ j: Int) -> Data {
+      panel.pick(j)
+      precondition(panel.progress == 1 && panel.timer == nil)
+      let data = bitmap(1.35) as Data
+      var result = Data()
+      for y in 0..<340 {
+        let offset = (y * 960 + 510) * 4
+        result.append(data[offset..<(offset + 450 * 4)])
+      }
+      return result
+    }
+    let frames = (0..<3).map(field)
+    precondition(Set(frames).count == 3)
+    precondition(field(0) == frames[0])
+    panel.changeMotion(false)
+    panel.pick(1)
+    panel.time += 0.12
+    panel.pick(2)
+    _ = bitmap(1.59)
+    panel.changeMotion(true)
+    precondition(field(2) == frames[2])
+    ProfilePreview.check()
+    print("PASS three distinct paused previews, repeat selection and interrupted wipe")
   }
   print("PASS buttons, navigation, entrance, profile transition and pause")
 }

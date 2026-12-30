@@ -13,7 +13,7 @@ stage=$(mktemp -d "$(dirname "$out")/.studio-build.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 if command -v node >/dev/null; then node check.js; fi
 swiftc -swift-version 5 -target arm64-apple-macos13.0 -O -whole-module-optimization \
-    -framework AppKit -framework GameController ./*.swift -o "$stage/Studio"
+    -framework AppKit -framework GameController ../preview/CRTMaskLibrary.swift ./*.swift -o "$stage/Studio"
 key=lotus
 app="$stage/Lotus 2 Studio.app"
 root="$app/Contents"

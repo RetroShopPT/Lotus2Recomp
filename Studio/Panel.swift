@@ -101,6 +101,8 @@ final class Panel: NSView {
   var choice = 0, edition = 0
   var time: F = 0, switched: F = -1, from: F = 0
   let renderer = SceneRenderer()
+  var previous = 0
+  var previews = ProfilePreview.load(sample: true)
   var targetURL: URL?
   var release = ""
   var controller = ""
@@ -168,6 +170,7 @@ final class Panel: NSView {
     refresh()
   }
   func refresh() {
+    previews = ProfilePreview.load(sample: sample)
     targetURL = game.resolve(settings: settings)
     running = NSRunningApplication.runningApplications(withBundleIdentifier: game.bundle).contains {
       !$0.isTerminated
@@ -203,7 +206,7 @@ final class Panel: NSView {
       let p = game.profiles[j]
       put(
         .profile, p.label, p.symbol, CGRect(x: 35 + F(j) * 192, y: 450, width: 182, height: 58),
-        p.label + "   " + String(j + 1), choice == j
+        p.label + "   " + String(j + 1) + " · " + (previews[j].detail ?? p.detail), choice == j
       ) { [weak self] in self?.pick(j) }
     }
     let available = targetURL != nil || sample || running
@@ -230,6 +233,7 @@ final class Panel: NSView {
   func pick(_ j: Int) {
     guard choice != j, !opening else { return }
     from = cursor
+    previous = choice
     choice = j
     switched = paused ? -1 : time
     if !sample { settings.set(j, forKey: game.setting) }
@@ -262,7 +266,8 @@ final class Panel: NSView {
     else { return }
     since = ProcessInfo.processInfo.systemUptime
     let fast = time < 1 || progress < 1
-    let tick = Timer(timeInterval: fast ? 1.0 / 60 : 1.0 / 24, repeats: true) { [weak self] _ in
+    let tick = Timer(timeInterval: 1.0 / (fast ? 60 : previews[choice].rate), repeats: true) {
+      [weak self] _ in
       guard let s = self else { return }
       let now = ProcessInfo.processInfo.systemUptime
       let dt = now - s.since
@@ -293,7 +298,7 @@ final class Panel: NSView {
       }
       letters("LOTUS 2", 14, .black, hue(0xf6fbff), 140, 21, 0.8)
       letters("STUDIO", 12, .bold, hue(k), 226, 23, 1.3)
-      let detail = game.profiles[choice].detail
+      let detail = previews[choice].detail ?? game.profiles[choice].detail
       let w = (detail as NSString).size(withAttributes: [
         .font: NSFont.systemFont(ofSize: 13, weight: .medium)
       ]).width
