@@ -1,3 +1,11 @@
+# Lotus 2 Studio 0.4 · Independent Sparkle beta preparation · 2026-12-31
+
+The standalone menu previews ProMotion, Pixel and CRT with the red Esprit Turbo SE. [StudioSparkle](../StudioSparkle/README.md) adds an optional launcher build with a separate feed, signing account and beta preference. The standard Studio build, the Progressive folder updater, Faithful and NC-29 remain unchanged. The first enabled launcher requires manual installation.
+
+Offline validation on Linux passed the Studio manifest, the portable Metal policy test, all 13 NC-29 analysis and visibility tests and 11 Studio update tests. Run `node Studio/check.js`, `python3 -B -m unittest discover -s qualification/nc29` and `python3 -B -m unittest discover -s StudioSparkle`. The latter tests use synthetic signed packages and simulated macOS tools. Visibility fixtures do not measure real foreground performance.
+
+Next, build on Apple Silicon with the official SDK, verify signing and test an isolated update with beta disabled and enabled. No launcher archive or feed was published.
+
 # Lotus 2 Studio 0.3 · 2026-12-29
 
 Replaced the standalone launcher illustration with a 320 × 114 pixel scene, a bitmap title and original animated road, traffic and sports car sprites. The new Dock icon samples that artwork. The version and identifier of the game itself are unchanged. The Studio identifier, preferences and game arguments are preserved.

@@ -2,9 +2,11 @@
 
 ## Lotus 2 Studio
 
-[Studio 0.3](Studio/README.md) is a standalone launcher for the game already installed on your Mac. The menu follows a red sports car on a coastal road with two rivals ahead. In the experimental game window, use **ⓘ** or **View → Technical Details** for the build, processor and filter. The game remembers this separately from the launcher.
+[Studio 0.4](Studio/README.md) is a standalone launcher for the game already installed on your Mac. The menu follows a red Lotus Esprit Turbo SE on a coastal road with two rivals ahead. In the experimental game window, use **ⓘ** or **View → Technical Details** for the build, processor and filter. The game remembers this separately from the launcher.
 
 **ProMotion** · **Pixel** · **CRT**
+
+Press **Space** to pause the preview and **1**, **2** or **3** to compare profiles in the same scene. In [Sparkle-enabled Studio builds](StudioSparkle/README.md), press **⌘U** in Studio to check for launcher updates. The first such build needs a manual install. The game has its own update settings.
 
 **Private updates on macOS** · In builds with Sparkle enabled, open **Choose Updates Folder…** and select the locally synchronized folder with `appcast.xml` and its packages. Lotus reads the catalogue in the background. If a package is missing or incomplete, make the folder available offline and try again. Your previous selection stays in place. If Sparkle is already connected, a new selection takes effect when you next open the app so current downloads can finish.
 
